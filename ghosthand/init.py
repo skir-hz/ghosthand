@@ -389,8 +389,8 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None, *, prog: str = "ghosthand-init") -> int:
-    """CLI entry point for `ghosthand init`, python -m ghosthand.init, and ghosthand-init."""
+def main(argv: Sequence[str] | None = None, *, prog: str = "ghosthand init") -> int:
+    """CLI entry point for `ghosthand init` and `python -m ghosthand.init`."""
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(errors="backslashreplace", newline="\n")

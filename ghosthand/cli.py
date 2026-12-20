@@ -33,11 +33,9 @@ _EXEC_VALUE_OPTIONS = frozenset(
         "--timeout",
         "--max-output-chars",
         "--input",
-        "--input-b64",
         "--input-file",
         "--command-b64",
         "--from-file",
-        "--script-file",
         "--cwd",
     }
 )
@@ -95,7 +93,6 @@ _VALUE_OPTIONS_BY_CMD: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "--stdin-b64",
                 "--from-file",
                 "--content",
-                "--content-b64",
                 "--sha256",
                 "--create-only",
             }
@@ -114,7 +111,6 @@ _VALUE_OPTIONS_BY_CMD: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "--stdin",
                 "--stdin-b64",
                 "--edits-file",
-                "--edits-b64",
                 "--old",
                 "--old-b64",
                 "--new",
@@ -315,7 +311,7 @@ def _command_text(args: argparse.Namespace) -> str:
     if (has_source and raw_words) or (not has_source and not words):
         raise ClientError(
             "INVALID_ARGUMENT",
-            "Provide the shell command either as arguments, via --stdin/--stdin-b64, via --command-b64, or via --from-file/--script-file",
+            "Provide the shell command either as arguments, via --stdin/--stdin-b64, via --command-b64, or via --from-file",
         )
     if args.stdin:
         # PowerShell terminates piped lines with CRLF; a trailing CR breaks POSIX shell parsing.
@@ -810,8 +806,6 @@ def _cmd_write(args: argparse.Namespace) -> int:
         content = _read_stdin_b64()
     elif args.from_file is not None:
         content = _read_local_text(args.from_file)
-    elif args.content_b64 is not None:
-        content = _decode_b64_utf8(args.content_b64, source="--content-b64")
     else:
         content = args.content
     result = _call(
@@ -1033,10 +1027,6 @@ def _cmd_patch(args: argparse.Namespace) -> int:
             text = _read_stdin_text()
         elif args.stdin_b64:
             text = _read_stdin_b64(strip_bom=True)
-        elif args.edits_b64 is not None:
-            text = _decode_b64_utf8(
-                args.edits_b64, source="--edits-b64", strip_bom=True
-            )
         else:
             text = _read_local_text(args.edits_file, strip_bom=True)
         if args.unified:
@@ -1302,8 +1292,6 @@ def _cmd_sync(args: argparse.Namespace) -> int:
 def _exec_stdin_data(args: argparse.Namespace) -> str | None:
     if args.input_text is not None:
         return args.input_text
-    if args.input_b64 is not None:
-        return _decode_b64_utf8(args.input_b64, source="--input-b64")
     if args.input_stdin:
         return _read_stdin_text()
     if args.input_stdin_b64:
@@ -1943,7 +1931,6 @@ def build_parser() -> argparse.ArgumentParser:
         )
         mode.add_argument(
             "--from-file",
-            "--script-file",
             dest="from_file",
             metavar="LOCAL_PATH",
             help="read the shell command/script from a local UTF-8 file",
@@ -2144,11 +2131,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     source.add_argument("--from-file", metavar="LOCAL_PATH", help="read content from a local file")
     source.add_argument("--content", metavar="TEXT", help="inline content (short text only)")
-    source.add_argument(
-        "--content-b64",
-        metavar="BASE64",
-        help="inline ASCII Base64-encoded UTF-8 content (exact bytes)",
-    )
     guard = sub.add_mutually_exclusive_group()
     guard.add_argument("--sha256", help="expected current sha256 (optimistic lock)")
     guard.add_argument("--create-only", action="store_true", help="fail if the file exists")
@@ -2176,11 +2158,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="read a JSON edits array (or unified diff with --unified) from a local file",
     )
     edits.add_argument(
-        "--edits-b64",
-        metavar="BASE64",
-        help="inline ASCII Base64-encoded UTF-8 JSON edits array (or unified diff with --unified)",
-    )
-    edits.add_argument(
         "--old",
         metavar="TEXT",
         help="single edit: exact text to replace (with --new, --new-b64, or --delete)",
@@ -2205,7 +2182,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument(
         "--unified",
         action="store_true",
-        help="parse --stdin/--stdin-b64/--edits-file/--edits-b64 input as a single-file unified diff instead of JSON (normalizes input CRLF to LF and matches LF remote files; for remote CRLF files, use JSON edits or --old-b64/--new-b64)",
+        help="parse --stdin/--stdin-b64/--edits-file input as a single-file unified diff instead of JSON (normalizes input CRLF to LF and matches LF remote files; for remote CRLF files, use JSON edits or --old-b64/--new-b64)",
     )
 
     sub = add(
@@ -2259,7 +2236,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     push_guard.add_argument(
         "--force",
-        "--overwrite",
         dest="force",
         action="store_true",
         help="explicitly overwrite an existing remote regular file (default behavior; mutually exclusive with --sha256 and --create-only)",
@@ -2353,7 +2329,7 @@ def build_parser() -> argparse.ArgumentParser:
         "PowerShell tip: pure ASCII commands (including $, {{...}}, quotes, pipes) and PowerShell 7 "
         "(`pwsh`) can pipe directly via --stdin; use --stdin-b64 or --command-b64 for non-ASCII "
         "commands in Windows PowerShell 5.1. To feed stdin data into a command (e.g. `python3 -`), "
-        "use --input-stdin-b64, --input-b64, --input-stdin, --input-file, or --input."
+        "use --input-stdin-b64, --input-stdin, --input-file, or --input."
     )
     sub.add_argument("--timeout", type=int, default=30, help="seconds (default: 30)")
     sub.add_argument(
@@ -2374,12 +2350,6 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="TEXT",
         default=None,
         help="inline UTF-8 stdin data for the remote command",
-    )
-    stdin_input.add_argument(
-        "--input-b64",
-        metavar="BASE64",
-        default=None,
-        help="inline ASCII Base64-encoded UTF-8 stdin data for the remote command (exact bytes)",
     )
     stdin_input.add_argument(
         "--input-stdin",

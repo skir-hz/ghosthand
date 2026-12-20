@@ -34,8 +34,6 @@ def test_templates_are_concise_and_cross_referenced():
         "12000",
         "--stdin",
         "--stdin-b64",
-        "--content-b64",
-        "--edits-b64",
         "--command-b64",
         "--from-file",
         "--edits-file",
@@ -72,6 +70,10 @@ def test_templates_are_concise_and_cross_referenced():
         "outputs/<project_hash>",
     ):
         assert ref_needle in ref_text
+
+    for removed in ("--script-file", "--overwrite", "--content-b64", "--edits-b64", "--input-b64"):
+        assert removed not in text
+        assert removed not in ref_text
 
 
 def test_templates_differ_supports_str_and_mapping():

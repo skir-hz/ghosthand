@@ -462,6 +462,8 @@ def test_init_cli_has_clean_stderr_and_no_heavy_imports():
         )
         assert proc.returncode == 0, proc.stderr
         assert proc.stderr == ""
+        assert "ghosthand-init" not in proc.stdout
+        assert "usage: ghosthand init" in proc.stdout
 
     check_script = (
         "import json, sys; "

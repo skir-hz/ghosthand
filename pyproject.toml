@@ -23,7 +23,6 @@ Repository = "https://github.com/skir-hz/ghosthand"
 
 [project.scripts]
 ghosthand = "ghosthand.cli:main"
-ghosthand-init = "ghosthand.init:main"
 
 [tool.setuptools]
 py-modules = ["server"]

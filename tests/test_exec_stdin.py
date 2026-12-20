@@ -587,13 +587,8 @@ def test_cli_exec_input_modes(monkeypatch, capsys, tmp_path):
     assert fake.calls[-1]["params"]["stdin"] == ""
     capsys.readouterr()
 
-    # --input-b64 exact bytes (preserves inner BOM & CRLF, ignores Base64 whitespace).
     exact_text = "\ufeffa\r\n中文\n"
     wrapped_b64 = _b64(exact_text)[:6] + "\r\n " + _b64(exact_text)[6:]
-    assert cli.main(["exec", "--input-b64", wrapped_b64, "--", "python3", "-"]) == 0
-    assert fake.calls[-1]["params"]["command"] == "python3 -"
-    assert fake.calls[-1]["params"]["stdin"] == exact_text
-    capsys.readouterr()
 
     # --input-stdin strips PowerShell UTF-8 BOM and preserves CRLF.
     _set_stdin(monkeypatch, b"\xef\xbb\xbfrow1\r\n\xe4\xb8\xad\xe6\x96\x87\r\n")
@@ -709,12 +704,7 @@ def test_cli_exec_double_dash_option_values(monkeypatch, capsys):
     assert len(fake.calls) == calls_before
     capsys.readouterr()
 
-    # `--input-b64=--` and `--command-b64=--` produce INVALID_ARGUMENT (never AttributeError).
-    assert cli.main(["exec", "--input-b64=--", "cat"]) == 1
-    err = capsys.readouterr().err
-    assert "INVALID_ARGUMENT" in err
-    assert "--input-b64 must be valid Base64" in err
-
+    # `--command-b64=--` produces INVALID_ARGUMENT (never AttributeError).
     assert cli.main(["exec", "--command-b64=--"]) == 1
     err = capsys.readouterr().err
     assert "INVALID_ARGUMENT" in err
@@ -748,9 +738,9 @@ def test_cli_exec_stdin_error_hints_and_exclusions(monkeypatch, capsys, tmp_path
         err = capsys.readouterr().err
         assert "Cannot read both the command and --input-stdin/--input-stdin-b64" in err
 
-    # Multiple --input* flags rejected by argparse mutually exclusive group.
+    # Multiple --input* flags and removed --input-b64 rejected by argparse.
     for bad in (
-        ["exec", "--input", "a", "--input-b64", _b64("b"), "cat"],
+        ["exec", "--input-b64", _b64("b"), "cat"],
         ["exec", "--input", "a", "--input-stdin", "cat"],
         ["exec", "--input-stdin", "--input-stdin-b64", "cat"],
         ["exec", "--input-file", str(tmp_path / "x"), "--input", "a", "cat"],
@@ -759,15 +749,17 @@ def test_cli_exec_stdin_error_hints_and_exclusions(monkeypatch, capsys, tmp_path
         capsys.readouterr()
 
     # Invalid encodings / missing file on --input* flags.
-    assert cli.main(["exec", "--input-b64", "not-b64!", "cat"]) == 1
-    assert "INVALID_ARGUMENT" in capsys.readouterr().err
-
-    assert cli.main(["exec", "--input-b64", _b64(b"\xff\xfe"), "cat"]) == 1
-    assert "valid UTF-8" in capsys.readouterr().err
-
     _set_stdin(monkeypatch, b"\xff\xfe")
     assert cli.main(["exec", "--input-stdin", "cat"]) == 1
     assert "stdin must be UTF-8 text" in capsys.readouterr().err
+
+    _set_stdin(monkeypatch, b"not-b64!")
+    assert cli.main(["exec", "--input-stdin-b64", "cat"]) == 1
+    assert "INVALID_ARGUMENT" in capsys.readouterr().err
+
+    _set_stdin(monkeypatch, _b64(b"\xff\xfe").encode("ascii"))
+    assert cli.main(["exec", "--input-stdin-b64", "cat"]) == 1
+    assert "valid UTF-8" in capsys.readouterr().err
 
     _set_stdin(monkeypatch, "中文".encode())
     assert cli.main(["exec", "--input-stdin-b64", "cat"]) == 1
@@ -789,11 +781,12 @@ def test_cli_exec_stdin_error_hints_and_exclusions(monkeypatch, capsys, tmp_path
         assert "INVALID_ARGUMENT" in err
         assert "--input-stdin" not in err
 
-    # `exec --help` lists all new input flags.
+    # `exec --help` lists remaining input flags and omits removed --input-b64.
     assert cli.main(["exec", "--help"]) == 0
     help_text = capsys.readouterr().out
-    for flag in ("--input", "--input-b64", "--input-stdin", "--input-stdin-b64", "--input-file"):
+    for flag in ("--input", "--input-stdin", "--input-stdin-b64", "--input-file"):
         assert flag in help_text
+    assert "--input-b64" not in help_text
 
     assert fake.calls == []
 

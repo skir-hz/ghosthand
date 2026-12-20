@@ -24,9 +24,12 @@ htmlcov/
 .env
 .env.*
 .ghosthand.env
+.ghosthand.*.env
 !.env.example
 !.env.*.example
 !.ghosthand.env.example
+!.ghosthand.*.env.example
+/.local-targets/
 /.mcp.json
 /.codex/config.toml
 .docs

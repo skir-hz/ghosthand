@@ -1201,7 +1201,7 @@ def test_real_daemon_spawn_status_and_stop(tmp_path):
     assert ghosthand("daemon", "status").stdout == "daemon not running\n"
 
 
-def test_exec_and_job_start_from_file_and_script_file(monkeypatch, capsys, tmp_path):
+def test_exec_and_job_start_from_file(monkeypatch, capsys, tmp_path):
     job_id = "c" * 32
     fake = FakeRequest(
         monkeypatch,
@@ -1234,15 +1234,7 @@ def test_exec_and_job_start_from_file_and_script_file(monkeypatch, capsys, tmp_p
     }
     assert capsys.readouterr().out == "你好\n"
 
-    assert cli.main(["exec", "--script-file", str(script)]) == 0
-    assert fake.calls[-1]["params"] == {
-        "command": expected_cmd,
-        "cwd": ".",
-        "timeout": 30,
-    }
-    capsys.readouterr()
-
-    assert cli.main(["job", "start", "--script-file", str(script), "--cwd", "sub"]) == 0
+    assert cli.main(["job", "start", "--from-file", str(script), "--cwd", "sub"]) == 0
     assert fake.calls[-1]["params"] == {"command": expected_cmd, "cwd": "sub"}
     assert f"job_id={job_id}" in capsys.readouterr().out
 
@@ -1254,8 +1246,8 @@ def test_exec_and_job_start_from_file_and_script_file(monkeypatch, capsys, tmp_p
     # Conflict with positional words / -- separator.
     for bad_1 in (
         ["exec", "--from-file", str(script), "echo", "hi"],
-        ["exec", "--script-file", str(script), "--", "echo", "hi"],
-        ["job", "start", "--script-file", str(script), "make"],
+        ["exec", "--from-file", str(script), "--", "echo", "hi"],
+        ["job", "start", "--from-file", str(script), "make"],
         ["exec", "--from-file", str(tmp_path / "missing.sh")],
     ):
         assert cli.main(bad_1) == 1
@@ -1263,15 +1255,17 @@ def test_exec_and_job_start_from_file_and_script_file(monkeypatch, capsys, tmp_p
 
     bad_bin = tmp_path / "bad.bin"
     bad_bin.write_bytes(b"\xff\xfe\x00not-utf8")
-    assert cli.main(["exec", "--script-file", str(bad_bin)]) == 1
+    assert cli.main(["exec", "--from-file", str(bad_bin)]) == 1
     assert "ERROR [INVALID_ARGUMENT]" in capsys.readouterr().err
 
-    # Conflict with --stdin and --argv in argparse mutually exclusive group.
+    # Conflict with --stdin / --argv, and removed legacy --script-file alias rejected.
     for bad_2 in (
         ["exec", "--from-file", str(script), "--stdin"],
-        ["exec", "--script-file", str(script), "--argv", "--", "ls"],
+        ["exec", "--from-file", str(script), "--argv", "--", "ls"],
         ["job", "start", "--from-file", str(script), "--stdin"],
-        ["job", "start", "--script-file", str(script), "--argv", "--", "ls"],
+        ["job", "start", "--from-file", str(script), "--argv", "--", "ls"],
+        ["exec", "--script-file", str(script)],
+        ["job", "start", "--script-file", str(script)],
     ):
         assert cli.main(bad_2) == 2
         capsys.readouterr()
@@ -1762,7 +1756,8 @@ def test_write_base64_sources(monkeypatch, capsys):
 
     # Exact UTF-8 bytes without trailing newline, plus BOM and CRLF preserved verbatim (strip_bom=False).
     exact_no_nl = "中文配置😀=1"
-    assert cli.main(["write", "zh.txt", "--content-b64", _b64(exact_no_nl)]) == 0
+    set_stdin(monkeypatch, _b64(exact_no_nl).encode("ascii"))
+    assert cli.main(["write", "zh.txt", "--stdin-b64"]) == 0
     assert fake.calls[-1]["params"] == {
         "rel_path": "zh.txt",
         "content": exact_no_nl,
@@ -1783,7 +1778,8 @@ def test_write_base64_sources(monkeypatch, capsys):
     capsys.readouterr()
 
     # Empty Base64 (including whitespace-only stdin) writes an empty 0-byte file.
-    assert cli.main(["write", "empty.txt", "--content-b64", "", "--create-only"]) == 0
+    set_stdin(monkeypatch, b"")
+    assert cli.main(["write", "empty.txt", "--stdin-b64", "--create-only"]) == 0
     assert fake.calls[-1]["params"] == {
         "rel_path": "empty.txt",
         "content": "",
@@ -1802,20 +1798,10 @@ def test_write_base64_sources(monkeypatch, capsys):
 
     # Invalid Base64, non-ASCII Base64, and invalid UTF-8 bytes fail cleanly with INVALID_ARGUMENT.
     calls_before = len(fake.calls)
-    for bad_arg, expected_msg in (
-        ("abc", "--content-b64 must be valid Base64"),
-        ("ab!c", "--content-b64 must be valid Base64"),
-        ("====", "--content-b64 must be valid Base64"),
-        ("中文", "--content-b64 must be ASCII Base64"),
-        (_b64(b"\xff\xfe\x80"), "--content-b64 must decode to valid UTF-8 text"),
-    ):
-        assert cli.main(["write", "zh.txt", "--content-b64", bad_arg]) == 1
-        err = capsys.readouterr().err
-        assert "ERROR [INVALID_ARGUMENT]" in err and expected_msg in err
-
     for bad_stdin, expected_msg in (
         (b"abc\r\n", "stdin must be valid Base64"),
         (b"ab$c", "stdin must be valid Base64"),
+        (b"====", "stdin must be valid Base64"),
         ("中文".encode(), "stdin must be ASCII Base64"),
         (b"\xef\xbb\xbf\xef\xbb\xbfaGVsbG8=", "stdin must be ASCII Base64"),
         (_b64(b"\xff\xfe\x80").encode("ascii"), "stdin must decode to valid UTF-8 text"),
@@ -1828,25 +1814,19 @@ def test_write_base64_sources(monkeypatch, capsys):
     # ASCII control chars treated as whitespace by str.split() (\x0b, \x0c, \x1c-\x1f) are rejected.
     for ctrl in ("\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x1f"):
         for sample in (ctrl, f"aGVs{ctrl}bG8="):
-            assert cli.main(["write", "zh.txt", "--content-b64", sample]) == 1
-            err = capsys.readouterr().err
-            assert "ERROR [INVALID_ARGUMENT]" in err
-            assert "--content-b64 must be valid Base64" in err
-
             set_stdin(monkeypatch, sample.encode("ascii"))
             assert cli.main(["write", "zh.txt", "--stdin-b64"]) == 1
             err = capsys.readouterr().err
             assert "ERROR [INVALID_ARGUMENT]" in err
             assert "stdin must be valid Base64" in err
 
-    # Mutual exclusions and dash-value normalization protection.
+    # Mutual exclusions, dash-value normalization protection, and removed --content-b64 rejected.
     for bad_cli in (
         ["write", "zh.txt", "--stdin", "--stdin-b64"],
-        ["write", "zh.txt", "--content", "a", "--content-b64", _b64("b")],
-        ["write", "zh.txt", "--stdin-b64", "--content-b64", _b64("b")],
-        ["write", "zh.txt", "--from-file", "f.txt", "--content-b64", _b64("b")],
+        ["write", "zh.txt", "--content", "a", "--stdin-b64"],
+        ["write", "zh.txt", "--from-file", "f.txt", "--stdin-b64"],
         ["write", "zh.txt", "--content", "--stdin-b64"],
-        ["write", "zh.txt", "--content", "--content-b64"],
+        ["write", "zh.txt", "--content-b64", _b64("b")],
     ):
         assert cli.main(bad_cli) == 2
         capsys.readouterr()
@@ -1866,11 +1846,10 @@ def test_patch_base64_sources(monkeypatch, capsys):
     edits = [{"old_text": "旧标题", "new_text": "新标题 — 中文"}, {"old_text": "x", "new_text": ""}]
     json_with_bom = b"\xef\xbb\xbf" + json.dumps(edits, ensure_ascii=False).encode()
 
-    # --edits-b64 strips UTF-8 BOM and parses Chinese JSON edits.
-    assert (
-        cli.main(["patch", "a.py", "--sha256", SHA, "--edits-b64", _b64(json_with_bom)])
-        == 0
-    )
+    # --stdin-b64 tolerates CRLF/whitespace in Base64 stream and strips UTF-8 BOM.
+    b64_text = _b64(json_with_bom)
+    set_stdin(monkeypatch, f"{b64_text[:12]}\r\n  {b64_text[12:]}\r\n".encode("ascii"))
+    assert cli.main(["patch", "a.py", "--sha256", SHA, "--stdin-b64"]) == 0
     assert fake.calls[-1]["params"] == {
         "rel_path": "a.py",
         "edits": edits,
@@ -1878,48 +1857,26 @@ def test_patch_base64_sources(monkeypatch, capsys):
     }
     capsys.readouterr()
 
-    # --stdin-b64 tolerates CRLF/whitespace in Base64 stream and strips UTF-8 BOM.
-    b64_text = _b64(json_with_bom)
-    set_stdin(monkeypatch, f"{b64_text[:12]}\r\n  {b64_text[12:]}\r\n".encode("ascii"))
-    assert cli.main(["patch", "a.py", "--sha256", SHA, "--stdin-b64"]) == 0
-    assert fake.calls[-1]["params"]["edits"] == edits
-    capsys.readouterr()
-
     calls_before = len(fake.calls)
     # Invalid Base64, non-ASCII Base64, invalid UTF-8, and invalid JSON (empty / non-array).
-    for bad_arg, expected_msg in (
-        ("not_b64!", "--edits-b64 must be valid Base64"),
-        ("中文", "--edits-b64 must be ASCII Base64"),
-        (_b64(b"\x80\xfe"), "--edits-b64 must decode to valid UTF-8 text"),
-        ("", "Edits must be a JSON array"),
-        (_b64("not json"), "Edits must be a JSON array"),
-        (_b64('{"old_text": "a", "new_text": "b"}'), "Edits must be a JSON array"),
-    ):
-        assert cli.main(["patch", "a.py", "--sha256", SHA, "--edits-b64", bad_arg]) == 1
-        err = capsys.readouterr().err
-        assert "ERROR [INVALID_ARGUMENT]" in err and expected_msg in err
-
     for bad_stdin, expected_msg in (
         (b"bad!", "stdin must be valid Base64"),
         (b"bad=", "stdin must decode to valid UTF-8 text"),
         ("中文".encode(), "stdin must be ASCII Base64"),
         (b"", "Edits must be a JSON array"),
+        (_b64("not json").encode("ascii"), "Edits must be a JSON array"),
+        (
+            _b64('{"old_text": "a", "new_text": "b"}').encode("ascii"),
+            "Edits must be a JSON array",
+        ),
     ):
         set_stdin(monkeypatch, bad_stdin)
         assert cli.main(["patch", "a.py", "--sha256", SHA, "--stdin-b64"]) == 1
         err = capsys.readouterr().err
         assert "ERROR [INVALID_ARGUMENT]" in err and expected_msg in err
 
-    # Reject --new / --delete when --stdin-b64 or --edits-b64 is used.
+    # Reject --new / --delete when --stdin-b64 is used.
     for bad_combo, expected_msg in (
-        (
-            ["patch", "a.py", "--sha256", SHA, "--edits-b64", _b64("[]"), "--new", "y"],
-            "--new requires --old",
-        ),
-        (
-            ["patch", "a.py", "--sha256", SHA, "--edits-b64", _b64("[]"), "--delete"],
-            "--delete requires --old",
-        ),
         (
             ["patch", "a.py", "--sha256", SHA, "--stdin-b64", "--new", "y"],
             "--new requires --old",
@@ -1933,14 +1890,13 @@ def test_patch_base64_sources(monkeypatch, capsys):
         assert cli.main(bad_combo) == 1
         assert expected_msg in capsys.readouterr().err
 
-    # Mutual exclusions and dash-value normalization protection.
+    # Mutual exclusions, dash-value normalization protection, and removed --edits-b64 rejected.
     for bad_cli in (
         ["patch", "a.py", "--sha256", SHA, "--stdin", "--stdin-b64"],
-        ["patch", "a.py", "--sha256", SHA, "--edits-file", "e.json", "--edits-b64", _b64("[]")],
-        ["patch", "a.py", "--sha256", SHA, "--old", "a", "--edits-b64", _b64("[]")],
-        ["patch", "a.py", "--sha256", SHA, "--stdin-b64", "--edits-b64", _b64("[]")],
+        ["patch", "a.py", "--sha256", SHA, "--edits-file", "e.json", "--stdin-b64"],
+        ["patch", "a.py", "--sha256", SHA, "--old", "a", "--stdin-b64"],
         ["patch", "a.py", "--sha256", SHA, "--old", "--stdin-b64"],
-        ["patch", "a.py", "--sha256", SHA, "--old", "--edits-b64"],
+        ["patch", "a.py", "--sha256", SHA, "--edits-b64", _b64("[]")],
     ):
         assert cli.main(bad_cli) == 2
         capsys.readouterr()
@@ -2322,19 +2278,6 @@ def test_patch_old_and_new_base64(monkeypatch, capsys, tmp_path):
                 "a.py",
                 "--sha256",
                 SHA,
-                "--edits-b64",
-                _b64("[]"),
-                "--new-b64",
-                _b64("y"),
-            ],
-            "--new-b64 requires --old or --old-b64",
-        ),
-        (
-            [
-                "patch",
-                "a.py",
-                "--sha256",
-                SHA,
                 "--edits-file",
                 str(edits_file),
                 "--new-b64",
@@ -2455,7 +2398,7 @@ def test_patch_unified_diff_mode(monkeypatch, capsys, tmp_path):
         }
     ]
 
-    # --edits-b64 with context/removed/added lines containing --- / +++ / @@ and pure deletion.
+    # --stdin-b64 with context/removed/added lines containing --- / +++ / @@ and pure deletion.
     tricky_diff = (
         "@@ -1,6 +1,5 @@\n"
         " ---\n"
@@ -2467,6 +2410,7 @@ def test_patch_unified_diff_mode(monkeypatch, capsys, tmp_path):
         "+@@ new marker\n"
         "-removed line\n"
     )
+    set_stdin(monkeypatch, _b64(tricky_diff).encode("ascii"))
     assert (
         cli.main(
             [
@@ -2474,8 +2418,7 @@ def test_patch_unified_diff_mode(monkeypatch, capsys, tmp_path):
                 "a.py",
                 "--sha256",
                 SHA,
-                "--edits-b64",
-                _b64(tricky_diff),
+                "--stdin-b64",
                 "--unified",
             ]
         )
@@ -2524,6 +2467,7 @@ def test_patch_unified_diff_mode(monkeypatch, capsys, tmp_path):
             "new1\ntail_no_nl",
         ),
     ):
+        set_stdin(monkeypatch, _b64(diff_text).encode("ascii"))
         assert (
             cli.main(
                 [
@@ -2531,8 +2475,7 @@ def test_patch_unified_diff_mode(monkeypatch, capsys, tmp_path):
                     "a.py",
                     "--sha256",
                     SHA,
-                    "--edits-b64",
-                    _b64(diff_text),
+                    "--stdin-b64",
                     "--unified",
                 ]
             )
@@ -2605,6 +2548,7 @@ def test_patch_unified_diff_mode(monkeypatch, capsys, tmp_path):
         # Malformed numeric hunk header must not silently degrade to bare @@.
         ("@@ -1,abc +1,1 @@\n-a\n+b\n", "Unexpected line before first @@ hunk"),
     ):
+        set_stdin(monkeypatch, _b64(bad_diff).encode("ascii"))
         assert (
             cli.main(
                 [
@@ -2612,8 +2556,7 @@ def test_patch_unified_diff_mode(monkeypatch, capsys, tmp_path):
                     "a.py",
                     "--sha256",
                     SHA,
-                    "--edits-b64",
-                    _b64(bad_diff),
+                    "--stdin-b64",
                     "--unified",
                 ]
             )
@@ -3049,17 +2992,16 @@ def test_push_force_overwrite_mode_and_transfer_progress_cli(
     calls: list[dict] = []
     monkeypatch.setattr(cli, "request", fake_request)
 
-    # --force and --overwrite are accepted as synonyms and pass through normally.
-    for flag in ("--force", "--overwrite"):
-        assert cli.main(["push", str(src), "dist/p.bin", flag, "--mode", "0755"]) == 0
-        assert calls[-1]["params"] == {
-            "local_path": str(src.resolve()),
-            "rel_path": "dist/p.bin",
-            "create_only": False,
-            "mode": 0o755,
-        }
-        assert calls[-1]["on_event"] is not None
-        capsys.readouterr()
+    # --force passes through normally; removed --overwrite alias is rejected.
+    assert cli.main(["push", str(src), "dist/p.bin", "--force", "--mode", "0755"]) == 0
+    assert calls[-1]["params"] == {
+        "local_path": str(src.resolve()),
+        "rel_path": "dist/p.bin",
+        "create_only": False,
+        "mode": 0o755,
+    }
+    assert calls[-1]["on_event"] is not None
+    capsys.readouterr()
 
     # --mode accepts 3-digit octal and 0o prefix; rejects invalid modes pre-flight.
     assert cli.main(["push", str(src), "dist/p.bin", "--mode", "644"]) == 0
@@ -3074,10 +3016,11 @@ def test_push_force_overwrite_mode_and_transfer_progress_cli(
         assert "INVALID_ARGUMENT" in capsys.readouterr().err
     assert len(calls) == before
 
-    # --force / --overwrite are mutually exclusive with --sha256 and --create-only.
+    # --force is mutually exclusive with --sha256 and --create-only; removed --overwrite rejected.
     for bad_combo in (
         ["push", str(src), "dist/p.bin", "--force", "--create-only"],
-        ["push", str(src), "dist/p.bin", "--overwrite", "--sha256", SHA],
+        ["push", str(src), "dist/p.bin", "--force", "--sha256", SHA],
+        ["push", str(src), "dist/p.bin", "--overwrite"],
         ["push", str(src), "dist/p.bin", "--progress", "--no-progress"],
         ["pull", "dist/p.bin", "--progress", "--no-progress"],
     ):

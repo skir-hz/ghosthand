@@ -510,7 +510,7 @@ def _make_local_bundle_launcher(
     env: dict[str, str] | None = None,
     prelude: str = "",
 ):
-    """Build a fake connection.create_process that executes the real base64 _REMOTE_BUNDLE_PY locally."""
+    """Build a fake connection.create_process that executes the real compressed linux_sync.py locally."""
 
     async def _create_process(cmd: str, **kwargs):
         assert kwargs.get("request_pty") is False
@@ -1401,5 +1401,32 @@ sys.platform = "win32"
     )
     assert resolved_dir == PurePosixPath("/tmp/gh-missing-parent/site")
     assert exists is False
+
+
+def test_linux_sync_standalone_module_and_compressed_payload(tmp_path):
+    import base64
+    import zlib
+
+    from ghosthand import linux_sync, sync_stream
+
+    assert linux_sync._is_safe_rel("assets/app.js") is True
+    assert linux_sync._is_safe_rel("../escape") is False
+    assert linux_sync._is_safe_rel("/abs/path") is False
+    assert linux_sync._is_safe_rel("a\\b") is False
+    assert linux_sync._is_safe_rel("a/\0b") is False
+
+    target = tmp_path / "dest"
+    target.mkdir()
+    linux_sync._validate_target(str(target))
+    with pytest.raises(linux_sync._SyncErr) as err:
+        linux_sync._validate_target("relative/dest")
+    assert err.value.code == "INVALID_ARGUMENT"
+
+    payload = sync_stream._linux_sync_b64()
+    assert payload.isascii()
+    assert len(payload) < 16 * 1024
+    source = zlib.decompress(base64.b64decode(payload)).decode("utf-8")
+    compile(source, "linux_sync.py", "exec")
+
 
 
