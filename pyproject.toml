@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/Meill2486/ghosthand"
+Repository = "https://github.com/skir-hz/ghosthand"
 
 [project.scripts]
 ghosthand = "ghosthand.cli:main"

@@ -30,17 +30,17 @@ from ._git import read_git_commit, resolve_git_dir
 from ._version import __version__
 from .ipc import ClientError
 
-_OFFICIAL_REPO = "Meill2486/ghosthand"
+_OFFICIAL_REPO = "skir-hz/ghosthand"
 _OFFICIAL_HTTPS_RE = re.compile(
-    r"^https://github\.com/Meill2486/ghosthand(?:\.git)?$",
+    r"^https://github\.com/skir-hz/ghosthand(?:\.git)?$",
     re.IGNORECASE,
 )
 _OFFICIAL_SSH_SCP_RE = re.compile(
-    r"^git@github\.com:Meill2486/ghosthand(?:\.git)?$",
+    r"^git@github\.com:skir-hz/ghosthand(?:\.git)?$",
     re.IGNORECASE,
 )
 _OFFICIAL_SSH_URI_RE = re.compile(
-    r"^ssh://git@github\.com/Meill2486/ghosthand(?:\.git)?$",
+    r"^ssh://git@github\.com/skir-hz/ghosthand(?:\.git)?$",
     re.IGNORECASE,
 )
 _COMMIT_RE = re.compile(r"^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$")
@@ -80,7 +80,7 @@ def redact_url(text: str) -> str:
 
 
 def is_official_url(url: str) -> bool:
-    """Return True only for exact official Meill2486/ghosthand HTTPS or SSH URLs."""
+    """Return True only for exact official skir-hz/ghosthand HTTPS or SSH URLs."""
     cleaned = url.strip()
     return bool(
         _OFFICIAL_HTTPS_RE.fullmatch(cleaned)

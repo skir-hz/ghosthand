@@ -14,7 +14,7 @@ from ghosthand.ipc import ClientError
 
 OLD_SHA = "1" * 40
 NEW_SHA = "2" * 40
-OFFICIAL_HTTPS = "https://github.com/Meill2486/ghosthand.git"
+OFFICIAL_HTTPS = "https://github.com/skir-hz/ghosthand.git"
 
 BASE_PYPROJECT = """
 [build-system]
@@ -176,7 +176,7 @@ def test_file_url_to_path_handles_windows_drive_url(monkeypatch):
         assert update._file_url_to_path("file:///D:/my%20repo") == Path("D:\\my repo")
     else:
         assert update._file_url_to_path("file:///srv/ghosthand") == Path("/srv/ghosthand")
-    assert update._file_url_to_path("https://github.com/Meill2486/ghosthand") is None
+    assert update._file_url_to_path("https://github.com/skir-hz/ghosthand") is None
 
 
 def test_detect_installation_matrix(tmp_path, monkeypatch):
@@ -421,12 +421,12 @@ def test_non_editable_local_install_does_not_report_false_daemon_mismatch(
 @pytest.mark.parametrize(
     "url",
     [
-        "https://github.com/Meill2486/ghosthand",
-        "https://github.com/Meill2486/ghosthand.git",
-        "git@github.com:Meill2486/ghosthand",
-        "git@github.com:Meill2486/ghosthand.git",
-        "ssh://git@github.com/Meill2486/ghosthand",
-        "ssh://git@github.com/Meill2486/ghosthand.git",
+        "https://github.com/skir-hz/ghosthand",
+        "https://github.com/skir-hz/ghosthand.git",
+        "git@github.com:skir-hz/ghosthand",
+        "git@github.com:skir-hz/ghosthand.git",
+        "ssh://git@github.com/skir-hz/ghosthand",
+        "ssh://git@github.com/skir-hz/ghosthand.git",
     ],
 )
 def test_official_urls_are_accepted(url):
@@ -436,19 +436,24 @@ def test_official_urls_are_accepted(url):
 @pytest.mark.parametrize(
     ("raw_url", "expanded_url", "secret"),
     [
-        (OFFICIAL_HTTPS, "https://evil.example/Meill2486/ghosthand.git", None),
-        (OFFICIAL_HTTPS, "http://github.com/Meill2486/ghosthand.git", None),
+        (OFFICIAL_HTTPS, "https://evil.example/skir-hz/ghosthand.git", None),
+        (OFFICIAL_HTTPS, "http://github.com/skir-hz/ghosthand.git", None),
         (OFFICIAL_HTTPS, "file:///tmp/evil/ghosthand", None),
-        ("http://github.com/Meill2486/ghosthand.git", "http://github.com/Meill2486/ghosthand.git", None),
+        ("http://github.com/skir-hz/ghosthand.git", "http://github.com/skir-hz/ghosthand.git", None),
         ("file:///D:/evil", "file:///D:/evil", None),
         (
-            "https://user:ghp_topsecret123@github.com/Meill2486/ghosthand.git",
-            "https://user:ghp_topsecret123@github.com/Meill2486/ghosthand.git",
+            "https://user:ghp_topsecret123@github.com/skir-hz/ghosthand.git",
+            "https://user:ghp_topsecret123@github.com/skir-hz/ghosthand.git",
             "ghp_topsecret123",
         ),
         (
             "https://github.com/otheruser/ghosthand.git",
             "https://github.com/otheruser/ghosthand.git",
+            None,
+        ),
+        (
+            "https://github.com/Meill2486/ghosthand.git",
+            "https://github.com/Meill2486/ghosthand.git",
             None,
         ),
     ],

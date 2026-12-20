@@ -94,7 +94,7 @@ CLI 与 MCP Server 均从当前目录向上查找 `.ghosthand.env` 确定项目�
 - `ghosthand version [--json]`：输出包版本、安装方式、安装器、源码目录、纯 Python 读取的 Git commit（仅对 `editable` / `source_uninstalled` 等直接运行自 Git 源码树的模式对比 Daemon commit，避免非 editable `site-packages` 安装误报不一致）、Python/launcher 路径及运行中 Daemon 状态。
 - `ghosthand update [--check] [--with-skill | --no-skill] [--force] [--json]`：
   - `--check`：仅执行只读 `git ls-remote origin refs/heads/main` 判定更新状态（`up_to_date` / `behind` / `local_ahead` / `diverged` / `remote_changed`），不拉取、不停 Daemon、不改 Skill。
-  - 正式更新仅在干净的官方 `Meill2486/ghosthand` `main` 分支执行受控快进；若涉及 `MANIFEST.in` 或 `pyproject.toml` 依赖/构建/入口变更，在改树与停服前阻断并给出对应的 `uv`/`pip` 重装命令；停服阶段通过 `daemon.stop_if_idle` 原子关闭空闲 Daemon 并持有 `daemon.lock`（有在途请求时拒绝更新）；合并后执行 `--version` 冒烟校验（失败绝不强行重置工作树）；最后自动同步未修改的已装全局 Skill（本地修改副本保留并告警，需 `--force` 覆盖；`--with-skill` 在缺失时安装，`--no-skill` 跳过）。
+  - 正式更新仅在干净的官方 `skir-hz/ghosthand` `main` 分支执行受控快进；若涉及 `MANIFEST.in` 或 `pyproject.toml` 依赖/构建/入口变更，在改树与停服前阻断并给出对应的 `uv`/`pip` 重装命令；停服阶段通过 `daemon.stop_if_idle` 原子关闭空闲 Daemon 并持有 `daemon.lock`（有在途请求时拒绝更新）；合并后执行 `--version` 冒烟校验（失败绝不强行重置工作树）；最后自动同步未修改的已装全局 Skill（本地修改副本保留并告警，需 `--force` 覆盖；`--with-skill` 在缺失时安装，`--no-skill` 跳过）。
   - CLI 更新错误码：`UPDATE_UNSUPPORTED`、`UPDATE_BLOCKED`、`UPDATE_DIVERGED`、`UPDATE_UNTRUSTED_SOURCE`、`UPDATE_CHECK_FAILED`、`UPDATE_FETCH_FAILED`、`UPDATE_TIMEOUT`、`UPDATE_FAILED`。
 
 | 安装方式 | `ghosthand update` 支持情况 | 推荐升级命令 |
