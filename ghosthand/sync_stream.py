@@ -13,6 +13,7 @@ import zlib
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 from typing import Any, cast
@@ -33,6 +34,7 @@ _BUNDLE_IDLE_TIMEOUT = 120.0
 _BUNDLE_CLOSE_TIMEOUT = 10.0
 _PROGRESS_CHUNK_INTERVAL = 1.5
 _PROGRESS_FILE_INTERVAL = 1.0
+_EMPTY_SHA256 = sha256(b"").hexdigest()
 
 _REMOTE_BUNDLE_SH = (
     'command -v python3 >/dev/null 2>&1 || exit 127; '
@@ -379,6 +381,11 @@ async def stream_upload_bundle(
                                 "IO_ERROR",
                                 f"Local file changed size during sync: {loc.local_path}",
                             )
+                        if loc.sha256 != _EMPTY_SHA256:
+                            raise GhosthandError(
+                                "IO_ERROR",
+                                f"Local file changed content during sync: {loc.local_path}",
+                            )
                         await _send_header(header_obj)
                     else:
                         try:
@@ -400,6 +407,7 @@ async def stream_upload_bundle(
                             )
                         await _send_header(header_obj)
                         remaining = expected_size
+                        hasher = sha256()
                         while remaining > 0:
                             if abort_writing.is_set():
                                 return
@@ -420,6 +428,15 @@ async def stream_upload_bundle(
                                 raise GhosthandError(
                                     "IO_ERROR",
                                     f"Local file changed size during sync: {loc.local_path}",
+                                )
+                            hasher.update(chunk)
+                            if (
+                                remaining == len(chunk)
+                                and hasher.hexdigest() != loc.sha256
+                            ):
+                                raise GhosthandError(
+                                    "IO_ERROR",
+                                    f"Local file changed content during sync: {loc.local_path}",
                                 )
                             write_fn(chunk)
                             await drain_stream(stdin_stream)

@@ -606,6 +606,28 @@ def test_cli_tail_formatting_and_json(monkeypatch, capsys):
         "newest",
         (
             "[tail content truncated (output limit or 4 MiB scan cap reached); showing newest content; "
+            "raise --max-chars, use smaller --tail-lines/--tail-bytes, or inspect with ghosthand exec]"
+        ),
+    ]
+
+    # Tail mode supports --max-chars; clamped response prints header clamp tag and omits raise --max-chars.
+    fake.result = {
+        **fake.result,
+        "max_chars": 200_000,
+        "max_chars_clamped_from": 300_000,
+    }
+    assert cli.main(["read", "server.log", "--tail-bytes", "4096", "--max-chars", "300000"]) == 0
+    assert fake.calls[-1]["params"] == {
+        "rel_path": "server.log",
+        "tail_bytes": 4096,
+        "max_chars": 300_000,
+    }
+    clamped_lines = capsys.readouterr().out.splitlines()
+    assert clamped_lines == [
+        "# path=/srv/app/server.log mode=tail lines=1 byte_offset=49999988/50000000 sha256=none truncated=true max_chars=200000(clamped_from=300000)",
+        "newest",
+        (
+            "[tail content truncated (output limit or 4 MiB scan cap reached); showing newest content; "
             "use smaller --tail-lines/--tail-bytes or inspect with ghosthand exec]"
         ),
     ]
@@ -622,13 +644,15 @@ def test_daemon_read_arguments_validation():
         "end_line": None,
         "tail_lines": 50,
         "tail_bytes": None,
+        "max_chars": None,
     }
-    assert _arguments("read", {"rel_path": "a.log", "tail_bytes": 1024}) == {
+    assert _arguments("read", {"rel_path": "a.log", "tail_bytes": 1024, "max_chars": 500}) == {
         "rel_path": "a.log",
         "start_line": 1,
         "end_line": None,
         "tail_lines": None,
         "tail_bytes": 1024,
+        "max_chars": 500,
     }
     for bad in (
         {"rel_path": "a.log", "tail_lines": True},
@@ -637,6 +661,9 @@ def test_daemon_read_arguments_validation():
         {"rel_path": "a.log", "tail_bytes": False},
         {"rel_path": "a.log", "tail_bytes": "100"},
         {"rel_path": "a.log", "tail_bytes": 2.5},
+        {"rel_path": "a.log", "max_chars": 99},
+        {"rel_path": "a.log", "max_chars": True},
+        {"rel_path": "a.log", "max_chars": "500"},
         {"rel_path": "a.log", "start_line": 1, "tail_lines": 5},
         {"rel_path": "a.log", "start_line": 1, "tail_bytes": 10},
         {"rel_path": "a.log", "end_line": 10, "tail_lines": 5},

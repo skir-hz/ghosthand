@@ -22,8 +22,39 @@ from .validation import (
 )
 
 OUTPUT_LIMIT = 12_000
+MAX_OUTPUT_OVERRIDE_CHARS = 200_000
 # Project dotenv files in precedence order; the first marks the project root for upward search.
 PROJECT_ENV_FILES = (".ghosthand.env", ".env")
+
+
+def resolve_output_limit(
+    default_limit: int,
+    requested: int | None,
+    *,
+    min_value: int = 100,
+    param_name: str = "max_output_chars",
+) -> tuple[int, int | None]:
+    """Resolve an effective character limit and optional clamped-from value.
+
+    Returns (effective_limit, clamped_from), where clamped_from is None unless requested
+    exceeded max(default_limit, MAX_OUTPUT_OVERRIDE_CHARS).
+    """
+    if requested is None:
+        return default_limit, None
+    if (
+        isinstance(requested, bool)
+        or not isinstance(requested, int)
+        or requested < min_value
+    ):
+        raise GhosthandError(
+            "INVALID_ARGUMENT",
+            f"{param_name} must be an integer >= {min_value}",
+            fields=[param_name],
+        )
+    hard_cap = max(default_limit, MAX_OUTPUT_OVERRIDE_CHARS)
+    if requested > hard_cap:
+        return hard_cap, requested
+    return requested, None
 
 
 def find_project_dir(start: Path | None = None) -> Path:

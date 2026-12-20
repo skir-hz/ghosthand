@@ -15,6 +15,7 @@ from .errors import GhosthandError
 from .exec_output import OUTPUT_PAGE_CHARS, RedactedOutputBuffer
 from .linux_job import LOG_LIMIT
 from .remote_files import parse_write_path, resolve_cwd_path
+from .settings import resolve_output_limit
 
 _JOB_BOOTSTRAP_CMD = "python3 -I -c " + shlex.quote(
     "import sys; s=sys.stdin.read(int(sys.stdin.readline())); "
@@ -53,6 +54,32 @@ async def _run_helper(
     return result
 
 
+def _align_log_page_end(content: str, offset: int, raw_end: int) -> int:
+    """Align a non-EOF log page end to the rightmost LF or standalone CR without splitting CRLF."""
+    last_nl = content.rfind("\n", offset, raw_end)
+    search_start = max(offset, last_nl + 1)
+    search_end = raw_end
+    last_cr = -1
+    while search_end > search_start:
+        cr_idx = content.rfind("\r", search_start, search_end)
+        if cr_idx < 0:
+            break
+        if cr_idx + 1 >= len(content) or content[cr_idx + 1] != "\n":
+            last_cr = cr_idx
+            break
+        search_end = cr_idx
+    split_at = max(last_nl, last_cr)
+    if split_at >= offset:
+        return split_at + 1
+    if (
+        raw_end - offset > 1
+        and content[raw_end - 1] == "\r"
+        and content[raw_end] == "\n"
+    ):
+        return raw_end - 1
+    return raw_end
+
+
 async def perform(
     project: ProjectContext,
     details: dict[str, Any],
@@ -62,7 +89,7 @@ async def perform(
     command: str = "",
     cwd: str = ".",
     offset: int = 0,
-    length: int = OUTPUT_PAGE_CHARS,
+    length: int | None = None,
     tail_lines: int | None = None,
 ) -> dict[str, Any]:
     if not re.fullmatch("[0-9a-f]{32}", job_id):
@@ -70,17 +97,16 @@ async def perform(
             "INVALID_ARGUMENT",
             "Invalid job_id (expected 32 lowercase hex characters)",
         )
-    if (
-        isinstance(offset, bool)
-        or isinstance(length, bool)
-        or offset < 0
-        or length < 1
-    ):
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
         raise GhosthandError("INVALID_ARGUMENT", "Invalid log range")
     if tail_lines is not None:
-        if isinstance(tail_lines, bool) or tail_lines < 0:
+        if (
+            isinstance(tail_lines, bool)
+            or not isinstance(tail_lines, int)
+            or tail_lines < 0
+        ):
             raise GhosthandError("INVALID_ARGUMENT", "Invalid log range")
-        if offset != 0 or length != OUTPUT_PAGE_CHARS:
+        if offset != 0 or length is not None:
             raise GhosthandError(
                 "INVALID_ARGUMENT",
                 "tail_lines cannot be combined with offset or length",
@@ -88,6 +114,13 @@ async def perform(
     if action == "start" and (not command.strip() or "\0" in command):
         raise GhosthandError("INVALID_ARGUMENT", "Provide a nonempty shell command")
     settings = project.settings
+    if length is None:
+        page_chars = min(OUTPUT_PAGE_CHARS, settings.output_limit)
+        clamped_from: int | None = None
+    else:
+        page_chars, clamped_from = resolve_output_limit(
+            settings.output_limit, length, min_value=1, param_name="length"
+        )
     restrict = settings.effective_restrict_to_root
     writable_roots = settings.writable_roots
     path = parse_write_path(cwd, writable_roots, restrict=restrict)
@@ -140,8 +173,10 @@ async def perform(
             truncated = len(raw) > LOG_LIMIT
             text = raw[:LOG_LIMIT].decode("utf-8", "replace")
             if result["state"] in ("running", "lost") and not truncated:
-                # Publish complete lines so later bytes cannot change a page already read.
-                text = text[: max(text.rfind("\n"), text.rfind("\r")) + 1]
+                # Publish complete lines without cutting at a trailing '\r' that may be the first half of CRLF.
+                last_nl = text.rfind("\n")
+                last_cr = text.rfind("\r", 0, max(0, len(text) - 1))
+                text = text[: max(last_nl, last_cr) + 1]
             # 4x bound prevents OutputBuffer truncation from firing when [REDACTED] expands short secrets.
             output = RedactedOutputBuffer(LOG_LIMIT * 4)
             output.append(text, final=True)
@@ -179,11 +214,9 @@ async def perform(
                     raise GhosthandError(
                         "INVALID_ARGUMENT", "Offset exceeds available log"
                     )
-                page_chars = min(length, settings.output_limit)
                 raw_end = min(offset + page_chars, len(content))
                 if raw_end < len(content):
-                    last_nl = content.rfind("\n", offset, raw_end)
-                    end = last_nl + 1 if last_nl >= offset else raw_end
+                    end = _align_log_page_end(content, offset, raw_end)
                 else:
                     end = raw_end
                 page = content[offset:end]
@@ -193,7 +226,10 @@ async def perform(
                     next_offset=end,
                     available_chars=len(content),
                     log_truncated=truncated,
+                    page_limit=page_chars,
                 )
+                if clamped_from is not None:
+                    result["length_clamped_from"] = clamped_from
         return {**details, **result}
 
     if action == "status":
@@ -260,14 +296,21 @@ async def prune_jobs(
         )
     if keep is not None and (isinstance(keep, bool) or keep < 0):
         raise GhosthandError("INVALID_ARGUMENT", "keep must be >= 0")
-    if older_than_days is not None and (
-        isinstance(older_than_days, bool)
-        or not math.isfinite(older_than_days)
-        or older_than_days < 0
-    ):
-        raise GhosthandError(
-            "INVALID_ARGUMENT", "older_than_days must be a finite number >= 0"
-        )
+    if older_than_days is not None:
+        if isinstance(older_than_days, bool) or not isinstance(
+            older_than_days, (int, float)
+        ):
+            raise GhosthandError(
+                "INVALID_ARGUMENT", "older_than_days must be a finite number >= 0"
+            )
+        try:
+            finite = math.isfinite(older_than_days)
+        except OverflowError:
+            finite = False
+        if not finite or older_than_days < 0:
+            raise GhosthandError(
+                "INVALID_ARGUMENT", "older_than_days must be a finite number >= 0"
+            )
 
     async with project._session() as (connection, _sftp, root):
         details["cwd"] = str(root)

@@ -408,13 +408,31 @@ async def test_job_status_line_aligned_paging_and_flexible_length(remote):
         offset = page["next_offset"]
     assert "".join(collected) == multiline
 
-    # Explicit length > 8,000 up to output_limit is honored and line-aligned.
+    # Explicit length > 8,000 up to 200,000 is honored without clamping and stays line-aligned.
     medium = await project.ssh_job_status(job_id, offset=0, length=10_000)
+    assert medium["page_limit"] == 10_000
+    assert "length_clamped_from" not in medium
     assert 8_000 < len(medium["content"]) <= 10_000
     assert medium["content"].endswith("\n")
-    capped = await project.ssh_job_status(job_id, offset=0, length=50_000)
-    assert 10_000 < len(capped["content"]) <= OUTPUT_LIMIT
-    assert capped["content"].endswith("\n")
+    widened = await project.ssh_job_status(job_id, offset=0, length=20_000)
+    assert widened["page_limit"] == 20_000
+    assert "length_clamped_from" not in widened
+    assert 12_000 < len(widened["content"]) <= 20_000
+    assert widened["content"].endswith("\n")
+    clamped = await project.ssh_job_status(job_id, offset=0, length=250_000)
+    assert clamped["page_limit"] == 200_000
+    assert clamped["length_clamped_from"] == 250_000
+    assert clamped["content"] == multiline
+
+    # Default length=None respects settings.output_limit when < 8,000 without clamping.
+    from dataclasses import replace
+
+    project.settings = replace(project.settings, output_limit=500)
+    small_default = await project.ssh_job_status(job_id, offset=0)
+    assert small_default["page_limit"] == 500
+    assert "length_clamped_from" not in small_default
+    assert len(small_default["content"]) <= 500
+    project.settings = replace(project.settings, output_limit=OUTPUT_LIMIT)
 
     # Single line longer than page size falls back to raw slice for forward progress.
     long_job = "d" * 32
@@ -435,6 +453,161 @@ async def test_job_status_line_aligned_paging_and_flexible_length(remote):
     )
     fallback = await project.ssh_job_status(long_job, offset=0, length=12_000)
     assert len(fallback["content"]) == 12_000 and fallback["next_offset"] == 12_000
+
+
+async def test_job_status_paging_aligns_standalone_cr_and_preserves_crlf(remote):
+    from types import SimpleNamespace
+
+    project, _, connection, sftp = remote
+    raw = b""
+
+    def fake_open(_path, _mode="rb", **_kwargs):
+        class _Reader:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc):
+                return False
+
+            async def read(self, size=-1, offset=0):
+                return raw[offset : offset + size] if size >= 0 else raw[offset:]
+
+        return _Reader()
+
+    sftp.open.side_effect = fake_open
+
+    def set_log(job_id: str, payload: bytes) -> None:
+        nonlocal raw
+        raw = payload
+        connection.run = AsyncMock(
+            return_value=SimpleNamespace(
+                exit_status=0,
+                stdout=json.dumps(
+                    {
+                        "state": "exited",
+                        "exit_code": 0,
+                        "duration_ms": 2,
+                        "log_path": f"/logs/{job_id}/log",
+                        "log_size": len(raw),
+                    }
+                ),
+            )
+        )
+
+    # Standalone CR lines: abc\rdef\rghi paged with length=6 aligns on CR boundaries.
+    cr_job = "1" * 32
+    set_log(cr_job, b"abc\rdef\rghi")
+    pages: list[str] = []
+    offset = 0
+    while offset < len(raw):
+        page = await project.ssh_job_status(cr_job, offset=offset, length=6)
+        pages.append(page["content"])
+        assert page["next_offset"] > offset
+        offset = page["next_offset"]
+    assert pages == ["abc\r", "def\r", "ghi"]
+
+    # CRLF boundary: raw_end landing between \r and \n must never split \r\n.
+    crlf_job = "2" * 32
+    set_log(crlf_job, b"a\r\nbcd\r\nef")
+    p1 = await project.ssh_job_status(crlf_job, offset=0, length=7)
+    assert p1["content"] == "a\r\n" and p1["next_offset"] == 3
+    p2 = await project.ssh_job_status(crlf_job, offset=p1["next_offset"], length=7)
+    assert p2["content"] == "bcd\r\nef" and p2["next_offset"] == 10
+
+    # Single CRLF line exceeding page length backs off 1 char instead of splitting \r\n.
+    split_job = "3" * 32
+    set_log(split_job, b"abc\r\ndef\r\nghi")
+    parts: list[str] = []
+    offset = 0
+    while offset < len(raw):
+        page = await project.ssh_job_status(split_job, offset=offset, length=4)
+        assert not (
+            page["content"].endswith("\r")
+            and page["next_offset"] < len(raw)
+            and raw[page["next_offset"] : page["next_offset"] + 1] == b"\n"
+        )
+        parts.append(page["content"])
+        offset = page["next_offset"]
+    assert "".join(parts) == "abc\r\ndef\r\nghi"
+
+
+async def test_running_job_holds_back_trailing_cr_until_next_byte(remote):
+    from types import SimpleNamespace
+
+    project, _, connection, sftp = remote
+    job_id = "4" * 32
+    raw = b"hello\r"
+
+    def fake_open(_path, _mode="rb", **_kwargs):
+        class _Reader:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc):
+                return False
+
+            async def read(self, size=-1, offset=0):
+                return raw[offset : offset + size] if size >= 0 else raw[offset:]
+
+        return _Reader()
+
+    sftp.open.side_effect = fake_open
+
+    def set_state(payload: bytes, state: str = "running") -> None:
+        nonlocal raw
+        raw = payload
+        connection.run = AsyncMock(
+            return_value=SimpleNamespace(
+                exit_status=0,
+                stdout=json.dumps(
+                    {
+                        "state": state,
+                        "exit_code": None if state == "running" else 0,
+                        "duration_ms": 2,
+                        "log_path": f"/logs/{job_id}/log",
+                        "log_size": len(raw),
+                    }
+                ),
+            )
+        )
+
+    # Trailing '\r' while running is held back so a following '\n' is never split across polls.
+    set_state(b"hello\r", "running")
+    p1 = await project.ssh_job_status(job_id, offset=0)
+    assert p1["content"] == "" and p1["available_chars"] == 0
+
+    set_state(b"hello\r\n", "running")
+    p2 = await project.ssh_job_status(job_id, offset=0)
+    assert p2["content"] == "hello\r\n" and p2["next_offset"] == 7
+
+    # Non-trailing standalone '\r' publishes immediately while still holding back the final trailing '\r'.
+    set_state(b"hello\r\na\rb\r", "running")
+    p3 = await project.ssh_job_status(job_id, offset=7)
+    assert p3["content"] == "a\r" and p3["next_offset"] == 9
+
+
+async def test_job_prune_huge_int_older_than_days_rejected_without_overflow(remote):
+    from ghosthand.daemon import _arguments
+    from ghosthand.errors import GhosthandError
+
+    project, connect, _, _ = remote
+    huge = 10**310
+
+    with pytest.raises(GhosthandError, match="finite") as direct_err:
+        await project.ssh_job_prune(older_than_days=huge)
+    assert direct_err.value.error_code == "INVALID_ARGUMENT"
+
+    reply = await create_server(project).call_tool(
+        "ssh_job_prune", {"older_than_days": huge}
+    )
+    assert isinstance(reply, CallToolResult) and reply.isError
+    assert reply.structuredContent is not None
+    assert reply.structuredContent["error_code"] == "INVALID_ARGUMENT"
+
+    with pytest.raises(GhosthandError, match="finite") as daemon_err:
+        _arguments("job_prune", {"older_than_days": huge})
+    assert daemon_err.value.error_code == "INVALID_ARGUMENT"
+    connect.assert_not_awaited()
 
 
 async def test_job_start_absolute_cwd_unrestricted_and_writable_roots(

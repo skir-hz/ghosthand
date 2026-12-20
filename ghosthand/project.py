@@ -25,7 +25,7 @@ from .errors import (
     RECONNECT_ERRORS,
     GhosthandError,
 )
-from .exec_output import OUTPUT_PAGE_CHARS, OutputCache
+from .exec_output import OutputCache
 from .settings import Settings
 from .ssh_config import Endpoint
 from .wsl_backend import open_wsl_session
@@ -426,7 +426,7 @@ class SSHProject:
         self,
         job_id: str,
         offset: int = 0,
-        length: int = OUTPUT_PAGE_CHARS,
+        length: Annotated[int, Field(strict=True, ge=1)] | None = None,
         tail_lines: int | None = None,
     ) -> dict[str, Any]:
         """Read job state and merged redacted log by character offset or trailing lines. Poll using next_offset."""
@@ -465,9 +465,11 @@ class SSHProject:
 
     async def ssh_job_prune(
         self,
-        keep: int | None = None,
-        older_than_days: float | None = None,
-        prune_all: bool = False,
+        keep: Annotated[int, Field(strict=True, ge=0)] | None = None,
+        older_than_days: Annotated[int, Field(strict=True, ge=0)]
+        | Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
+        | None = None,
+        prune_all: Annotated[bool, Field(strict=True)] = False,
     ) -> dict[str, Any]:
         """Prune finished background job records for the current project. Running jobs are never deleted."""
         async with self._request("cwd", ".") as details:
@@ -486,7 +488,7 @@ class SSHProject:
         output_id: str,
         stream: Literal["stdout", "stderr"] = "stdout",
         offset: int = 0,
-        length: int = OUTPUT_PAGE_CHARS,
+        length: Annotated[int, Field(strict=True, ge=1)] | None = None,
         omitted_only: bool = False,
     ) -> dict[str, Any]:
         """Read cached ssh_exec output by stream and character offset; follow next_offset."""
@@ -571,6 +573,7 @@ class SSHProject:
         end_line: Annotated[int, Field(strict=True, ge=1)] | None = None,
         tail_lines: Annotated[int, Field(strict=True, ge=1)] | None = None,
         tail_bytes: Annotated[int, Field(strict=True, ge=1)] | None = None,
+        max_chars: Annotated[int, Field(strict=True, ge=100)] | None = None,
     ) -> dict[str, Any]:
         """Read a 1-based inclusive line range (with full-file SHA-256 and line count) or the tail of a file by lines/bytes."""
         async with self._request("path", rel_path) as details:
@@ -583,6 +586,7 @@ class SSHProject:
                     end_line,
                     tail_lines=tail_lines,
                     tail_bytes=tail_bytes,
+                    max_chars=max_chars,
                 )
             )
 

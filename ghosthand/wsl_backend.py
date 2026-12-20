@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import codecs
+import errno
 import functools
 import json
 import logging
@@ -153,6 +154,8 @@ def _raise_fs_error(meta: dict[str, Any]) -> None:
         raise NotADirectoryError(message)
     if kind == "exists":
         raise FileExistsError(message)
+    if kind == "not_empty":
+        raise OSError(errno.ENOTEMPTY, message)
     if kind == "permission":
         raise PermissionError(message)
     if kind == "unsupported":

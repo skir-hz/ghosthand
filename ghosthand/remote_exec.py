@@ -25,6 +25,7 @@ from .remote_files import (
     resolve_cwd_path,
     resolve_read_path,
 )
+from .settings import resolve_output_limit
 
 _SEARCH_BACKEND_UNAVAILABLE = 69  # EX_UNAVAILABLE
 _CANCEL_GROUP_TIMEOUT = 8.0
@@ -109,21 +110,6 @@ _CANCEL_GROUP = (
 )
 
 
-def _resolve_output_limit(output_limit: int, max_output_chars: int | None) -> int:
-    if max_output_chars is None:
-        return output_limit
-    if (
-        isinstance(max_output_chars, bool)
-        or not isinstance(max_output_chars, int)
-        or max_output_chars < 100
-    ):
-        raise GhosthandError(
-            "INVALID_ARGUMENT",
-            "max_output_chars must be an integer >= 100",
-        )
-    return min(max_output_chars, output_limit)
-
-
 async def run_command(
     project: ProjectContext,
     connection: RemoteConnection,
@@ -136,7 +122,9 @@ async def run_command(
     merge_stderr: bool = False,
     stdin: str | None = None,
 ) -> dict[str, Any]:
-    limit = _resolve_output_limit(project.settings.output_limit, max_output_chars)
+    limit, clamped_from = resolve_output_limit(
+        project.settings.output_limit, max_output_chars
+    )
     streams = (
         None
         if search
@@ -312,6 +300,10 @@ async def run_command(
         "timed_out": timed_out,
         "process_state": state,
     }
+    if not search:
+        result["output_limit"] = limit
+        if clamped_from is not None:
+            result["output_limit_clamped_from"] = clamped_from
     if streams is not None and (stdout.total > limit or stderr.total > limit):
         result["output_id"] = project.outputs.store(streams)
         for name, stream_buf in streams.items():
@@ -357,7 +349,7 @@ async def execute(
         raise GhosthandError("INVALID_ARGUMENT", "merge_stderr must be a boolean")
     if stdin is not None and not isinstance(stdin, str):
         raise GhosthandError("INVALID_ARGUMENT", "stdin must be a string")
-    _resolve_output_limit(settings.output_limit, max_output_chars)
+    resolve_output_limit(settings.output_limit, max_output_chars)
     settings.check_command(command)
     async with project._session() as (connection, sftp, root):
         details["cwd"] = str(path if path.is_absolute() else root / path)

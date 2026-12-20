@@ -1429,4 +1429,205 @@ def test_linux_sync_standalone_module_and_compressed_payload(tmp_path):
     compile(source, "linux_sync.py", "exec")
 
 
+async def test_sync_stream_detects_same_length_content_tamper_before_commit(
+    remote, remote_root, tmp_path, monkeypatch
+):
+    project, _, connection, sftp = remote
+    local_dir = tmp_path / "src"
+    remote_backing = tmp_path / "remote_fs"
+    local_dir.mkdir()
+    remote_target = remote_backing / "app"
+    remote_target.mkdir(parents=True)
+    (local_dir / "a.txt").write_bytes(b"aaaa")
+    (local_dir / "b.txt").write_bytes(b"bbbb")
+
+    sftp.lstat.side_effect = lambda p: (
+        asyncssh.SFTPAttrs(type=FILEXFER_TYPE_DIRECTORY)
+        if p in (remote_root, f"{remote_root}/app")
+        else (_ for _ in ()).throw(asyncssh.SFTPNoSuchFile(p))
+    )
+    connection.run = AsyncMock(
+        return_value=SimpleNamespace(
+            exit_status=0,
+            stdout=json.dumps({"files": {}, "dirs": []}),
+            stderr="",
+        )
+    )
+    connection.create_process = AsyncMock(
+        side_effect=_make_local_bundle_launcher(remote_root, remote_backing)
+    )
+
+    real_open = __import__("anyio").open_file
+
+    class _SameLengthTamperedReader:
+        def __init__(self, inner):
+            self._inner = inner
+
+        async def read(self, n=-1):
+            data = await self._inner.read(n)
+            return b"XXXX" if data == b"bbbb" else data
+
+        async def aclose(self):
+            await self._inner.aclose()
+
+    async def _tampering_open(path, mode="r", *args, **kwargs):
+        fh = await real_open(path, mode, *args, **kwargs)
+        if Path(path).name == "b.txt":
+            return _SameLengthTamperedReader(fh)
+        return fh
+
+    monkeypatch.setattr("ghosthand.sync_stream.anyio.open_file", _tampering_open)
+    with pytest.raises(GhosthandError, match="changed content during sync") as err:
+        await project.sync_directory(str(local_dir), "app")
+    assert err.value.error_code == "IO_ERROR"
+    # b.txt must not be committed with tampered bytes and no .tmp files should remain.
+    assert not (remote_target / "b.txt").exists()
+    assert not list(remote_target.rglob("*.tmp"))
+
+
+async def test_sync_reports_deleted_dirs_in_dry_run_and_actual_execution(
+    tmp_path, monkeypatch
+):
+    remote_root = tmp_path / "remote_root"
+    local_dir = tmp_path / "empty_local"
+    remote_root.mkdir()
+    local_dir.mkdir()
+
+    # Remote destination has nested empty directories and an obsolete file under one of them.
+    target = remote_root / "site"
+    (target / "old" / "nested").mkdir(parents=True)
+    (target / "old" / "nested" / "stale.txt").write_bytes(b"old")
+    (target / "empty_only").mkdir()
+
+    script = Path(wsl_fs.__file__).resolve()
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-I",
+        str(script),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    raw_client = WSLFileClient(proc)
+    await raw_client.hello(str(remote_root))
+    mounted = _SyncMountedClient(raw_client, remote_root)
+    conn = SimpleNamespace(
+        is_closed=mounted.is_closed,
+        close=mounted.exit,
+        wait_closed=mounted.wait_closed,
+        resolved_distro="Ubuntu-22.04",
+        resolved_user="alice",
+        resolved_uid=1000,
+        clean_path="/usr/bin:/bin",
+        drvfs_mounts=("/mnt/c",),
+    )
+    monkeypatch.setattr(
+        "ghosthand.project.os", SimpleNamespace(name="nt", environ=os.environ)
+    )
+    monkeypatch.setattr(
+        "ghosthand.project.open_wsl_session",
+        AsyncMock(return_value=(conn, mounted, PurePosixPath("/root"))),
+    )
+    project = SSHProject(Settings("", "", PurePosixPath("/root"), "", wsl_distro="*"))
+    try:
+        plan = await project.sync_directory(
+            str(local_dir), "site", delete=True, dry_run=True
+        )
+        assert plan["deleted"] == ["old/nested/stale.txt"]
+        assert plan["deleted_dirs"] == ["old/nested", "empty_only", "old"]
+        assert (target / "empty_only").is_dir()
+
+        actual = await project.sync_directory(
+            str(local_dir), "site", delete=True, dry_run=False
+        )
+        assert actual["deleted"] == ["old/nested/stale.txt"]
+        assert actual["deleted_dirs"] == ["old/nested", "empty_only", "old"]
+        assert not (target / "empty_only").exists()
+        assert not (target / "old").exists()
+    finally:
+        await project.close()
+
+
+async def test_sync_stream_empty_file_sha256_mismatch_aborts(
+    remote, remote_root, tmp_path
+):
+    from ghosthand.sync_stream import SyncLocalEntry, stream_upload_bundle
+
+    _, _, connection, _ = remote
+    empty_file = tmp_path / "empty.txt"
+    empty_file.write_bytes(b"")
+    remote_backing = tmp_path / "remote_fs"
+    (remote_backing / "app").mkdir(parents=True)
+    connection.create_process = AsyncMock(
+        side_effect=_make_local_bundle_launcher(remote_root, remote_backing)
+    )
+    bad_entry = SyncLocalEntry(
+        rel_path="empty.txt",
+        local_path=empty_file,
+        size=0,
+        sha256="0" * 64,
+        is_executable=False,
+    )
+    with pytest.raises(GhosthandError, match="changed content during sync") as err:
+        await stream_upload_bundle(
+            connection,
+            f"{remote_root}/app",
+            True,
+            [],
+            ["empty.txt"],
+            [],
+            {"empty.txt": bad_entry},
+            chown=None,
+            mode=None,
+            total_transfer_bytes=0,
+            started=0.0,
+        )
+    assert err.value.error_code == "IO_ERROR"
+    assert not (remote_backing / "app" / "empty.txt").exists()
+
+
+async def test_rmdir_non_empty_errors_mapped_and_excluded_from_deleted_dirs(
+    remote, remote_root, tmp_path
+):
+    import errno
+
+    from ghosthand.wsl_backend import _raise_fs_error
+
+    # 1. wsl_fs._map_os_error maps ENOTEMPTY -> "not_empty" and wsl_backend maps back to host errno.ENOTEMPTY.
+    mapped = wsl_fs._map_os_error(OSError(errno.ENOTEMPTY, "Directory not empty"))
+    assert mapped["error"] == "not_empty"
+    with pytest.raises(OSError) as raised:
+        _raise_fs_error(mapped)
+    assert raised.value.errno == errno.ENOTEMPTY
+
+    # 2. remote_sync ignores both OSError(ENOTEMPTY) and asyncssh SFTPDirNotEmpty (if defined)
+    #    and excludes non-removed directories from deleted_dirs.
+    project, _, connection, sftp = remote
+    local_dir = tmp_path / "empty_src"
+    local_dir.mkdir()
+    sftp.lstat.side_effect = lambda p: (
+        asyncssh.SFTPAttrs(type=FILEXFER_TYPE_DIRECTORY)
+        if p in (remote_root, f"{remote_root}/site")
+        else (_ for _ in ()).throw(asyncssh.SFTPNoSuchFile(p))
+    )
+    connection.run = AsyncMock(
+        return_value=SimpleNamespace(
+            exit_status=0,
+            stdout=json.dumps({"files": {}, "dirs": ["busy_wsl", "busy_sftp", "ok_empty"]}),
+            stderr="",
+        )
+    )
+    dir_not_empty_cls = getattr(asyncssh, "SFTPDirNotEmpty", asyncssh.SFTPFailure)
+
+    async def fake_rmdir(path: str) -> None:
+        if path.endswith("/busy_wsl"):
+            raise OSError(errno.ENOTEMPTY, "Directory not empty")
+        if path.endswith("/busy_sftp"):
+            raise dir_not_empty_cls("Directory not empty")
+
+    sftp.rmdir = AsyncMock(side_effect=fake_rmdir)
+    res = await project.sync_directory(str(local_dir), "site", delete=True)
+    assert res["deleted_dirs"] == ["ok_empty"]
+
+
 

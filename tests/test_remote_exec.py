@@ -1541,6 +1541,8 @@ async def test_exec_max_output_chars_narrowing_clamping_paging_and_validation(
     narrow = await project.ssh_exec("dump", max_output_chars=400)
     assert narrow["stdout_truncated"] is True
     assert narrow["stderr_truncated"] is False
+    assert narrow["output_limit"] == 400
+    assert "output_limit_clamped_from" not in narrow
     assert len(narrow["stdout"]) <= 400
     assert narrow["stdout_total_chars"] == len(lines)
     assert narrow["stdout_cached_chars"] == len(lines)
@@ -1557,13 +1559,31 @@ async def test_exec_max_output_chars_narrowing_clamping_paging_and_validation(
     assert omitted_page["content"] == lines[omitted_start:omitted_end]
     assert omitted_page["next_offset"] is None
 
-    # Clamping: values larger than settings.output_limit are clamped to settings.output_limit.
+    # Widening: explicit max_output_chars above settings.output_limit (up to 200_000) is honored.
     project.settings = replace(project.settings, output_limit=500)
     connection.create_process.return_value = process(lines, "", 0)
-    clamped = await project.ssh_exec("dump", max_output_chars=50_000)
-    assert clamped["stdout_truncated"] is True
-    assert len(clamped["stdout"]) <= 500
-    assert clamped["stdout_total_chars"] == len(lines)
+    widened = await project.ssh_exec("dump", max_output_chars=50_000)
+    assert widened["stdout_truncated"] is False
+    assert widened["stdout"] == lines
+    assert widened["output_limit"] == 50_000
+    assert "output_limit_clamped_from" not in widened
+
+    # Clamping: values above max(settings.output_limit, 200_000) are clamped with explicit marker.
+    connection.create_process.return_value = process(lines, "", 0)
+    clamped_untrunc = await project.ssh_exec("dump", max_output_chars=250_000)
+    assert clamped_untrunc["stdout_truncated"] is False
+    assert clamped_untrunc["output_limit"] == 200_000
+    assert clamped_untrunc["output_limit_clamped_from"] == 250_000
+
+    # When settings.output_limit > 200_000, hard cap rises to settings.output_limit while cache capture stays capped at 200_000.
+    project.settings = replace(project.settings, output_limit=230_000)
+    huge = "x" * 240_000
+    connection.create_process.return_value = process(huge, "", 0)
+    big_clamped = await project.ssh_exec("dump", max_output_chars=300_000)
+    assert big_clamped["output_limit"] == 230_000
+    assert big_clamped["output_limit_clamped_from"] == 300_000
+    assert big_clamped["stdout_truncated"] is True
+    assert big_clamped["stdout_cached_chars"] == 200_000
 
 
 @pytest.mark.parametrize(

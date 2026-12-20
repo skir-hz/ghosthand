@@ -19,9 +19,9 @@ ghosthand stat <path> [--no-sha256] [--json]
 ghosthand ls [path]
 ghosthand search "literal" [sub_path...] [-E] [-i] [-g "*.py" -g "!tests/**"]
 ghosthand search -e "--flag" src app.py
-ghosthand read src/app.py -n --start-line 1
-ghosthand read src/a.py src/b.py --max-chars 12000
-ghosthand read logs/app.log --tail-lines 200
+ghosthand read src/app.py -n --start-line 1 [--max-chars 50000]
+ghosthand read src/a.py src/b.py --max-chars 50000
+ghosthand read logs/app.log --tail-lines 200 [--max-chars 50000]
 ghosthand patch src/app.py --sha256 <sha256> --old "old" --new "new"
 ghosthand patch src/app.py --sha256 <sha256> --old "DEBUG = True" --delete
 ghosthand patch src/app.py --sha256 <sha256> --unified --stdin
@@ -42,7 +42,7 @@ ghosthand job prune --keep 20
 ## 核心规则与红线
 - **先探查再改**：改文件前先 `read`/`stat` 取 `sha256`（批量用 `read f1 f2`，`--tail-lines` 无哈希）；`push` 默认覆盖常规文件（新建优先 `--create-only`，更新优先 `--sha256`），`pull` 未传 `--force` 拒绝覆盖本地文件。
 - **目录同步与权限**：`sync` 不遵循 `.gitignore` 且扫描隐藏文件，执行前先 `--dry-run --json` 核对完整清单，慎用 `--delete`。新建文件默认 `0644`（Windows 端 `sync` 亦默认 `0644`，需可执行须传 `--mode 0755`）；进度默认输出到 `stderr`（`--json`/`--no-progress` 静默）。
-- **截断续读**：单流默认上限 `12000` 字符（可配 `SSH_MAX_OUTPUT_CHARS` 或 `exec --max-output-chars`）；截断时按首行句柄用 `ghosthand output <id> [--stream stderr] --omitted-only` 续读。
+- **截断续读**：默认单次预算 `12000` 字符（由 `SSH_MAX_OUTPUT_CHARS` 控制；分页默认 `min(8000, SSH_MAX_OUTPUT_CHARS)`）；`exec --max-output-chars`、`read --max-chars`、`output --length`、`job status --length` 按次显式传参均可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限则钳制并显式提示）；`exec` 截断时按首行句柄用 `ghosthand output <id> [--stream stderr] --omitted-only` 续读。
 - **`exec` 与 `patch` 边界**：`exec` 所有选项须写在远端命令（及 `--`）之前；`--stdin`/`--stdin-b64`/`--command-b64`/`--from-file` 传命令，`--input`/`--input-stdin`/`--input-stdin-b64`/`--input-file` 传标准输入；多词默认按 argv 引用（拼远端语句加 `--shell`）。手写 `patch --unified` 推荐用简写 `@@` 头，且仅适用于远端 LF 文件（`eol=crlf` 请用 JSON 或 `--old-b64`/`--new-b64`）。
 - **安全红线**：严禁读取、回显、记录或提交 `.ghosthand.env`、`.env`、私钥与口令，亦勿让后台 `job` 输出密钥；`ghosthand sudo -- /abs/path args...` 走 Windows 桌面审批，绝不传密码；遇超时、断线或 `process_state=unknown` 先只读核查，禁止自动重试写入、`push`、`sync`、`job start` 或提权。
 

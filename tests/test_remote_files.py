@@ -210,7 +210,10 @@ async def test_read_long_line_counts_full_file_and_caps_decoded_characters(
     original = ("skip\r\n" + line + "last\r").encode()
     mock_files(sftp, original)
     result = await project.ssh_read_file("file", 2, 2)
-    assert result["content"] == line[:OUTPUT_LIMIT]
+    expected = line[:OUTPUT_LIMIT]
+    if len(line) > OUTPUT_LIMIT and expected.endswith("\r") and line[OUTPUT_LIMIT : OUTPUT_LIMIT + 1] == "\n":
+        expected = expected[:-1]
+    assert result["content"] == expected
     assert result["content_truncated"] is (len(line) > OUTPUT_LIMIT)
     assert result["total_lines"] == 3
     assert result["sha256"] == sha256(original).hexdigest()
@@ -1346,3 +1349,110 @@ async def test_missing_chown_strips_setid_bits_while_none_uid_gid_keeps_full_mod
     await project.ssh_write_file("file", "new", sha256(b"old").hexdigest())
     temporary2 = sftp.posix_rename.call_args.args[0]
     sftp.chmod.assert_awaited_once_with(temporary2, 0o6755)
+
+
+async def test_read_file_max_chars_narrowing_widening_clamping_and_tail(
+    remote, mock_files
+):
+    from dataclasses import replace
+
+    project, connect, _, sftp = remote
+    project.settings = replace(project.settings, output_limit=200)
+    body = ("0123456789\n" * 40).encode("utf-8")  # 440 chars
+
+    # Invalid max_chars fails pre-flight before SSH connection.
+    for bad in (99, 0, -5, True, False):
+        with pytest.raises(GhosthandError, match="integer >= 100") as err:
+            await project.ssh_read_file("file.txt", max_chars=bad)  # type: ignore[arg-type]
+        assert err.value.error_code == "INVALID_ARGUMENT"
+    connect.assert_not_awaited()
+
+    # Default uses settings.output_limit (200) -> truncated.
+    mock_files(sftp, body)
+    default_res = await project.ssh_read_file("file.txt")
+    assert default_res["max_chars"] == 200
+    assert "max_chars_clamped_from" not in default_res
+    assert default_res["content_truncated"] is True
+    assert len(default_res["content"]) == 200
+
+    # Explicit widening above settings.output_limit reads full content without clamping.
+    mock_files(sftp, body)
+    widened = await project.ssh_read_file("file.txt", max_chars=1_000)
+    assert widened["max_chars"] == 1_000
+    assert "max_chars_clamped_from" not in widened
+    assert widened["content_truncated"] is False
+    assert widened["content"] == body.decode("utf-8")
+
+    # Explicit max_chars > 200_000 clamps to 200_000 with max_chars_clamped_from.
+    mock_files(sftp, body)
+    clamped = await project.ssh_read_file("file.txt", max_chars=300_000)
+    assert clamped["max_chars"] == 200_000
+    assert clamped["max_chars_clamped_from"] == 300_000
+    assert clamped["content_truncated"] is False
+
+    # Tail mode also honors max_chars widening & clamping.
+    def _mount_seekable():
+        sftp.stat.return_value = asyncssh.SFTPAttrs(
+            type=FILEXFER_TYPE_REGULAR, size=len(body)
+        )
+
+        def _open(_path, _mode="rb", **_kwargs):
+            class _Reader:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *_exc):
+                    return False
+
+                async def read(self, size=-1, offset=0):
+                    return body[offset : offset + size] if size >= 0 else body[offset:]
+
+            return _Reader()
+
+        sftp.open.side_effect = _open
+
+    _mount_seekable()
+    tail_wide = await project.ssh_read_file("file.txt", tail_lines=40, max_chars=1_000)
+    assert tail_wide["mode"] == "tail"
+    assert tail_wide["max_chars"] == 1_000
+    assert "max_chars_clamped_from" not in tail_wide
+    assert tail_wide["content_truncated"] is False
+    assert tail_wide["content"] == body.decode("utf-8")
+
+    _mount_seekable()
+    tail_clamped = await project.ssh_read_file(
+        "file.txt", tail_lines=40, max_chars=250_000
+    )
+    assert tail_clamped["max_chars"] == 200_000
+    assert tail_clamped["max_chars_clamped_from"] == 250_000
+
+
+async def test_read_file_range_never_splits_crlf_at_limit_boundary(
+    remote, mock_files, monkeypatch, capsys
+):
+    from ghosthand import cli
+
+    project, _, _, sftp = remote
+    # 99 chars + "\r\n" (len 101): limit=100 would otherwise cut right after '\r'.
+    line1 = ("a" * 99 + "\r\n").encode("utf-8")
+    body = line1 + b"line2\r\n"
+    mock_files(sftp, body)
+    res = await project.ssh_read_file("win.txt", max_chars=100)
+    assert res["content"] == "a" * 99
+    assert not res["content"].endswith("\r")
+    assert res["content_truncated"] is True
+    assert res["end_line"] == 1
+
+    # CLI must recognize line 1 was incomplete (resume at line 1 / skip to line 2, not falsely complete).
+    monkeypatch.setattr(cli, "request", lambda *_a, **_kw: res)
+    assert cli.main(["read", "win.txt", "--max-chars", "100"]) == 0
+    out = capsys.readouterr().out
+    assert "line 1 exceeds output limit; raise --max-chars, skip with --start-line 2" in out
+
+    # Empty CRLF line at exact remaining=1 also avoids emitting lone '\r'.
+    body2 = ("b" * 98 + "\n" + "\r\n" + "c\n").encode("utf-8")  # line1=99 chars, line2='\r\n'
+    mock_files(sftp, body2)
+    res2 = await project.ssh_read_file("win2.txt", max_chars=100)
+    assert res2["content"] == "b" * 98 + "\n"
+    assert res2["content_truncated"] is True
+    assert res2["end_line"] == 1

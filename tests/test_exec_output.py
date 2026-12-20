@@ -140,7 +140,15 @@ async def test_exec_output_pages_redacted_streams_and_evicts_old_entries(
     large = await project.ssh_output(
         output_id, offset=first["next_offset"], length=100_000
     )
-    assert large["content"] == visible[first_line_end : first_line_end + OUTPUT_LIMIT]
+    assert large["content"] == visible[first_line_end : first_line_end + 100_000]
+    assert large["page_limit"] == 100_000
+    assert "length_clamped_from" not in large
+    clamped = await project.ssh_output(
+        output_id, offset=first["next_offset"], length=250_000
+    )
+    assert clamped["page_limit"] == 200_000
+    assert clamped["length_clamped_from"] == 250_000
+    assert clamped["content"] == visible[first_line_end:200_000]
     last = await project.ssh_output(output_id, offset=199_990)
     assert last["content"] == visible[199_990:200_000]
     assert last["next_offset"] is None
@@ -220,11 +228,13 @@ def test_output_cache_line_aligned_paging_and_flexible_length():
     cache = OutputCache()
     oid = cache.store({"stdout": buf, "stderr": err_buf})
 
-    # Walk with default 8,000-char page size: every non-final page snaps to newline.
+    # Walk with default page size (length=None -> min(8_000, limit)): every non-final page snaps to newline.
     chunks: list[str] = []
     offset: int | None = 0
     while offset is not None:
-        page = cache.page(oid, "stdout", offset, 8_000, OUTPUT_LIMIT)
+        page = cache.page(oid, "stdout", offset, None, OUTPUT_LIMIT)
+        assert page["page_limit"] == 8_000
+        assert "length_clamped_from" not in page
         assert len(page["content"]) <= 8_000
         if page["next_offset"] is not None:
             assert page["content"].endswith("\n")
@@ -232,13 +242,29 @@ def test_output_cache_line_aligned_paging_and_flexible_length():
         offset = page["next_offset"]
     assert "".join(chunks) == data
 
-    # Explicit length > 8,000 up to limit works and stays line-aligned.
+    # Default length=None with output_limit < 8_000 uses output_limit without clamping.
+    small_default = cache.page(oid, "stdout", 0, None, 500)
+    assert small_default["page_limit"] == 500
+    assert "length_clamped_from" not in small_default
+    assert len(small_default["content"]) <= 500
+
+    # Explicit length > OUTPUT_LIMIT up to 200_000 is honored without clamping and stays line-aligned.
     medium = cache.page(oid, "stdout", 0, 10_000, OUTPUT_LIMIT)
+    assert medium["page_limit"] == 10_000
+    assert "length_clamped_from" not in medium
     assert 8_000 < len(medium["content"]) <= 10_000
     assert medium["content"].endswith("\n")
-    capped = cache.page(oid, "stdout", 0, 50_000, OUTPUT_LIMIT)
-    assert 10_000 < len(capped["content"]) <= OUTPUT_LIMIT
-    assert capped["content"].endswith("\n")
+    widened = cache.page(oid, "stdout", 0, 20_000, OUTPUT_LIMIT)
+    assert widened["page_limit"] == 20_000
+    assert "length_clamped_from" not in widened
+    assert 12_000 < len(widened["content"]) <= 20_000
+    assert widened["content"].endswith("\n")
+
+    # Explicit length > max(limit, 200_000) is clamped with explicit length_clamped_from.
+    clamped = cache.page(oid, "stdout", 0, 250_000, OUTPUT_LIMIT)
+    assert clamped["page_limit"] == 200_000
+    assert clamped["length_clamped_from"] == 250_000
+    assert clamped["content"] == data
 
     # Single line longer than page size falls back cleanly to raw slice for forward progress.
     long_line = "z" * 25_000
@@ -248,7 +274,14 @@ def test_output_cache_line_aligned_paging_and_flexible_length():
     p1 = cache.page(long_oid, "stdout", 0, 10_000, OUTPUT_LIMIT)
     assert len(p1["content"]) == 10_000 and p1["next_offset"] == 10_000
     p2 = cache.page(long_oid, "stdout", 0, 50_000, OUTPUT_LIMIT)
-    assert len(p2["content"]) == OUTPUT_LIMIT and p2["next_offset"] == OUTPUT_LIMIT
+    assert len(p2["content"]) == 25_000 and p2["next_offset"] is None
+    assert p2["page_limit"] == 50_000 and "length_clamped_from" not in p2
+
+    # PagedOutputBuffer stays bounded at _OUTPUT_CAPTURE_CHARS (200k) even when limit > 200k
+    # so persisted dual-stream 4-byte UTF-8 JSON never exceeds the 4 MiB cache file limit.
+    big_buf = PagedOutputBuffer(550_000)
+    big_buf.append("a" * 240_000, final=True)
+    assert big_buf.capture.tell() == 200_000
 
 
 def test_output_cache_omitted_only_zero_overlap_and_edge_cases():

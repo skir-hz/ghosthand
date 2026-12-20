@@ -84,6 +84,10 @@ def _summarize_result(name: str, payload: dict[str, Any]) -> str:
             extras.append("stdout_truncated=true")
         if payload.get("stderr_truncated"):
             extras.append("stderr_truncated=true")
+        if payload.get("output_limit_clamped_from") is not None:
+            extras.append(
+                f"output_limit={payload.get('output_limit')}(clamped_from={payload['output_limit_clamped_from']})"
+            )
         if "output_id" in payload:
             extras.append(f"output_id={payload['output_id']}")
         suffix = "".join(f" {item}" for item in extras)
@@ -104,11 +108,16 @@ def _summarize_result(name: str, payload: dict[str, Any]) -> str:
             f"freed_bytes={payload['freed_bytes']}"
         )
     if name == "ssh_job_status":
+        clamp_part = (
+            f" page_limit={payload.get('page_limit')}(clamped_from={payload['length_clamped_from']})"
+            if payload.get("length_clamped_from") is not None
+            else ""
+        )
         return (
             f"target={payload['target']} job_id={payload['job_id']} "
             f"state={payload['state']} exit_code={payload['exit_code']} "
             f"next_offset={payload['next_offset']} available_chars={payload['available_chars']} "
-            f"log_truncated={payload['log_truncated']}"
+            f"log_truncated={payload['log_truncated']}{clamp_part}"
         )
     if name.startswith("ssh_job_"):
         return (
@@ -116,11 +125,16 @@ def _summarize_result(name: str, payload: dict[str, Any]) -> str:
             f"state={payload['state']} exit_code={payload['exit_code']}"
         )
     if name == "ssh_output":
+        clamp_part = (
+            f" page_limit={payload.get('page_limit')}(clamped_from={payload['length_clamped_from']})"
+            if payload.get("length_clamped_from") is not None
+            else ""
+        )
         return (
             f"target={payload['target']} output_id={payload['output_id']} "
             f"stream={payload['stream']} offset={payload['offset']} "
             f"next_offset={payload['next_offset']} cached_chars={payload['cached_chars']} "
-            f"total_chars={payload['total_chars']}"
+            f"total_chars={payload['total_chars']}{clamp_part}"
         )
     if name == "ssh_ls":
         return (
@@ -164,24 +178,34 @@ def _summarize_result(name: str, payload: dict[str, Any]) -> str:
             f"exit_code={payload['exit_code']}"
         )
     if name == "ssh_read_file":
+        clamp_part = (
+            f" max_chars={payload.get('max_chars')}(clamped_from={payload['max_chars_clamped_from']})"
+            if payload.get("max_chars_clamped_from") is not None
+            else ""
+        )
         if payload.get("mode") == "tail":
             return (
                 f"target={payload['target']} path={payload['path']} "
                 f"mode=tail file_size={payload['file_size']} "
                 f"byte_offset={payload['byte_offset']} "
                 f"lines_returned={payload['lines_returned']} "
-                f"content_truncated={payload['content_truncated']}"
+                f"content_truncated={payload['content_truncated']}{clamp_part}"
             )
         return (
             f"target={payload['target']} path={payload['path']} "
             f"total_lines={payload['total_lines']} sha256={payload['sha256']} "
-            f"content_truncated={payload['content_truncated']}"
+            f"content_truncated={payload['content_truncated']}{clamp_part}"
         )
     if name == "ssh_read_files":
+        max_chars_part = (
+            f"max_chars={payload['max_chars']}(clamped_from={payload['max_chars_clamped_from']})"
+            if payload.get("max_chars_clamped_from") is not None
+            else f"max_chars={payload['max_chars']}"
+        )
         return (
             f"target={payload['target']} total_files={payload['total_files']} "
             f"succeeded={payload['succeeded']} failed={payload['failed']} "
-            f"total_chars={payload['total_chars']} max_chars={payload['max_chars']} "
+            f"total_chars={payload['total_chars']} {max_chars_part} "
             f"truncated={payload['truncated']}"
         )
     if name in ("ssh_write_file", "ssh_patch_file"):
@@ -237,6 +261,25 @@ class GhosthandMCP(FastMCP):
                     "tail_lines cannot be combined with offset or length",
                     **details,
                 )
+            if name == "ssh_job_status" and isinstance(arguments.get("length"), str):
+                raise ValidationError.from_exception_data(
+                    name, [{"type": "int_type", "loc": ("length",), "input": None}]
+                )
+            if name == "ssh_output" and isinstance(arguments.get("length"), str):
+                raise ValidationError.from_exception_data(
+                    name, [{"type": "int_type", "loc": ("length",), "input": None}]
+                )
+            if name == "ssh_job_prune":
+                for field_name, err_type in (
+                    ("keep", "int_type"),
+                    ("older_than_days", "float_type"),
+                    ("prune_all", "bool_type"),
+                ):
+                    if isinstance(arguments.get(field_name), str):
+                        raise ValidationError.from_exception_data(
+                            name,
+                            [{"type": err_type, "loc": (field_name,), "input": None}],
+                        )
             if name == "ssh_exec" and isinstance(
                 arguments.get("max_output_chars"), str
             ):
@@ -265,7 +308,13 @@ class GhosthandMCP(FastMCP):
                         [{"type": "int_type", "loc": ("max_chars",), "input": None}],
                     )
             if name == "ssh_read_file":
-                for int_field in ("start_line", "end_line", "tail_lines", "tail_bytes"):
+                for int_field in (
+                    "start_line",
+                    "end_line",
+                    "tail_lines",
+                    "tail_bytes",
+                    "max_chars",
+                ):
                     if isinstance(arguments.get(int_field), str):
                         raise ValidationError.from_exception_data(
                             name,

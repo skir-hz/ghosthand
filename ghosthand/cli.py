@@ -11,6 +11,7 @@ import base64
 import binascii
 import io
 import json
+import os
 import re
 import shlex
 import sys
@@ -22,6 +23,8 @@ from typing import Any, Literal, TextIO
 from .ipc import ClientError, daemon_running, output_cache_dir, request
 
 _DEFAULT_REQUEST = request
+_MAX_OUTPUT_OVERRIDE_CHARS = 200_000
+_SAFE_CLI_ARG_RE = re.compile(r"^[A-Za-z0-9._/:\\+=@-]+$")
 _B64_WS = str.maketrans("", "", " \t\r\n")
 _TARGET_ERROR_CODES = frozenset(
     {"CONNECTION_FAILED", "AUTH_FAILED", "HOST_KEY_FAILED", "TIMEOUT"}
@@ -161,6 +164,56 @@ def _escape_control(match: re.Match[str]) -> str:
 
 def _sanitize_display(text: str) -> str:
     return _CONTROL_CHAR_RE.sub(_escape_control, _ANSI_ESCAPE_RE.sub("", text))
+
+
+def _quote_cli_arg(value: str) -> str | None:
+    if (
+        not value
+        or _CONTROL_CHAR_RE.search(value) is not None
+        or _ANSI_ESCAPE_RE.search(value) is not None
+    ):
+        return None
+    if (
+        not value.startswith("@")
+        and _SAFE_CLI_ARG_RE.fullmatch(value) is not None
+    ):
+        return value
+    if os.name == "nt":
+        # Windows PowerShell 5.1 cannot reliably pass embedded '"' or whitespace+trailing '\' to native EXEs.
+        if '"' in value or (value.endswith("\\") and any(ch.isspace() for ch in value)):
+            return None
+        return "'" + value.replace("'", "''") + "'"
+    if "'" not in value:
+        return f"'{value}'"
+    return shlex.quote(value)
+
+
+def _cli_project_prefix(args: argparse.Namespace) -> str | None:
+    if hasattr(args, "project_dir"):
+        quoted = _quote_cli_arg(str(args.project_dir))
+        if quoted is None:
+            return None
+        return f" -C {quoted}"
+    return ""
+
+
+def _can_raise_max_chars(
+    max_chars: int | None,
+    clamped_from: int | None,
+    hard_cap: int | None = None,
+) -> bool:
+    if clamped_from is not None:
+        return False
+    if max_chars is None:
+        return True
+    effective_cap = (
+        hard_cap
+        if isinstance(hard_cap, int)
+        and not isinstance(hard_cap, bool)
+        and hard_cap > _MAX_OUTPUT_OVERRIDE_CHARS
+        else _MAX_OUTPUT_OVERRIDE_CHARS
+    )
+    return max_chars < effective_cap
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -341,14 +394,23 @@ def _exit_code(result: dict[str, Any]) -> int:
     return 0 if code == 0 and "error_code" not in result else 1
 
 
-def _exec_truncation_notes(result: dict[str, Any]) -> list[str]:
+def _exec_truncation_notes(
+    result: dict[str, Any], *, prefix: str | None = ""
+) -> list[str]:
     notes: list[str] = []
     for stream in ("stdout", "stderr"):
         if result.get(f"{stream}_truncated"):
             notes.append(f"{stream}_truncated=true")
+    clamped_from = result.get("output_limit_clamped_from")
+    if notes and clamped_from is not None:
+        notes.append(
+            f"output_limit={result.get('output_limit')} (clamped from {clamped_from})"
+        )
     oid = result.get("output_id")
     if oid:
         hints: list[str] = []
+        cmd_head = f"ghosthand{prefix} output" if prefix is not None else "output"
+        same_c = "" if prefix is not None else " (with same -C)"
         for stream in ("stdout", "stderr"):
             if not result.get(f"{stream}_truncated"):
                 continue
@@ -359,33 +421,33 @@ def _exec_truncation_notes(result: dict[str, Any]) -> list[str]:
             stream_flag = " --stream stderr" if stream == "stderr" else ""
             if omitted is not None:
                 parts: list[str] = []
-                prefix = "stderr " if stream == "stderr" else ""
+                stream_prefix = "stderr " if stream == "stderr" else ""
                 if cached is not None and total is not None:
-                    parts.append(f"{prefix}cached={cached}/{total}")
-                    prefix = ""
+                    parts.append(f"{stream_prefix}cached={cached}/{total}")
+                    stream_prefix = ""
                 if omitted_end is not None:
-                    parts.append(f"{prefix}omitted={omitted}..{omitted_end}")
+                    parts.append(f"{stream_prefix}omitted={omitted}..{omitted_end}")
                     parts.append(
-                        f"read omitted: ghosthand output {oid}{stream_flag} --omitted-only"
+                        f"read omitted: {cmd_head} {oid}{stream_flag} --omitted-only{same_c}"
                     )
                 else:
                     parts.append(
-                        f"read omitted: ghosthand output {oid}{stream_flag} --offset {omitted}"
+                        f"read omitted: {cmd_head} {oid}{stream_flag} --offset {omitted}{same_c}"
                     )
                 hints.append("; ".join(parts))
             else:
-                hints.append(f"read all: ghosthand output {oid}{stream_flag}")
+                hints.append(f"read all: {cmd_head} {oid}{stream_flag}{same_c}")
         if hints:
             notes.append(f"output_id={oid} ({'; '.join(hints)})")
         else:
             notes.append(
-                f"output_id={oid} (read all: ghosthand output {oid} [--stream stderr])"
+                f"output_id={oid} (read all: {cmd_head} {oid} [--stream stderr]{same_c})"
             )
     return notes
 
 
-def _print_exec(result: dict[str, Any]) -> None:
-    truncation_notes = _exec_truncation_notes(result)
+def _print_exec(result: dict[str, Any], *, prefix: str | None = "") -> None:
+    truncation_notes = _exec_truncation_notes(result, prefix=prefix)
     if truncation_notes:
         sys.stdout.write(f"[truncated {' '.join(truncation_notes)}]\n")
     stdout = result.get("stdout") or ""
@@ -393,6 +455,12 @@ def _print_exec(result: dict[str, Any]) -> None:
     sys.stdout.flush()
     if result.get("stderr"):
         _write_text(result["stderr"], stream=sys.stderr)
+    clamped_from = result.get("output_limit_clamped_from")
+    if not truncation_notes and clamped_from is not None:
+        print(
+            f"[ghosthand] note: --max-output-chars {clamped_from} clamped to {result.get('output_limit')}",
+            file=sys.stderr,
+        )
     notes: list[str] = []
     if result.get("timed_out"):
         notes.append("timed_out=true")
@@ -616,6 +684,11 @@ def _print_read_range_item(
     start_line: int,
     end_line_arg: int | None,
     line_numbers: bool,
+    prefix: str | None = "",
+    max_chars: int | None = None,
+    clamped_from: int | None = None,
+    hard_cap: int | None = None,
+    show_clamp: bool = True,
 ) -> None:
     item_start = item.get("start_line", start_line)
     if item_start > item["total_lines"]:
@@ -640,10 +713,15 @@ def _print_read_range_item(
     eol = item.get("eol")
     eol_suffix = f" eol={eol}" if eol in ("crlf", "mixed") else ""
     budget_suffix = " budget_exhausted=true" if item.get("budget_exhausted") else ""
+    clamp_suffix = (
+        f" max_chars={max_chars}(clamped_from={clamped_from})"
+        if show_clamp and clamped_from is not None
+        else ""
+    )
     print(
         f"# path={item['path']} lines={lines_label} "
         f"total_lines={item['total_lines']} sha256={item['sha256']}"
-        f"{eol_suffix}{budget_suffix}"
+        f"{eol_suffix}{budget_suffix}{clamp_suffix}"
     )
     raw_content = item["content"]
     content = raw_content
@@ -656,39 +734,90 @@ def _print_read_range_item(
         )
     _write_text(content)
     if item.get("content_truncated"):
+        can_raise_max_chars = _can_raise_max_chars(
+            max_chars, clamped_from, hard_cap
+        )
+        exec_cmd = (
+            f"ghosthand{prefix} exec"
+            if prefix is not None
+            else "ghosthand exec (with same -C)"
+        )
         if item.get("budget_exhausted"):
             requested = item.get("requested_path") or item["path"]
+            quoted_req = _quote_cli_arg(str(requested))
             if shown_end is not None:
                 resume = (
                     shown_end + 1 if raw_content.endswith(("\n", "\r")) else shown_end
                 )
+                if resume == item_start and not can_raise_max_chars:
+                    print(
+                        f"[content truncated at batch character budget; line {shown_end} exceeds character budget; "
+                        f"skip with --start-line {shown_end + 1} or slice with {exec_cmd}]"
+                    )
+                elif prefix is not None and quoted_req is not None:
+                    if can_raise_max_chars:
+                        print(
+                            f"[content truncated at batch character budget; raise --max-chars or read individually with ghosthand{prefix} read {quoted_req} --start-line {resume}]"
+                        )
+                    else:
+                        print(
+                            f"[content truncated at batch character budget; read individually with ghosthand{prefix} read {quoted_req} --start-line {resume}]"
+                        )
+                elif can_raise_max_chars:
+                    print(
+                        f"[content truncated at batch character budget; raise --max-chars or read individually with --start-line {resume}]"
+                    )
+                else:
+                    print(
+                        f"[content truncated at batch character budget; read individually with --start-line {resume}]"
+                    )
+            elif prefix is not None and quoted_req is not None:
                 print(
-                    f"[content truncated at batch character budget; raise --max-chars or read individually with ghosthand read {requested} --start-line {resume}]"
+                    f"[content skipped: batch character budget exhausted; read individually with ghosthand{prefix} read {quoted_req} --start-line {item_start}]"
                 )
             else:
                 print(
-                    f"[content skipped: batch character budget exhausted; read individually with ghosthand read {requested} --start-line {item_start}]"
+                    f"[content skipped: batch character budget exhausted; read individually with --start-line {item_start}]"
                 )
         elif shown_end is not None:
             resume = (
                 shown_end + 1 if raw_content.endswith(("\n", "\r")) else shown_end
             )
             if resume == item_start:
+                if can_raise_max_chars:
+                    print(
+                        f"[content truncated at output limit; line {shown_end} exceeds output limit; "
+                        f"raise --max-chars, skip with --start-line {shown_end + 1}, or slice with {exec_cmd}]"
+                    )
+                else:
+                    print(
+                        f"[content truncated at output limit; line {shown_end} exceeds output limit; "
+                        f"skip with --start-line {shown_end + 1} or slice with {exec_cmd}]"
+                    )
+            else:
+                if can_raise_max_chars:
+                    print(
+                        f"[content truncated at output limit; raise --max-chars, continue with --start-line {resume}, or read a narrower range]"
+                    )
+                else:
+                    print(
+                        f"[content truncated at output limit; continue with --start-line {resume} or read a narrower range]"
+                    )
+        else:
+            if can_raise_max_chars:
                 print(
-                    f"[content truncated at output limit; line {shown_end} exceeds output limit; "
-                    f"skip with --start-line {shown_end + 1} or slice with ghosthand exec]"
+                    "[content truncated at output limit; raise --max-chars or read a narrower line range]"
                 )
             else:
                 print(
-                    f"[content truncated at output limit; continue with --start-line {resume} or read a narrower range]"
+                    "[content truncated at output limit; read a narrower line range]"
                 )
-        else:
-            print("[content truncated at output limit; read a narrower line range]")
 
 
 def _cmd_read(args: argparse.Namespace) -> int:
     tail_mode = args.tail_lines is not None or args.tail_bytes is not None
     paths = list(args.paths)
+    prefix = _cli_project_prefix(args)
 
     if len(paths) > 1:
         if tail_mode:
@@ -709,12 +838,20 @@ def _cmd_read(args: argparse.Namespace) -> int:
             _print_json(result)
             return 0 if result.get("failed", 0) == 0 else 1
         start_line = 1 if args.start_line is None else args.start_line
+        batch_max_chars = result.get("max_chars")
+        batch_clamped_from = result.get("max_chars_clamped_from")
+        batch_hard_cap = result.get("max_chars_cap")
         for index, item in enumerate(result["files"]):
             if index > 0:
                 print()
             if not item.get("ok"):
+                clamp_suffix = (
+                    f" max_chars={batch_max_chars}(clamped_from={batch_clamped_from})"
+                    if index == 0 and batch_clamped_from is not None
+                    else ""
+                )
                 print(
-                    f"# path={item['path']} error={item['error_code']} message={item['message']}"
+                    f"# path={item['path']} error={item['error_code']} message={item['message']}{clamp_suffix}"
                 )
             else:
                 _print_read_range_item(
@@ -722,15 +859,17 @@ def _cmd_read(args: argparse.Namespace) -> int:
                     start_line=start_line,
                     end_line_arg=args.end_line,
                     line_numbers=args.line_numbers,
+                    prefix=prefix,
+                    max_chars=batch_max_chars,
+                    clamped_from=batch_clamped_from,
+                    hard_cap=batch_hard_cap,
+                    show_clamp=(index == 0),
                 )
         return 0 if result.get("failed", 0) == 0 else 1
 
     path = paths[0]
-    if args.max_chars is not None:
-        raise ClientError(
-            "INVALID_ARGUMENT",
-            "--max-chars is only supported when reading multiple files",
-        )
+    if args.max_chars is not None and args.max_chars < 100:
+        raise ClientError("INVALID_ARGUMENT", "--max-chars must be >= 100")
     if tail_mode:
         if args.tail_lines is not None and args.tail_bytes is not None:
             raise ClientError(
@@ -752,6 +891,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
             rel_path=path,
             tail_lines=args.tail_lines,
             tail_bytes=args.tail_bytes,
+            max_chars=args.max_chars,
         )
         if _wants_json(args):
             _print_json(result)
@@ -759,17 +899,38 @@ def _cmd_read(args: argparse.Namespace) -> int:
         eol = result.get("eol")
         eol_suffix = f" eol={eol}" if eol in ("crlf", "mixed") else ""
         trunc_suffix = " truncated=true" if result.get("content_truncated") else ""
+        max_chars = result.get("max_chars")
+        clamped_from = result.get("max_chars_clamped_from")
+        clamp_suffix = (
+            f" max_chars={max_chars}(clamped_from={clamped_from})"
+            if clamped_from is not None
+            else ""
+        )
         print(
             f"# path={result['path']} mode=tail lines={result['lines_returned']} "
             f"byte_offset={result['byte_offset']}/{result['file_size']} "
-            f"sha256=none{eol_suffix}{trunc_suffix}"
+            f"sha256=none{eol_suffix}{trunc_suffix}{clamp_suffix}"
         )
         _write_text(result["content"])
         if result.get("content_truncated"):
-            print(
-                "[tail content truncated (output limit or 4 MiB scan cap reached); showing newest content; "
-                "use smaller --tail-lines/--tail-bytes or inspect with ghosthand exec]"
+            can_raise_max_chars = _can_raise_max_chars(
+                max_chars, clamped_from, result.get("max_chars_cap")
             )
+            exec_cmd = (
+                f"ghosthand{prefix} exec"
+                if prefix is not None
+                else "ghosthand exec (with same -C)"
+            )
+            if can_raise_max_chars:
+                print(
+                    f"[tail content truncated (output limit or 4 MiB scan cap reached); showing newest content; "
+                    f"raise --max-chars, use smaller --tail-lines/--tail-bytes, or inspect with {exec_cmd}]"
+                )
+            else:
+                print(
+                    f"[tail content truncated (output limit or 4 MiB scan cap reached); showing newest content; "
+                    f"use smaller --tail-lines/--tail-bytes or inspect with {exec_cmd}]"
+                )
         return 0
 
     start_line = 1 if args.start_line is None else args.start_line
@@ -779,6 +940,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
         rel_path=path,
         start_line=start_line,
         end_line=args.end_line,
+        max_chars=args.max_chars,
     )
     if _wants_json(args):
         _print_json(result)
@@ -788,6 +950,10 @@ def _cmd_read(args: argparse.Namespace) -> int:
         start_line=start_line,
         end_line_arg=args.end_line,
         line_numbers=args.line_numbers,
+        prefix=prefix,
+        max_chars=result.get("max_chars"),
+        clamped_from=result.get("max_chars_clamped_from"),
+        hard_cap=result.get("max_chars_cap"),
     )
     return 0
 
@@ -1268,11 +1434,15 @@ def _cmd_sync(args: argparse.Namespace) -> int:
     created = result.get("created") or []
     updated = result.get("updated") or []
     deleted = result.get("deleted") or []
+    deleted_dirs = result.get("deleted_dirs") or []
+    deleted_dirs_part = (
+        f" deleted_dirs={len(deleted_dirs)}" if deleted_dirs else ""
+    )
     skipped = result.get("skipped_symlinks") or 0
     skipped_part = f" skipped_symlinks={skipped}" if skipped else ""
     print(
         f"{prefix} path={_sanitize_display(str(result['path']))} created={len(created)} updated={len(updated)} "
-        f"deleted={len(deleted)} unchanged={result.get('unchanged_count', 0)}{skipped_part} "
+        f"deleted={len(deleted)}{deleted_dirs_part} unchanged={result.get('unchanged_count', 0)}{skipped_part} "
         f"bytes={_format_bytes(result.get('bytes_transferred'))} "
         f"duration={_format_duration(result.get('duration_ms'))}"
     )
@@ -1280,6 +1450,7 @@ def _cmd_sync(args: argparse.Namespace) -> int:
         *(f"+ {_sanitize_display(str(p))}" for p in created),
         *(f"~ {_sanitize_display(str(p))}" for p in updated),
         *(f"- {_sanitize_display(str(p))}" for p in deleted),
+        *(f"- {_sanitize_display(str(d))}/" for d in deleted_dirs),
     ]
     limit = 20
     for line in changes[:limit]:
@@ -1322,7 +1493,7 @@ def _cmd_exec(args: argparse.Namespace) -> int:
     if _wants_json(args):
         _print_json(result)
     else:
-        _print_exec(result)
+        _print_exec(result, prefix=_cli_project_prefix(args))
     return _exit_code(result)
 
 
@@ -1377,7 +1548,7 @@ def _cmd_sudo(args: argparse.Namespace) -> int:
             project_dir=_project_dir(args),
             on_event=_print_sudo_event,
         )
-        _print_exec(result)
+        _print_exec(result, prefix=_cli_project_prefix(args))
     return _exit_code(result)
 
 
@@ -1391,7 +1562,7 @@ def _read_output_locally(args: argparse.Namespace) -> dict[str, Any]:
         # so CLI stderr stays clean and --json error payloads remain valid JSON.
         warnings.filterwarnings("ignore", module=r"^asyncssh(\.|$)")
         from .errors import GhosthandError
-        from .exec_output import OUTPUT_PAGE_CHARS, OutputCache
+        from .exec_output import OutputCache
         from .settings import Settings, find_project_dir
 
     details: dict[str, Any] = {
@@ -1419,7 +1590,7 @@ def _read_output_locally(args: argparse.Namespace) -> dict[str, Any]:
             args.output_id,
             stream=stream,
             offset=0 if args.offset is None else args.offset,
-            length=OUTPUT_PAGE_CHARS if args.length is None else args.length,
+            length=args.length,
             limit=cfg.output_limit,
             omitted_only=bool(args.omitted_only),
         )
@@ -1454,6 +1625,10 @@ def _cmd_output(args: argparse.Namespace) -> int:
         extras.append("omitted_only=true")
     if result["cached_chars"] < result["total_chars"]:
         extras.append("capture_truncated=true")
+    if result.get("length_clamped_from") is not None:
+        extras.append(
+            f"page_limit={result.get('page_limit')}(clamped_from={result['length_clamped_from']})"
+        )
     suffix = "".join(f" {item}" for item in extras)
     meta = (
         f"stream={result['stream']} offset={result['offset']} next_offset={next_offset} "
@@ -1471,7 +1646,15 @@ def _cmd_job_start(args: argparse.Namespace) -> int:
         _print_json(result)
         return 0
     print(f"job_id={result['job_id']} state={result.get('state')} cwd={result.get('cwd')}")
-    print(f"[poll: ghosthand job status {result['job_id']} --tail-lines 50]")
+    prefix = _cli_project_prefix(args)
+    if prefix is not None:
+        print(
+            f"[poll: ghosthand{prefix} job status {result['job_id']} --tail-lines 50]"
+        )
+    else:
+        print(
+            f"[poll: job status {result['job_id']} --tail-lines 50 (with same -C)]"
+        )
     return 0
 
 
@@ -1500,9 +1683,14 @@ def _cmd_job_status(args: argparse.Namespace) -> int:
         return 0
     exit_code = "-" if result.get("exit_code") is None else result["exit_code"]
     truncated = " log_truncated=true" if result.get("log_truncated") else ""
+    clamp_part = (
+        f" page_limit={result.get('page_limit')}(clamped_from={result['length_clamped_from']})"
+        if result.get("length_clamped_from") is not None
+        else ""
+    )
     meta = (
         f"job_id={result['job_id']} state={result.get('state')} exit_code={exit_code} "
-        f"next_offset={result.get('next_offset')} available_chars={result.get('available_chars')}{truncated}"
+        f"next_offset={result.get('next_offset')} available_chars={result.get('available_chars')}{truncated}{clamp_part}"
     )
     print(f"# {meta}")
     _write_text(result.get("content") or "")
@@ -2094,7 +2282,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         metavar="N",
-        help="shared total character budget >= 100 for multi-file reads, clamped to SSH_MAX_OUTPUT_CHARS",
+        help="character budget >= 100 for single-file or multi-file reads (default: SSH_MAX_OUTPUT_CHARS, default 12000; explicit override up to max(SSH_MAX_OUTPUT_CHARS, 200000), clamped with notice if exceeded)",
     )
     sub.add_argument(
         "--tail-lines",
@@ -2336,7 +2524,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-output-chars",
         type=int,
         default=None,
-        help="per-stream preview cap >= 100 (default/max: SSH_MAX_OUTPUT_CHARS)",
+        help="per-stream preview cap >= 100 (default: SSH_MAX_OUTPUT_CHARS, default 12000; explicit override up to max(SSH_MAX_OUTPUT_CHARS, 200000), clamped with notice if exceeded)",
     )
     sub.add_argument(
         "--merge-stderr",
@@ -2383,7 +2571,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument(
         "--length",
         type=int,
-        help="maximum characters to return per page (default: 8000, up to SSH_MAX_OUTPUT_CHARS, default 12000)",
+        help="maximum characters to return per page (default: min(8000, SSH_MAX_OUTPUT_CHARS), default 8000; explicit override up to max(SSH_MAX_OUTPUT_CHARS, 200000), clamped with notice if exceeded)",
     )
     sub.add_argument(
         "--omitted-only",
@@ -2406,7 +2594,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--length",
         type=int,
         default=None,
-        help="maximum characters to return per page (default: 8000, up to SSH_MAX_OUTPUT_CHARS, default 12000; mutually exclusive with --tail-lines)",
+        help="maximum characters to return per page (default: min(8000, SSH_MAX_OUTPUT_CHARS), default 8000; explicit override up to max(SSH_MAX_OUTPUT_CHARS, 200000), clamped with notice if exceeded; mutually exclusive with --tail-lines)",
     )
     sub.add_argument(
         "--tail-lines",

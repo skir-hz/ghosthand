@@ -397,9 +397,15 @@ async def test_read_files_shared_budget_and_end_line_recalculation(
     assert r4["total_lines"] == 0
     assert r4["sha256"] == sha256(f4_bytes).hexdigest()
 
-    # max_chars above output_limit is clamped to project.settings.output_limit (150).
+    # max_chars above output_limit (150) widens up to 200_000 without clamping.
+    widened = await project.ssh_read_files([{"path": "f1.txt"}], max_chars=500)
+    assert widened["max_chars"] == 500
+    assert "max_chars_clamped_from" not in widened
+
+    # max_chars above max(output_limit, 200_000) is clamped with explicit marker.
     clamped = await project.ssh_read_files([{"path": "f1.txt"}], max_chars=999999)
-    assert clamped["max_chars"] == 150
+    assert clamped["max_chars"] == 200_000
+    assert clamped["max_chars_clamped_from"] == 999999
 
 
 @pytest.mark.parametrize(
@@ -632,9 +638,18 @@ def test_cli_read_single_and_multi_file(monkeypatch, capsys):
     assert fake.calls[-1]["params"] == {"rel_path": "a.py", "start_line": 1}
     assert f"# path=/srv/app/a.py lines=1-2 total_lines=2 sha256={sha_a}" in capsys.readouterr().out
 
-    # Single path rejects --max-chars cleanly.
+    # Single path supports --max-chars >= 100 and rejects < 100 pre-flight.
+    assert cli.main(["read", "a.py", "--max-chars", "500"]) == 0
+    assert fake.calls[-1]["action"] == "read"
+    assert fake.calls[-1]["params"] == {
+        "rel_path": "a.py",
+        "start_line": 1,
+        "max_chars": 500,
+    }
+    capsys.readouterr()
+
     calls_before = len(fake.calls)
-    assert cli.main(["read", "a.py", "--max-chars", "500"]) == 1
+    assert cli.main(["read", "a.py", "--max-chars", "50"]) == 1
     assert "ERROR [INVALID_ARGUMENT]" in capsys.readouterr().err
     assert len(fake.calls) == calls_before
 

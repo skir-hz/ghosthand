@@ -388,7 +388,8 @@ def test_slim_agents_templates_point_to_cli_and_skill(mode):
     ):
         assert f"# {key}=" in env_example
     assert "# SSH_MAX_OUTPUT_CHARS=12000" in env_example
-    assert "20000" not in env_example
+    assert "SSH_MAX_OUTPUT_CHARS=20000" not in env_example
+    assert "200000" in env_example
 
     ops_text = read_template(mode, "AGENTS.ops-target.md")
     assert "`ghosthand` CLI" in ops_text and "Skill" in ops_text

@@ -817,7 +817,7 @@ def test_read_default_window_eol_and_resume_footer(monkeypatch, capsys):
     )
     assert (
         out[-1]
-        == "[content truncated at output limit; continue with --start-line 3 or read a narrower range]"
+        == "[content truncated at output limit; raise --max-chars, continue with --start-line 3, or read a narrower range]"
     )
 
     fake.results["read"] = {
@@ -856,7 +856,7 @@ def test_read_single_oversized_line_truncation_hint(monkeypatch, capsys):
     hint = out[-1]
     assert (
         hint
-        == "[content truncated at output limit; line 1 exceeds output limit; skip with --start-line 2 or slice with ghosthand exec]"
+        == "[content truncated at output limit; line 1 exceeds output limit; raise --max-chars, skip with --start-line 2, or slice with ghosthand exec]"
     )
     assert "--start-line 1" not in hint
 
@@ -2094,13 +2094,25 @@ def test_help_documents_remote_project_root_and_absolute_paths(capsys):
     assert cli.main(["output", "--help"]) == 0
     output_help = capsys.readouterr().out
     compact_output_help = " ".join(output_help.split())
-    assert "up to SSH_MAX_OUTPUT_CHARS, default 12000" in compact_output_help
-    assert "20000" not in compact_output_help
+    assert "SSH_MAX_OUTPUT_CHARS" in compact_output_help
+    assert "8000" in compact_output_help
+    assert "200000" in compact_output_help
 
     assert cli.main(["job", "status", "--help"]) == 0
     job_status_help = capsys.readouterr().out
     compact_job_status_help = " ".join(job_status_help.split())
-    assert "up to SSH_MAX_OUTPUT_CHARS, default 12000" in compact_job_status_help
+    assert "SSH_MAX_OUTPUT_CHARS" in compact_job_status_help
+    assert "8000" in compact_job_status_help
+    assert "200000" in compact_job_status_help
+
+    assert cli.main(["read", "--help"]) == 0
+    compact_read_help = " ".join(capsys.readouterr().out.split())
+    assert "SSH_MAX_OUTPUT_CHARS" in compact_read_help
+    assert "12000" in compact_read_help
+    assert "200000" in compact_read_help
+
+    assert "200000" in compact_exec_help
+    assert "12000" in compact_exec_help
 
 
 def test_patch_old_and_new_base64(monkeypatch, capsys, tmp_path):
@@ -3373,3 +3385,445 @@ def test_transfer_progress_adaptive_iec_units_and_rates(capsys):
     assert capsys.readouterr().err.splitlines() == [
         "[ghosthand] sync: 3/3 files, 345.0/345.0 KiB (100%) 690.0 KiB/s",
     ]
+
+
+def test_cli_output_limit_clamping_feedback_across_commands(monkeypatch, capsys):
+    oid = "a" * 32
+    job_id = "b" * 32
+
+    # 1. exec non-truncated + clamped: stdout stays raw, stderr emits clamp note.
+    fake = FakeRequest(
+        monkeypatch,
+        {
+            "exec": {
+                "stdout": "raw-output\n",
+                "stderr": "",
+                "exit_code": 0,
+                "process_state": "exited",
+                "duration_ms": 5,
+                "timed_out": False,
+                "stdout_truncated": False,
+                "stderr_truncated": False,
+                "output_limit": 200_000,
+                "output_limit_clamped_from": 500_000,
+            }
+        },
+    )
+    assert cli.main(["exec", "--max-output-chars", "500000", "echo", "hi"]) == 0
+    io_out = capsys.readouterr()
+    assert io_out.out == "raw-output\n"
+    assert (
+        io_out.err
+        == "[ghosthand] note: --max-output-chars 500000 clamped to 200000\n"
+    )
+
+    # 2. exec truncated + clamped: both top [truncated ...] and bottom [exit_code=...] show clamp; no stderr note.
+    fake.results["exec"] = {
+        "stdout": "head\n[... 50000 characters omitted ...]\ntail\n",
+        "stderr": "",
+        "exit_code": 0,
+        "process_state": "exited",
+        "duration_ms": 12,
+        "timed_out": False,
+        "stdout_truncated": True,
+        "stderr_truncated": False,
+        "output_id": oid,
+        "stdout_omitted_offset": 1000,
+        "stdout_omitted_end": 51000,
+        "stdout_cached_chars": 200_000,
+        "stdout_total_chars": 250_000,
+        "output_limit": 200_000,
+        "output_limit_clamped_from": 500_000,
+    }
+    assert cli.main(["exec", "--max-output-chars", "500000", "big"]) == 0
+    io_out = capsys.readouterr()
+    assert io_out.err == ""
+    lines = io_out.out.splitlines()
+    assert "output_limit=200000 (clamped from 500000)" in lines[0]
+    assert "output_limit=200000 (clamped from 500000)" in lines[-1]
+
+    # 3. output & job status clamped: both header and footer include page_limit=...(clamped_from=...).
+    fake.results["output"] = {
+        "stream": "stdout",
+        "offset": 0,
+        "content": "hello\n",
+        "next_offset": None,
+        "cached_chars": 6,
+        "total_chars": 6,
+        "page_limit": 200_000,
+        "length_clamped_from": 300_000,
+    }
+    assert cli.main(["output", oid, "--length", "300000"]) == 0
+    out_lines = capsys.readouterr().out.splitlines()
+    assert "page_limit=200000(clamped_from=300000)" in out_lines[0]
+    assert "page_limit=200000(clamped_from=300000)" in out_lines[-1]
+
+    fake.results["job_status"] = {
+        "job_id": job_id,
+        "state": "exited",
+        "exit_code": 0,
+        "content": "done\n",
+        "offset": 0,
+        "next_offset": 5,
+        "available_chars": 5,
+        "log_truncated": False,
+        "page_limit": 200_000,
+        "length_clamped_from": 300_000,
+    }
+    assert cli.main(["job", "status", job_id, "--length", "300000"]) == 0
+    job_lines = capsys.readouterr().out.splitlines()
+    assert "page_limit=200000(clamped_from=300000)" in job_lines[0]
+    assert "page_limit=200000(clamped_from=300000)" in job_lines[-1]
+
+    # 4. Single-file and batch read: clamped/hard-cap shows clamp tag and never suggests raise --max-chars.
+    fake.results["read"] = {
+        "path": "/srv/app/huge.log",
+        "content": "line1\nline2\n",
+        "end_line": 2,
+        "total_lines": 9999,
+        "eol": "lf",
+        "sha256": SHA,
+        "content_truncated": True,
+        "max_chars": 200_000,
+        "max_chars_clamped_from": 500_000,
+    }
+    assert cli.main(["read", "huge.log", "--max-chars", "500000"]) == 0
+    read_lines = capsys.readouterr().out.splitlines()
+    assert "max_chars=200000(clamped_from=500000)" in read_lines[0]
+    assert "raise --max-chars" not in read_lines[-1]
+    assert "continue with --start-line 3" in read_lines[-1]
+
+    fake.results["read_files"] = {
+        "files": [
+            {
+                "ok": True,
+                "path": "/srv/app/a.py",
+                "requested_path": "a.py",
+                "content": "a\n",
+                "content_truncated": True,
+                "budget_exhausted": True,
+                "start_line": 1,
+                "end_line": 1,
+                "total_lines": 10,
+                "eol": "lf",
+                "sha256": SHA,
+            },
+            {
+                "ok": True,
+                "path": "/srv/app/b.py",
+                "requested_path": "b.py",
+                "content": "",
+                "content_truncated": True,
+                "budget_exhausted": True,
+                "start_line": 1,
+                "end_line": None,
+                "total_lines": 10,
+                "eol": "lf",
+                "sha256": SHA,
+            },
+        ],
+        "total_files": 2,
+        "succeeded": 2,
+        "failed": 0,
+        "total_chars": 2,
+        "max_chars": 200_000,
+        "max_chars_clamped_from": 500_000,
+        "truncated": True,
+    }
+    assert cli.main(["read", "a.py", "b.py", "--max-chars", "500000"]) == 0
+    batch_out = capsys.readouterr().out
+    batch_lines = batch_out.splitlines()
+    assert "max_chars=200000(clamped_from=500000)" in batch_lines[0]
+    assert "raise --max-chars" not in batch_out
+    assert "read individually with ghosthand read a.py --start-line 2" in batch_out
+
+
+def test_cli_hints_preserve_project_dir_and_quote_spaced_paths(monkeypatch, capsys):
+    oid = "c" * 32
+    job_id = "d" * 32
+    proj_with_space = "D:/my targets/prod app"
+
+    FakeRequest(
+        monkeypatch,
+        {
+            "exec": {
+                "stdout": "head\n[... 500 characters omitted ...]\ntail\n",
+                "stderr": "",
+                "exit_code": 0,
+                "process_state": "exited",
+                "duration_ms": 10,
+                "timed_out": False,
+                "stdout_truncated": True,
+                "stderr_truncated": False,
+                "output_id": oid,
+                "stdout_omitted_offset": 100,
+                "stdout_omitted_end": 600,
+                "stdout_cached_chars": 1000,
+                "stdout_total_chars": 1000,
+            },
+            "read_files": {
+                "files": [
+                    {
+                        "ok": True,
+                        "path": "/srv/app/my dir/a b.py",
+                        "requested_path": "my dir/a b.py",
+                        "content": "line1\n",
+                        "content_truncated": True,
+                        "budget_exhausted": True,
+                        "start_line": 1,
+                        "end_line": 1,
+                        "total_lines": 20,
+                        "eol": "lf",
+                        "sha256": SHA,
+                    },
+                    {
+                        "ok": True,
+                        "path": "/srv/app/next file.py",
+                        "requested_path": "next file.py",
+                        "content": "",
+                        "content_truncated": True,
+                        "budget_exhausted": True,
+                        "start_line": 1,
+                        "end_line": None,
+                        "total_lines": 5,
+                        "eol": "lf",
+                        "sha256": SHA,
+                    },
+                ],
+                "total_files": 2,
+                "succeeded": 2,
+                "failed": 0,
+                "total_chars": 6,
+                "max_chars": 12000,
+                "truncated": True,
+            },
+            "job_start": {
+                "job_id": job_id,
+                "state": "running",
+                "cwd": "/srv/app",
+            },
+        },
+    )
+
+    assert cli.main(["-C", proj_with_space, "exec", "big"]) == 0
+    exec_out = capsys.readouterr().out
+    assert (
+        f"ghosthand -C '{proj_with_space}' output {oid} --omitted-only" in exec_out
+    )
+
+    assert cli.main(["-C", proj_with_space, "read", "my dir/a b.py", "next file.py"]) == 0
+    read_out = capsys.readouterr().out
+    assert (
+        f"ghosthand -C '{proj_with_space}' read 'my dir/a b.py' --start-line 2"
+        in read_out
+    )
+    assert (
+        f"ghosthand -C '{proj_with_space}' read 'next file.py' --start-line 1"
+        in read_out
+    )
+
+    assert cli.main(["-C", ".local-targets/host1", "job", "start", "sleep", "5"]) == 0
+    job_out = capsys.readouterr().out
+    assert (
+        f"[poll: ghosthand -C .local-targets/host1 job status {job_id} --tail-lines 50]"
+        in job_out
+    )
+
+
+def test_quote_cli_arg_shell_safety_and_batch_oversized_line_hint(
+    monkeypatch, capsys
+):
+    oid = "e" * 32
+    job_id = "f" * 32
+
+    # Literal single-quoting prevents shell expansion of $(), backticks, and leading @.
+    assert cli._quote_cli_arg("src/app.py") == "src/app.py"
+    assert cli._quote_cli_arg("a$(1+1)b") == "'a$(1+1)b'"
+    assert cli._quote_cli_arg("a`nb") == "'a`nb'"
+    assert cli._quote_cli_arg("@scope/pkg") == "'@scope/pkg'"
+    assert cli._quote_cli_arg("D:\\work\\proj\\") == "D:\\work\\proj\\"
+    # Empty, control chars, or ANSI sequences refuse copy-paste quoting.
+    assert cli._quote_cli_arg("") is None
+    assert cli._quote_cli_arg("bad\npath") is None
+    assert cli._quote_cli_arg("bad\x1b[31mpath") is None
+
+    # Platform-specific single-quote / double-quote / trailing-backslash handling.
+    monkeypatch.setattr(cli.os, "name", "nt")
+    assert cli._quote_cli_arg("it's ok.py") == "'it''s ok.py'"
+    assert cli._quote_cli_arg("my dir\\sub") == "'my dir\\sub'"
+    assert cli._quote_cli_arg("a$(1+1)b\\") == "'a$(1+1)b\\'"
+    assert cli._quote_cli_arg("my dir\\sub\\") is None
+    assert cli._quote_cli_arg('has"quote.py') is None
+
+    monkeypatch.setattr(cli.os, "name", "posix")
+    assert cli._quote_cli_arg("it's ok.py") == "'it'\"'\"'s ok.py'"
+    assert cli._quote_cli_arg("my dir\\sub\\") == "'my dir\\sub\\'"
+    assert cli._quote_cli_arg('has"quote.py') == "'has\"quote.py'"
+    monkeypatch.undo()
+
+    # Unquotable -C (control char) falls back to safe non-misleading hints without broken command.
+    fake = FakeRequest(
+        monkeypatch,
+        {
+            "exec": {
+                "stdout": "head\n[... 500 characters omitted ...]\ntail\n",
+                "stderr": "",
+                "exit_code": 0,
+                "process_state": "exited",
+                "duration_ms": 10,
+                "timed_out": False,
+                "stdout_truncated": True,
+                "stderr_truncated": False,
+                "output_id": oid,
+                "stdout_omitted_offset": 100,
+                "stdout_omitted_end": 600,
+                "stdout_cached_chars": 1000,
+                "stdout_total_chars": 1000,
+            },
+            "job_start": {
+                "job_id": job_id,
+                "state": "running",
+                "cwd": "/srv/app",
+            },
+            "read_files": {
+                "files": [
+                    {
+                        "ok": True,
+                        "path": "/srv/app/huge.min.js",
+                        "requested_path": "huge.min.js",
+                        "content": "x" * 200,
+                        "content_truncated": True,
+                        "budget_exhausted": True,
+                        "start_line": 1,
+                        "end_line": 1,
+                        "total_lines": 5,
+                        "eol": "lf",
+                        "sha256": SHA,
+                    },
+                    {
+                        "ok": True,
+                        "path": "/srv/app/other.py",
+                        "requested_path": "other.py",
+                        "content": "",
+                        "content_truncated": True,
+                        "budget_exhausted": True,
+                        "start_line": 1,
+                        "end_line": None,
+                        "total_lines": 5,
+                        "eol": "lf",
+                        "sha256": SHA,
+                    },
+                ],
+                "total_files": 2,
+                "succeeded": 2,
+                "failed": 0,
+                "total_chars": 200,
+                "max_chars": 200_000,
+                "max_chars_clamped_from": 300_000,
+                "truncated": True,
+            },
+        },
+    )
+
+    assert cli.main(["-C", "bad\ndir", "exec", "big"]) == 0
+    exec_out = capsys.readouterr().out
+    assert f"read omitted: output {oid} --omitted-only (with same -C)" in exec_out
+    assert "bad\ndir" not in exec_out
+
+    assert cli.main(["-C", "bad\ndir", "job", "start", "sleep", "5"]) == 0
+    job_out = capsys.readouterr().out
+    assert f"[poll: job status {job_id} --tail-lines 50 (with same -C)]" in job_out
+
+    # Batch read where line 1 alone exceeds hard cap must NOT suggest reading individually from line 1.
+    assert cli.main(["read", "huge.min.js", "other.py", "--max-chars", "300000"]) == 0
+    batch_out = capsys.readouterr().out
+    assert (
+        "[content truncated at batch character budget; line 1 exceeds character budget; "
+        "skip with --start-line 2 or slice with ghosthand exec]"
+    ) in batch_out
+    assert "read individually with ghosthand read huge.min.js --start-line 1" not in batch_out
+
+    # Dynamic hard cap > 200_000 (max_chars_cap=300_000): 250_000 still suggests raise --max-chars,
+    # whereas 300_000 does not.
+    fake.results["read"] = {
+        "path": "/srv/app/big.log",
+        "content": "line1\nline2\n",
+        "end_line": 2,
+        "total_lines": 500,
+        "eol": "lf",
+        "sha256": SHA,
+        "content_truncated": True,
+        "max_chars": 250_000,
+        "max_chars_cap": 300_000,
+    }
+    assert cli.main(["read", "big.log", "--max-chars", "250000"]) == 0
+    assert "raise --max-chars" in capsys.readouterr().out
+
+    fake.results["read"]["max_chars"] = 300_000
+    assert cli.main(["read", "big.log", "--max-chars", "300000"]) == 0
+    assert "raise --max-chars" not in capsys.readouterr().out
+
+
+def test_sync_cli_displays_deleted_dirs_when_non_empty(monkeypatch, capsys, tmp_path):
+    src_dir = tmp_path / "empty_src"
+    src_dir.mkdir()
+    FakeRequest(
+        monkeypatch,
+        {
+            "sync": {
+                "path": "/srv/app/dist",
+                "local_dir": str(src_dir.resolve()),
+                "dry_run": True,
+                "delete": True,
+                "created": [],
+                "updated": [],
+                "deleted": ["old/a.js"],
+                "deleted_dirs": ["old/sub", "old"],
+                "unchanged_count": 0,
+                "skipped_symlinks": 0,
+                "bytes_transferred": 0,
+                "files_transferred": 0,
+                "duration_ms": 40,
+            }
+        },
+    )
+    assert cli.main(["sync", str(src_dir), "dist", "--delete", "--dry-run"]) == 0
+    out_lines = capsys.readouterr().out.splitlines()
+    assert "deleted=1 deleted_dirs=2 unchanged=0" in out_lines[0]
+    assert "- old/a.js" in out_lines
+    assert "- old/sub/" in out_lines
+    assert "- old/" in out_lines
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell dual-shell quoting check")
+def test_quote_cli_arg_windows_powershell_dual_shell_roundtrip():
+    import shutil
+
+    cases = [
+        "a$(1+1)b",
+        "a$(1+1)b\\",
+        "my dir\\sub",
+        "it's ok.py",
+        "a`nb",
+        "@scope/pkg",
+        "D:\\work\\proj\\",
+    ]
+    shells = [exe for name in ("powershell.exe", "pwsh.exe") if (exe := shutil.which(name))]
+    assert shells, "Expected at least powershell.exe or pwsh.exe on Windows"
+    for shell_exe in shells:
+        for raw in cases:
+            quoted = cli._quote_cli_arg(raw)
+            assert quoted is not None
+            cmd = (
+                f"& '{sys.executable}' -c "
+                f"'import sys; print(repr(sys.argv[1:]))' {quoted} nextarg"
+            )
+            done = subprocess.run(
+                [shell_exe, "-NoProfile", "-Command", cmd],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            assert done.returncode == 0, done.stderr
+            assert done.stdout.strip() == repr([raw, "nextarg"]), (shell_exe, raw, quoted)

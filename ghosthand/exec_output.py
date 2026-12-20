@@ -20,10 +20,11 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from .errors import GhosthandError
+from .settings import MAX_OUTPUT_OVERRIDE_CHARS, resolve_output_limit
 
 logger = logging.getLogger("ghosthand")
 
-_OUTPUT_CAPTURE_CHARS = 200_000
+_OUTPUT_CAPTURE_CHARS = MAX_OUTPUT_OVERRIDE_CHARS
 _OUTPUT_CACHE_SIZE = 8
 _OUTPUT_CACHE_TTL_SECONDS = 3600
 _STALE_TMP_SECONDS = 300
@@ -292,7 +293,8 @@ class PagedOutputBuffer(TerminalOutputBuffer):
     def _emit(self, text: str) -> None:
         super()._emit(text)
         remaining = _OUTPUT_CAPTURE_CHARS - self.capture.tell()
-        self.capture.write(text[:remaining])
+        if remaining > 0:
+            self.capture.write(text[:remaining])
 
 
 def _is_peer_closed_pipe(exc: BaseException) -> bool:
@@ -846,14 +848,23 @@ class OutputCache:
         output_id: str,
         stream: Literal["stdout", "stderr"],
         offset: int,
-        length: int,
+        length: int | None,
         limit: int,
         *,
         omitted_only: bool = False,
     ) -> dict[str, Any]:
-        if offset < 0 or length < 1:
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
             raise GhosthandError(
-                "INVALID_ARGUMENT", "Expected offset >= 0 and length >= 1"
+                "INVALID_ARGUMENT",
+                "Expected offset >= 0 and length >= 1",
+                fields=["offset"],
+            )
+        if length is None:
+            page_chars = min(OUTPUT_PAGE_CHARS, limit)
+            clamped_from: int | None = None
+        else:
+            page_chars, clamped_from = resolve_output_limit(
+                limit, length, min_value=1, param_name="length"
             )
         if not isinstance(output_id, str) or _OUTPUT_ID_RE.fullmatch(output_id) is None:
             raise GhosthandError(
@@ -879,7 +890,7 @@ class OutputCache:
         content, total, omitted_range = entry.streams[stream]
         if omitted_only:
             if omitted_range is None:
-                return {
+                empty_payload: dict[str, Any] = {
                     "stream": stream,
                     "offset": offset,
                     "content": "",
@@ -887,7 +898,11 @@ class OutputCache:
                     "cached_chars": len(content),
                     "total_chars": total,
                     "omitted_only": True,
+                    "page_limit": page_chars,
                 }
+                if clamped_from is not None:
+                    empty_payload["length_clamped_from"] = clamped_from
+                return empty_payload
             omitted_start, omitted_end = omitted_range
             start = max(offset, omitted_start)
             stop = min(len(content), omitted_end)
@@ -895,7 +910,6 @@ class OutputCache:
             start = offset
             stop = len(content)
 
-        page_chars = min(length, limit)
         if start >= stop:
             chunk = ""
             next_offset: int | None = None
@@ -916,7 +930,10 @@ class OutputCache:
             "next_offset": next_offset,
             "cached_chars": len(content),
             "total_chars": total,
+            "page_limit": page_chars,
         }
+        if clamped_from is not None:
+            payload["length_clamped_from"] = clamped_from
         if omitted_range is not None:
             payload["omitted_start"] = omitted_range[0]
             payload["omitted_end"] = omitted_range[1]

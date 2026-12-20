@@ -202,6 +202,8 @@ def _map_os_error(exc: OSError) -> dict[str, Any]:
         kind = "not_dir"
     elif code == errno.EEXIST:
         kind = "exists"
+    elif code == errno.ENOTEMPTY:
+        kind = "not_empty"
     elif code == errno.EBUSY:
         kind = "io"
     elif code in (errno.EACCES, errno.EPERM):

@@ -1009,7 +1009,32 @@ def test_cli_output_reads_local_cache_directly_when_daemon_not_running(
     assert not ipc.daemon_running()
     assert not (state_dir / ipc.STATE_FILE).exists()
 
-    # 2. --json mode, --length clamping to SSH_MAX_OUTPUT_CHARS (1200), --offset, and --stream stderr.
+    # 2. --json mode: default (no --length) uses min(8000, SSH_MAX_OUTPUT_CHARS=1200) with no clamp;
+    # explicit --length widens up to 200000; --length > 200000 clamps with explicit length_clamped_from.
+    assert (
+        cli.main(
+            [
+                "-C",
+                str(proj),
+                "output",
+                oid,
+                "--omitted-only",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    page1 = json.loads(capsys.readouterr().out)
+    assert page1["target"] == "dev@file.example:22"
+    assert page1["output_id"] == oid
+    assert isinstance(page1["request_id"], str) and len(page1["request_id"]) == 12
+    assert page1["stream"] == "stdout"
+    assert page1["omitted_only"] is True
+    assert page1["page_limit"] == 1_200
+    assert "length_clamped_from" not in page1
+    assert len(page1["content"]) <= 1_200
+    assert page1["next_offset"] is not None
+
     assert (
         cli.main(
             [
@@ -1025,14 +1050,28 @@ def test_cli_output_reads_local_cache_directly_when_daemon_not_running(
         )
         == 0
     )
-    page1 = json.loads(capsys.readouterr().out)
-    assert page1["target"] == "dev@file.example:22"
-    assert page1["output_id"] == oid
-    assert isinstance(page1["request_id"], str) and len(page1["request_id"]) == 12
-    assert page1["stream"] == "stdout"
-    assert page1["omitted_only"] is True
-    assert len(page1["content"]) <= 1_200
-    assert page1["next_offset"] is not None
+    widened = json.loads(capsys.readouterr().out)
+    assert widened["page_limit"] == 5_000
+    assert "length_clamped_from" not in widened
+    assert len(widened["content"]) > 1_200
+
+    assert (
+        cli.main(
+            [
+                "-C",
+                str(proj),
+                "output",
+                oid,
+                "--omitted-only",
+                "--length",
+                "250000",
+            ]
+        )
+        == 0
+    )
+    clamped_lines = capsys.readouterr().out.splitlines()
+    assert "page_limit=200000(clamped_from=250000)" in clamped_lines[0]
+    assert "page_limit=200000(clamped_from=250000)" in clamped_lines[-1]
 
     assert (
         cli.main(
@@ -1257,3 +1296,42 @@ async def test_cli_output_uses_running_daemon_for_in_memory_entries_and_disk_aft
     assert cli.main(["-C", str(proj), "output", mem_oid, "--json"]) == 1
     assert json.loads(capsys.readouterr().err)["error_code"] == "OUTPUT_NOT_FOUND"
     assert not ipc.daemon_running()
+
+
+def test_large_output_limit_4byte_utf8_persists_within_4mib_and_evicts(tmp_path):
+    from ghosthand.exec_output import (
+        _MAX_CACHE_FILE_BYTES,
+        OutputCache,
+        PagedOutputBuffer,
+    )
+
+    storage = tmp_path / "state" / "outputs" / "projhash"
+    cache = OutputCache(storage_dir=storage)
+    emoji_payload = "😀" * 250_000  # 4-byte UTF-8 chars > 200k capture cap
+
+    out_buf = PagedOutputBuffer(550_000)
+    out_buf.append(emoji_payload, final=True)
+    err_buf = PagedOutputBuffer(550_000)
+    err_buf.append(emoji_payload, final=True)
+    assert out_buf.capture.tell() == 200_000
+    assert err_buf.capture.tell() == 200_000
+
+    first_oid = cache.store({"stdout": out_buf, "stderr": err_buf})
+    cache_file = storage / f"{first_oid}.json"
+    assert cache_file.is_file()
+    assert cache_file.stat().st_size < _MAX_CACHE_FILE_BYTES
+
+    # Reload in a fresh OutputCache instance to confirm disk entry is readable.
+    reloaded = OutputCache(storage_dir=storage)
+    page = reloaded.page(first_oid, "stdout", 0, 100, 550_000)
+    assert page["cached_chars"] == 200_000
+    assert page["total_chars"] == 250_000
+    assert page["content"] == "😀" * 100
+
+    # Storing 8 more entries evicts the oversized-limit first entry under 8-entry FIFO.
+    for i in range(8):
+        reloaded.store(_make_streams(f"small-{i}\n"))
+    assert not cache_file.exists()
+    with pytest.raises(GhosthandError) as err:
+        reloaded.page(first_oid, "stdout", 0, 100, 550_000)
+    assert err.value.error_code == "OUTPUT_NOT_FOUND"

@@ -894,3 +894,137 @@ async def test_sudo_exec_rejects_string_argv_before_approval_or_ssh(
         assert "private-arg" not in str(invalid)
     connect.assert_not_awaited()
     approve_spy.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        {"keep": False},
+        {"keep": True},
+        {"keep": "0"},
+        {"keep": "false"},
+        {"older_than_days": False},
+        {"older_than_days": True},
+        {"older_than_days": "0"},
+        {"older_than_days": "false"},
+        {"prune_all": 1},
+        {"prune_all": 0},
+        {"prune_all": "true"},
+        {"prune_all": "false"},
+        {"prune_all": "1"},
+    ],
+)
+async def test_ssh_job_prune_strict_type_validation_before_ssh(remote, bad_args):
+    from unittest.mock import AsyncMock
+
+    project, connect, connection, _ = remote
+    connection.run = AsyncMock()
+    server = create_server(project)
+
+    invalid = await server.call_tool("ssh_job_prune", bad_args)
+    assert isinstance(invalid, CallToolResult) and invalid.isError
+    assert invalid.structuredContent is not None
+    assert invalid.structuredContent["error_code"] == "INVALID_ARGUMENT"
+    connect.assert_not_awaited()
+    connection.run.assert_not_called()
+
+
+async def test_mcp_output_limit_strict_types_and_clamp_summaries(remote, mock_files):
+    from ghosthand.mcp_server import _summarize_result
+
+    project, connect, _, sftp = remote
+    server = create_server(project)
+
+    # Reject string/bool length on ssh_output & ssh_job_status, and string/bool/small max_chars on ssh_read_file.
+    for tool_name, bad_args in (
+        ("ssh_output", {"output_id": "a" * 32, "length": "500"}),
+        ("ssh_output", {"output_id": "a" * 32, "length": True}),
+        ("ssh_job_status", {"job_id": "b" * 32, "length": "500"}),
+        ("ssh_job_status", {"job_id": "b" * 32, "length": False}),
+        ("ssh_read_file", {"rel_path": "a.txt", "max_chars": "500"}),
+        ("ssh_read_file", {"rel_path": "a.txt", "max_chars": True}),
+        ("ssh_read_file", {"rel_path": "a.txt", "max_chars": 99}),
+    ):
+        res = await server.call_tool(tool_name, bad_args)
+        assert isinstance(res, CallToolResult) and res.isError
+        assert res.structuredContent is not None
+        assert res.structuredContent["error_code"] == "INVALID_ARGUMENT"
+    connect.assert_not_awaited()
+
+    # ssh_read_file accepts max_chars and reports max_chars_clamped_from when clamped.
+    mock_files(sftp, b"hello world\n")
+    ok = await server.call_tool(
+        "ssh_read_file", {"rel_path": "a.txt", "max_chars": 300_000}
+    )
+    assert isinstance(ok, CallToolResult) and not ok.isError
+    assert ok.structuredContent is not None
+    assert ok.structuredContent["max_chars"] == 200_000
+    assert ok.structuredContent["max_chars_clamped_from"] == 300_000
+
+    # Compact summaries include clamp markers across all 5 tools.
+    assert "output_limit=200000(clamped_from=500000)" in _summarize_result(
+        "ssh_exec",
+        {
+            "target": "dev@host:22",
+            "cwd": "/srv/app",
+            "exit_code": 0,
+            "process_state": "exited",
+            "timed_out": False,
+            "duration_ms": 10,
+            "output_limit": 200_000,
+            "output_limit_clamped_from": 500_000,
+        },
+    )
+    assert "page_limit=200000(clamped_from=300000)" in _summarize_result(
+        "ssh_output",
+        {
+            "target": "dev@host:22",
+            "output_id": "a" * 32,
+            "stream": "stdout",
+            "offset": 0,
+            "next_offset": None,
+            "cached_chars": 10,
+            "total_chars": 10,
+            "page_limit": 200_000,
+            "length_clamped_from": 300_000,
+        },
+    )
+    assert "page_limit=200000(clamped_from=300000)" in _summarize_result(
+        "ssh_job_status",
+        {
+            "target": "dev@host:22",
+            "job_id": "b" * 32,
+            "state": "exited",
+            "exit_code": 0,
+            "next_offset": 10,
+            "available_chars": 10,
+            "log_truncated": False,
+            "page_limit": 200_000,
+            "length_clamped_from": 300_000,
+        },
+    )
+    assert "max_chars=200000(clamped_from=300000)" in _summarize_result(
+        "ssh_read_file",
+        {
+            "target": "dev@host:22",
+            "path": "/srv/app/a.txt",
+            "total_lines": 1,
+            "sha256": "0" * 64,
+            "content_truncated": False,
+            "max_chars": 200_000,
+            "max_chars_clamped_from": 300_000,
+        },
+    )
+    assert "max_chars=200000(clamped_from=300000)" in _summarize_result(
+        "ssh_read_files",
+        {
+            "target": "dev@host:22",
+            "total_files": 1,
+            "succeeded": 1,
+            "failed": 0,
+            "total_chars": 5,
+            "max_chars": 200_000,
+            "max_chars_clamped_from": 300_000,
+            "truncated": False,
+        },
+    )

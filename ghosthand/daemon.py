@@ -23,7 +23,6 @@ from . import events
 from ._git import read_git_commit
 from ._version import __version__
 from .errors import GhosthandError
-from .exec_output import OUTPUT_PAGE_CHARS
 from .ipc import (
     LOCK_FILE,
     MAX_REQUEST_BYTES,
@@ -50,7 +49,6 @@ _REQUEST_READ_TIMEOUT = 30.0
 _SHUTDOWN_DRAIN_TIMEOUT = 3.0
 _CONFIG_KEYS = frozenset({"enable_sudo", "sudo_projects", "idle_timeout_seconds"})
 _REQUIRED = object()
-_PAGE = OUTPUT_PAGE_CHARS
 _NONE = type(None)
 
 # action -> (SSHProject method, {parameter: (accepted types, default)}); names mirror the MCP tool arguments.
@@ -82,6 +80,7 @@ _PROJECT_ACTIONS: dict[str, tuple[str, dict[str, tuple[tuple[type, ...], object]
             "end_line": ((int, _NONE), None),
             "tail_lines": ((int, _NONE), None),
             "tail_bytes": ((int, _NONE), None),
+            "max_chars": ((int, _NONE), None),
         },
     ),
     "read_files": (
@@ -156,7 +155,7 @@ _PROJECT_ACTIONS: dict[str, tuple[str, dict[str, tuple[tuple[type, ...], object]
             "output_id": ((str,), _REQUIRED),
             "stream": ((str,), "stdout"),
             "offset": ((int,), 0),
-            "length": ((int,), _PAGE),
+            "length": ((int, _NONE), None),
             "omitted_only": ((bool,), False),
         },
     ),
@@ -166,7 +165,7 @@ _PROJECT_ACTIONS: dict[str, tuple[str, dict[str, tuple[tuple[type, ...], object]
         {
             "job_id": ((str,), _REQUIRED),
             "offset": ((int,), 0),
-            "length": ((int,), _PAGE),
+            "length": ((int, _NONE), None),
             "tail_lines": ((int, _NONE), None),
         },
     ),
@@ -301,22 +300,25 @@ def _arguments(action: str, params: object) -> dict[str, Any]:
             )
         arguments[name] = value
     # Element checks the MCP layer gets from pydantic models.
-    if (
-        action == "read"
-        and (
+    if action == "read":
+        if (
             params.get("tail_lines") is not None
             or params.get("tail_bytes") is not None
-        )
-        and (
+        ) and (
             params.get("start_line") is not None
             or params.get("end_line") is not None
-        )
-    ):
-        raise GhosthandError(
-            "INVALID_ARGUMENT",
-            "tail_lines and tail_bytes cannot be combined with start_line or end_line",
-            fields=["start_line", "end_line", "tail_lines", "tail_bytes"],
-        )
+        ):
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                "tail_lines and tail_bytes cannot be combined with start_line or end_line",
+                fields=["start_line", "end_line", "tail_lines", "tail_bytes"],
+            )
+        if arguments["max_chars"] is not None and arguments["max_chars"] < 100:
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                "max_chars must be an integer >= 100",
+                fields=["max_chars"],
+            )
     if action == "read_files":
         files = arguments["files"]
         if not 1 <= len(files) <= MAX_BATCH_READ_FILES:
@@ -373,16 +375,17 @@ def _arguments(action: str, params: object) -> dict[str, Any]:
             "state must be all, running, or finished",
             fields=["state"],
         )
-    if (
-        action == "job_prune"
-        and arguments["older_than_days"] is not None
-        and not math.isfinite(arguments["older_than_days"])
-    ):
-        raise GhosthandError(
-            "INVALID_ARGUMENT",
-            "older_than_days must be finite",
-            fields=["older_than_days"],
-        )
+    if action == "job_prune" and arguments["older_than_days"] is not None:
+        try:
+            finite = math.isfinite(arguments["older_than_days"])
+        except OverflowError:
+            finite = False
+        if not finite:
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                "older_than_days must be finite",
+                fields=["older_than_days"],
+            )
     if (
         action == "search"
         and arguments["globs"] is not None

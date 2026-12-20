@@ -38,7 +38,7 @@
 
 ### 原子写入、DrvFs 与 `sync` 关键规则
 - **拒绝符号链接与 DrvFs 边界**：`write`/`patch`/`push`/`sync` 均拒绝目标符号链接，经同目录 `0600` 临时文件原子重命名提交。WSL `/mnt/*`（DrvFs）若同时不支持硬链接与 `renameat2(RENAME_NOREPLACE)`，**所有新建文件写入**（不仅是 `--create-only`）都会报错 `ATOMIC_UNSUPPORTED`。
-- **`sync` 扫描范围与 `--dry-run`**：`sync` **不遵循 `.gitignore`**，会扫描包括隐藏常规文件在内的全部内容（跳过本地符号链接/目录联接并计入 `skipped_symlinks`）。文本输出超过 20 条会截断，完整核对变更清单务必用 `ghosthand sync <src> <dst> --dry-run --json`（并保持与正式执行相同的 `--delete`/`--exclude` 参数）。`--delete` 下会保留命中 `--exclude` 的远端文件与目录。
+- **`sync` 扫描范围与 `--dry-run`**：`sync` **不遵循 `.gitignore`**，会扫描包括隐藏常规文件在内的全部内容（跳过本地符号链接/目录联接并计入 `skipped_symlinks`）。文本输出超过 20 条会截断，完整核对变更清单务必用 `ghosthand sync <src> <dst> --dry-run --json`（并保持与正式执行相同的 `--delete`/`--exclude` 参数）。`--delete` 下会保留命中 `--exclude` 的远端文件与目录，并通过 `deleted_dirs` 报告计划或实际移除的空目录（文本模式下非空时展示 `deleted_dirs=N` 及 `- <dir>/`）。
 - **`sync` 阶段顺序与部分状态**：按单文件原子提交，保证 `created -> updated -> deleted` 三阶段顺序（大小写碰撞旧文件在 `--delete` 下前置移除）；并非整目录原子事务，中途失败可能留下部分已提交文件。
 - **进度心跳阈值**：`pull`/`push`/`sync` 默认在耗时 `>= 2s` 或文件 `>= 5 MiB` 时按自适应 IEC 单位向 `stderr` 输出节流进度；`--progress` 强制打印（含小文件完成汇总），`--no-progress` 与 `--json` 始终静默。
 - **底层传输细节**：SSH `pull`/`push` 大文件自动启用 6 路 SFTP 滑动窗口流水线；SSH 多文件 `sync`（远端有 `python3`）优先走单通道流式接收器（`dir_fd` 锚定、提交前 `fchown`/`fchmod` 并剥离变更属主后的 `setuid`/`setgid`），握手前失败自动回退有界并发 SFTP（`--concurrency 1..16`，默认 `4`）；WSL 走串行 `wsl_fs.py` RPC（JSON `transfer_mode` 仍标记为 `sftp`，无传输为 `none`）。
@@ -63,9 +63,9 @@
 ## 4. 读取（`read`）、搜索（`search`）与补丁（`patch`）细则
 
 - **单文件与批量 `read`**：
-  - 单文件行区间默认 200 行窗口，要求 32 MiB 以内无 NUL 的严格 UTF-8 文本，首行返回全文件 `sha256`（非 LF 标注 `eol=crlf`/`mixed`）；单文件传 `--max-chars` 会报 `INVALID_ARGUMENT`。
-  - 批量读取（`ghosthand read p1 p2 ... [--max-chars N]`，1–20 个文件，CLI 对整批共用同一 `--start-line`/`--end-line`）：共享字符预算（默认 `SSH_MAX_OUTPUT_CHARS`，下限 `100`），截断按行边界对齐并标记 `budget_exhausted=true` 同时保留 `sha256`。非法参数整批报错；运行时单文件错误隔离记录在 `files[].ok=false` 与 `failed` 中，CLI 仍输出全部成功条目但退出码为 `1`。
-  - 尾部模式（`--tail-lines` 1–100,000 反向最多扫 4 MiB；`--tail-bytes` 1–4 MiB；仅限单文件，与行号/`-n` 互斥）：绕过 32 MiB 限制、容错解码 UTF-8（仍拒 `BINARY_FILE`）、`sha256=none`（不可用于 `patch`），超预算优先保留最新末尾。
+  - 单文件行区间默认 200 行窗口，要求 32 MiB 以内无 NUL 的严格 UTF-8 文本，首行返回全文件 `sha256`（非 LF 标注 `eol=crlf`/`mixed`）；支持 `--max-chars N`（`>= 100`，默认 `SSH_MAX_OUTPUT_CHARS`，可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限钳制并在头信息与 JSON `max_chars_clamped_from` 中显式提示）。
+  - 批量读取（`ghosthand read p1 p2 ... [--max-chars N]`，1–20 个文件，CLI 对整批共用同一 `--start-line`/`--end-line`）：共享字符预算（默认 `SSH_MAX_OUTPUT_CHARS`，`--max-chars >= 100` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限钳制并显式提示），截断按行边界对齐并标记 `budget_exhausted=true` 同时保留 `sha256`。非法参数整批报错；运行时单文件错误隔离记录在 `files[].ok=false` 与 `failed` 中，CLI 仍输出全部成功条目但退出码为 `1`。
+  - 尾部模式（`--tail-lines` 1–100,000 反向最多扫 4 MiB；`--tail-bytes` 1–4 MiB；仅限单文件，与行号/`-n` 互斥；支持 `--max-chars`）：绕过 32 MiB 限制、容错解码 UTF-8（仍拒 `BINARY_FILE`）、`sha256=none`（不可用于 `patch`），超预算优先保留最新末尾。
 - **`search` 兼容与截断**：
   - 优先 `rg`，缺失回退 `git grep`（同命令内自动探测旧版 `rg < 13` / `< 0.8.1` 与 `git < 2.19` 参数，遵循忽略规则）；支持多位置路径与重复 `-g`/`--glob`（`!` 排除，拒含 `..`）。
   - 隐藏路径作为搜索起点时自动包含隐藏项；`--include-hidden` 默认仍排除 `.git/`（除非显式指定 `.git`）。无匹配时退出码仍为 `0`。
@@ -84,7 +84,7 @@
 - **后台任务（`job`）**：
   - 依赖远端 `python3`，状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
   - **日志保密注意**：远端磁盘中保存的是**原始合并输出**，仅在 `job status`/`job list` 返回时执行脱敏——切勿让后台任务把口令、Token 或私钥打印到输出中。
-  - `job status <id> --tail-lines 0` 可零日志开销轮询状态与退出码；`--tail-lines` 不可与显式 `--offset`/`--length` 混用。
+  - `job status <id> --tail-lines 0` 仅不返回日志正文，仍统计 `available_chars`（便于轻量轮询状态与退出码）；`--tail-lines` 不可与显式 `--offset`/`--length` 混用。
   - `job prune` 中 `--keep` 与 `--older-than-days` 同时传入时按 **OR（满足任一即删除）** 组合，`--all` 与前两者互斥；运行中任务绝不会被删除。WSL2 触发空闲休眠或 `wsl --shutdown` 后，运行中任务会变为 `lost`。
 
 ---
@@ -96,9 +96,9 @@
 | --- | --- | --- |
 | `ls` | `100` 条 | `1..500` 条 |
 | `search` | `50` 条，超时 `30s` | 单行超 `500` 字符按匹配居中截断 |
-| `read` | `200` 行，批量预算 `SSH_MAX_OUTPUT_CHARS`（`12000`） | 全量上限 `32 MiB`；批量 `1..20` 文件；`--max-chars >= 100`；`--tail-lines` `1..100000` / `--tail-bytes` `1..4 MiB` |
-| `exec` / `output` | `exec` 超时 `30s`，预览上限 `12000`，分页 `--length 8000` | `--max-output-chars >= 100` 且受 `SSH_MAX_OUTPUT_CHARS` 封顶；单流缓存前 `200,000` 字符（8 条 FIFO，1 小时 TTL） |
-| `job` | `list` `50` 条，`prune` 保留 `20` 条 | 远端原始日志保留前 `256 KiB`；`--tail-lines` 受 `min(output_limit, 16000)` 封顶 |
+| `read` | `200` 行，预算 `SSH_MAX_OUTPUT_CHARS`（`12000`） | 全量上限 `32 MiB`；批量 `1..20` 文件；单/多文件 `--max-chars >= 100` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并提示）；`--tail-lines` `1..100000` / `--tail-bytes` `1..4 MiB` |
+| `exec` / `output` | `exec` 超时 `30s`，预览默认 `SSH_MAX_OUTPUT_CHARS`（`12000`），分页默认 `min(8000, SSH_MAX_OUTPUT_CHARS)` | `--max-output-chars >= 100`、`output --length >= 1` 均可按次放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并显式提示）；单流缓存前 `200,000` 字符（8 条 FIFO，1 小时 TTL） |
+| `job` | `list` `50` 条，`prune` 保留 `20` 条，日志分页默认 `min(8000, SSH_MAX_OUTPUT_CHARS)` | 远端原始日志保留前 `256 KiB`；`job status --length >= 1` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并提示）；`--tail-lines` 受 `min(output_limit, 16000)` 封顶 |
 | `sudo` | 审批窗超时 `120s`，命令执行默认 `30s` | 不支持并发排队（并发报 `SUDO_BUSY`）；干净环境（`env -i`）、`/dev/null` 标准输入 |
 
 ### 退出码与常见可恢复错误

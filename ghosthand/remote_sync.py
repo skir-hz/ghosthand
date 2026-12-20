@@ -996,7 +996,7 @@ async def sync_directory(
                 )
             else:
                 remote_files, remote_dirs = {}, set()
-            created, updated, deleted, unchanged_count, _ = _plan(
+            created, updated, deleted, unchanged_count, prunable_dirs = _plan(
                 remote_files, remote_dirs
             )
             return {
@@ -1008,6 +1008,7 @@ async def sync_directory(
                 "created": created,
                 "updated": updated,
                 "deleted": deleted,
+                "deleted_dirs": prunable_dirs,
                 "unchanged_count": unchanged_count,
                 "skipped_symlinks": skipped_symlinks,
                 "bytes_transferred": 0,
@@ -1281,6 +1282,7 @@ async def sync_directory(
             )
 
         # Phase 3: delete obsolete files (bounded-concurrent) and prune empty directories bottom-up.
+        removed_dirs: list[str] = []
         if delete:
             delete_parents: set[str] = set()
             for rel in post_delete:
@@ -1318,12 +1320,19 @@ async def sync_directory(
             await _run_bounded(post_delete, effective_concurrency, _remove_one)
             rmdir_fn: Any = getattr(sftp, "rmdir", None)
             if rmdir_fn is not None:
+                dir_not_empty_exc = getattr(
+                    asyncssh, "SFTPDirNotEmpty", asyncssh.SFTPFailure
+                )
                 for rel_dir in prunable_dirs:
                     try:
                         await rmdir_fn(str(target_dir / rel_dir))
+                        removed_dirs.append(rel_dir)
                     except RECONNECT_ERRORS:
                         raise
-                    except MISSING_PATH + UNSUPPORTED_ERRORS + (asyncssh.SFTPFailure,):
+                    except MISSING_PATH + UNSUPPORTED_ERRORS + (
+                        asyncssh.SFTPFailure,
+                        dir_not_empty_exc,
+                    ):
                         pass
                     except OSError as exc:
                         if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
@@ -1350,6 +1359,7 @@ async def sync_directory(
         "created": created,
         "updated": updated,
         "deleted": deleted,
+        "deleted_dirs": removed_dirs,
         "unchanged_count": unchanged_count,
         "skipped_symlinks": skipped_symlinks,
         "bytes_transferred": bytes_transferred,

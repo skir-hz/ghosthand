@@ -51,6 +51,7 @@ from .errors import (
     UNSUPPORTED_ERRORS,
     GhosthandError,
 )
+from .settings import MAX_OUTPUT_OVERRIDE_CHARS, resolve_output_limit
 
 _DIRECTORY_ENTRY_TYPES = {
     FILEXFER_TYPE_DIRECTORY: "directory",
@@ -305,6 +306,12 @@ async def _read_file_range(
             if start_line <= current_line <= end_line and not truncated:
                 remaining = limit - content.tell()
                 piece = fragment[:remaining]
+                if (
+                    len(fragment) > remaining
+                    and piece.endswith("\r")
+                    and fragment[remaining : remaining + 1] == "\n"
+                ):
+                    piece = piece[:-1]
                 if piece:
                     content.write(piece)
                     shown_end_line = current_line
@@ -1346,10 +1353,17 @@ async def read_file(
     *,
     tail_lines: int | None = None,
     tail_bytes: int | None = None,
+    max_chars: int | None = None,
 ) -> dict[str, Any]:
     restrict = project.settings.effective_restrict_to_root
     read_roots = project.settings.all_read_roots
     parsed = parse_read_path(rel_path, read_roots, restrict=restrict)
+    limit, clamped_from = resolve_output_limit(
+        project.settings.output_limit,
+        max_chars,
+        min_value=100,
+        param_name="max_chars",
+    )
     tail_mode = tail_lines is not None or tail_bytes is not None
     if tail_lines is not None and tail_bytes is not None:
         raise GhosthandError(
@@ -1428,7 +1442,7 @@ async def read_file(
                         return await _read_file_tail(
                             file,
                             file_size,
-                            project.settings.output_limit,
+                            limit,
                             tail_lines=tail_lines,
                             tail_bytes=tail_bytes,
                         )
@@ -1445,11 +1459,19 @@ async def read_file(
                 f"File size ({attrs.size} bytes) exceeds the 32 MiB read limit; use --tail-lines/--tail-bytes or exec with head/tail/sed",
             )
         async with sftp.open(resolved, "rb") as file:
-            return await _read_file_range(
-                file, start_line, resolved_end_line, project.settings.output_limit
-            )
+            return await _read_file_range(file, start_line, resolved_end_line, limit)
 
-    return {**await project._run_idempotent(_op), **details}
+    hard_cap = max(project.settings.output_limit, MAX_OUTPUT_OVERRIDE_CHARS)
+    payload: dict[str, Any] = {
+        **await project._run_idempotent(_op),
+        "max_chars": limit,
+        **details,
+    }
+    if hard_cap > MAX_OUTPUT_OVERRIDE_CHARS:
+        payload["max_chars_cap"] = hard_cap
+    if clamped_from is not None:
+        payload["max_chars_clamped_from"] = clamped_from
+    return payload
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -1513,20 +1535,12 @@ async def read_files(
             f"Expected between 1 and {MAX_BATCH_READ_FILES} files to read",
             fields=["files"],
         )
-    if max_chars is not None:
-        if (
-            isinstance(max_chars, bool)
-            or not isinstance(max_chars, int)
-            or max_chars < 100
-        ):
-            raise GhosthandError(
-                "INVALID_ARGUMENT",
-                "max_chars must be an integer >= 100",
-                fields=["max_chars"],
-            )
-        total_budget = min(max_chars, project.settings.output_limit)
-    else:
-        total_budget = project.settings.output_limit
+    total_budget, clamped_from = resolve_output_limit(
+        project.settings.output_limit,
+        max_chars,
+        min_value=100,
+        param_name="max_chars",
+    )
 
     restrict = project.settings.effective_restrict_to_root
     read_roots = project.settings.all_read_roots
@@ -1739,7 +1753,8 @@ async def read_files(
 
         if results:
             details["path"] = results[0]["path"]
-        return {
+        hard_cap = max(project.settings.output_limit, MAX_OUTPUT_OVERRIDE_CHARS)
+        payload: dict[str, Any] = {
             "files": results,
             "total_files": len(results),
             "succeeded": sum(1 for r in results if r["ok"]),
@@ -1748,6 +1763,11 @@ async def read_files(
             "max_chars": total_budget,
             "truncated": any(r.get("content_truncated") for r in results if r["ok"]),
         }
+        if hard_cap > MAX_OUTPUT_OVERRIDE_CHARS:
+            payload["max_chars_cap"] = hard_cap
+        if clamped_from is not None:
+            payload["max_chars_clamped_from"] = clamped_from
+        return payload
 
     return {**await project._run_idempotent(_op), **details}
 
