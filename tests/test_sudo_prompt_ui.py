@@ -1,10 +1,18 @@
+# pyright: standard
+
 import json
 import shlex
+from typing import final
 
 import pytest
 
 from ghosthand.sudo_prompt import (
+    FLASHW_ATTENTION_FLAGS,
+    HWND_TOPMOST,
     PALETTES,
+    SWP_TOPMOST_FLAGS,
+    FlashWindowInfo,
+    ensure_window_visible,
     format_command,
     parse_payload,
     resolve_theme,
@@ -179,3 +187,101 @@ def test_parse_payload_wsl_target_and_require_password():
         )
     )
     assert non_bool_flag.require_password is True
+
+
+@final
+class _FakeUser32:
+    def __init__(self, *, foreground: int | None, iconic: bool = False) -> None:
+        self.foreground = foreground
+        self.iconic = iconic
+        self.set_window_pos_calls: list[tuple[int, int, int, int, int, int, int]] = []
+        self.flash_calls: list[tuple[int, int, int, int]] = []
+
+    def GetForegroundWindow(self) -> int | None:
+        return self.foreground
+
+    def IsIconic(self, hwnd: int) -> int:
+        _ = hwnd
+        return int(self.iconic)
+
+    def SetWindowPos(
+        self,
+        hwnd: int,
+        insert_after: int,
+        x: int,
+        y: int,
+        cx: int,
+        cy: int,
+        flags: int,
+    ) -> int:
+        self.set_window_pos_calls.append((hwnd, insert_after, x, y, cx, cy, flags))
+        return 1
+
+    def FlashWindowEx(self, info: object) -> int:
+        struct: object = getattr(info, "_obj", None)
+        assert isinstance(struct, FlashWindowInfo)
+        self.flash_calls.append(
+            (
+                int(struct.hwnd),
+                int(struct.dwFlags),
+                int(struct.uCount),
+                int(struct.dwTimeout),
+            )
+        )
+        return 1
+
+
+def test_ensure_window_visible_initial_and_periodic_topmost_without_focus_steal():
+    hwnd = 0x1234
+    # Initial display when another window owns foreground: pins topmost and flashes taskbar once.
+    user32 = _FakeUser32(foreground=0x9999)
+    flashed = ensure_window_visible(hwnd, user32, force=True, flashed=False)
+    assert flashed is True
+    assert user32.set_window_pos_calls == [
+        (hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_TOPMOST_FLAGS)
+    ]
+    assert user32.flash_calls == [(hwnd, FLASHW_ATTENTION_FLAGS, 0, 0)]
+
+    # Periodic refresh while still unfocused: re-asserts topmost without re-triggering flash.
+    flashed = ensure_window_visible(hwnd, user32, flashed=flashed)
+    assert flashed is True
+    assert len(user32.set_window_pos_calls) == 2
+    assert len(user32.flash_calls) == 1
+
+    # Once user focuses the dialog: skips SetWindowPos and clears flashed state.
+    user32.foreground = hwnd
+    flashed = ensure_window_visible(hwnd, user32, flashed=flashed)
+    assert flashed is False
+    assert len(user32.set_window_pos_calls) == 2
+    assert len(user32.flash_calls) == 1
+
+    # If user clicks away again: re-asserts topmost and flashes taskbar once more.
+    user32.foreground = 0x8888
+    flashed = ensure_window_visible(hwnd, user32, flashed=flashed)
+    assert flashed is True
+    assert len(user32.set_window_pos_calls) == 3
+    assert len(user32.flash_calls) == 2
+
+
+def test_ensure_window_visible_respects_minimized_and_initial_foreground():
+    hwnd = 0x5678
+    # Initial display already in foreground: still pins topmost once, does not flash taskbar.
+    user32 = _FakeUser32(foreground=hwnd)
+    flashed = ensure_window_visible(hwnd, user32, force=True, flashed=False)
+    assert flashed is False
+    assert user32.set_window_pos_calls == [
+        (hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_TOPMOST_FLAGS)
+    ]
+    assert user32.flash_calls == []
+
+    # Minimized window: never forces SetWindowPos (respects user minimize), still flashes taskbar.
+    user32.foreground = 0x9999
+    user32.iconic = True
+    flashed = ensure_window_visible(hwnd, user32, flashed=flashed)
+    assert flashed is True
+    assert len(user32.set_window_pos_calls) == 1
+    assert user32.flash_calls == [(hwnd, FLASHW_ATTENTION_FLAGS, 0, 0)]
+
+    # Missing HWND is a safe no-op.
+    assert ensure_window_visible(0, user32, force=True, flashed=False) is False
+    assert len(user32.set_window_pos_calls) == 1

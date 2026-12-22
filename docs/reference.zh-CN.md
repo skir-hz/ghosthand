@@ -114,7 +114,7 @@ CLI 与 MCP Server 均从当前目录向上查找 `.ghosthand.env` 确定项目�
 ## 提权与桌面审批（`sudo`）细节
 
 - 固定无人值守操作：由管理员在目标机为固定封装脚本配置精确 `NOPASSWD` sudoers 规则，通过 `exec` / `ssh_exec` 调用 `sudo -n`。
-- 临时 root 命令（`ghosthand sudo` / `ssh_sudo_exec`）：要求带 `tkinter` 的交互式 Windows 桌面，通过 `config.toml`（CLI）或 MCP 客户端进程环境 `SSH_MCP_ENABLE_SUDO=1`（MCP）启用。Agent 提交绝对路径 `argv` 数组，本机弹窗（跟随 Windows 深/浅色主题）显示真实目标（`user@host:port` 或 `wsl:<user>@<distro>`）、`cwd`、`argv` 与超时供人工核对。
+- 临时 root 命令（`ghosthand sudo` / `ssh_sudo_exec`）：要求带 `tkinter` 的交互式 Windows 桌面，通过 `config.toml`（CLI）或 MCP 客户端进程环境 `SSH_MCP_ENABLE_SUDO=1`（MCP）启用。Agent 提交绝对路径 `argv` 数组，本机弹窗（跟随 Windows 深/浅色主题，默认置顶显示并定时保持置顶而不抢占键盘焦点，未激活时闪烁任务栏图标）显示真实目标（`user@host:port` 或 `wsl:<user>@<distro>`）、`cwd`、`argv` 与超时供人工核对。
 - 普通用户：使用 `/usr/bin/sudo -k -S` 随机提示令牌与 `/bin/sh` 放行门控（已在 Ubuntu 22.04、`!use_pty`、单密码 `pam_unix`、无首次 lecture 下验证；不支持 MFA/PTY 交互）。
 - WSL 默认 `root`（`uid=0`）：仍需在 Windows 窗口人工点击批准（隐藏密码框、初始焦点在 Cancel、禁用回车误批准），随后经 `/bin/sh` 门控直接执行。
 - 状态不确定处理：返回 `process_state=unknown`、超时或取消后，请先通过只读命令核查目标状态再决定是否重试。

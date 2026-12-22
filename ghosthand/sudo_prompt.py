@@ -11,13 +11,105 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
-from typing import Literal
+from typing import Literal, Protocol, cast, final
 
 TIMEOUT_SECONDS = 120
+TOPMOST_REFRESH_SECONDS = 3.0
 # Python uses exit code 1 for uncaught exceptions.
 CANCELLED_EXIT_CODE = 4
 THEME_ENV = "GHOSTHAND_PROMPT_THEME"
 PASSWORD_ERROR = "Enter 1–127 UTF-8 bytes without NUL or line breaks."
+HWND_TOPMOST = -1
+SWP_TOPMOST_FLAGS = 0x0002 | 0x0001 | 0x0010  # SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+FLASHW_ATTENTION_FLAGS = 0x00000002 | 0x0000000C  # FLASHW_TRAY | FLASHW_TIMERNOFG
+
+
+@final
+class FlashWindowInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint),
+        ("hwnd", ctypes.c_void_p),
+        ("dwFlags", ctypes.c_uint32),
+        ("uCount", ctypes.c_uint),
+        ("dwTimeout", ctypes.c_uint32),
+    ]
+
+
+class _WindowUser32(Protocol):
+    def GetForegroundWindow(self) -> int | None: ...
+    def IsIconic(self, hwnd: int) -> int: ...
+    def SetWindowPos(
+        self,
+        hwnd: int,
+        insert_after: int,
+        x: int,
+        y: int,
+        cx: int,
+        cy: int,
+        flags: int,
+    ) -> int: ...
+    def FlashWindowEx(self, info: object) -> int: ...
+
+
+def _win32_user32() -> _WindowUser32:
+    user32 = ctypes.WinDLL("user32")
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    user32.IsIconic.argtypes = [ctypes.c_void_p]
+    user32.IsIconic.restype = ctypes.c_int
+    user32.SetWindowPos.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_uint,
+    ]
+    user32.SetWindowPos.restype = ctypes.c_int
+    user32.FlashWindowEx.argtypes = [ctypes.POINTER(FlashWindowInfo)]
+    user32.FlashWindowEx.restype = ctypes.c_int
+    return cast(_WindowUser32, cast(object, user32))
+
+
+def ensure_window_visible(
+    hwnd: int,
+    user32: _WindowUser32,
+    *,
+    force: bool = False,
+    flashed: bool = False,
+) -> bool:
+    """Keep the approval dialog pinned above other windows without stealing focus.
+
+    Returns the updated taskbar-flash flag so ``FlashWindowEx`` is triggered once per
+    unfocused period instead of resetting the flash animation on every refresh tick.
+    """
+    if not hwnd:
+        return flashed
+    iconic = bool(user32.IsIconic(hwnd))
+    is_foreground = user32.GetForegroundWindow() == hwnd
+    if not iconic and (force or not is_foreground):
+        _ = user32.SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_TOPMOST_FLAGS,
+        )
+    if is_foreground:
+        return False
+    if not flashed:
+        info = FlashWindowInfo(
+            cbSize=ctypes.sizeof(FlashWindowInfo),
+            hwnd=hwnd,
+            dwFlags=FLASHW_ATTENTION_FLAGS,
+            uCount=0,
+            dwTimeout=0,
+        )
+        _ = user32.FlashWindowEx(ctypes.byref(info))
+    return True
 
 PALETTES = {
     "dark": {
@@ -574,6 +666,10 @@ def show_prompt(review: Review, theme: Literal["light", "dark"]) -> int:
 
     result = CANCELLED_EXIT_CODE
     deadline = 0.0
+    next_topmost_at = 0.0
+    flashed = False
+    hwnd = 0
+    user32: _WindowUser32 | None = None
     timer_id: str | None = None
 
     def close() -> None:
@@ -625,11 +721,15 @@ def show_prompt(review: Review, theme: Literal["light", "dark"]) -> int:
     cancel_button.pack(side="right", padx=px(8))
 
     def tick() -> None:
-        nonlocal timer_id
-        remaining = deadline - monotonic()
+        nonlocal timer_id, next_topmost_at, flashed
+        now = monotonic()
+        remaining = deadline - now
         if remaining <= 0:
             expire()
             return
+        if user32 is not None and now >= next_topmost_at:
+            flashed = ensure_window_visible(hwnd, user32, flashed=flashed)
+            next_topmost_at = now + TOPMOST_REFRESH_SECONDS
         seconds = math.ceil(remaining)
         color = (
             colors["red"]
@@ -660,23 +760,34 @@ def show_prompt(review: Review, theme: Literal["light", "dark"]) -> int:
     width, height = px(560), root.winfo_reqheight()
     x = max(0, (root.winfo_screenwidth() - width) // 2)
     y = max(0, (root.winfo_screenheight() - height) // 2)
+    def reset_flash(_: object) -> None:
+        nonlocal flashed
+        flashed = False
+
+    _ = root.bind("<FocusIn>", reset_flash, add="+")
     root.geometry(f"{width}x{height}+{x}+{y}")
+    _ = root.attributes("-topmost", True)
     root.deiconify()
     root.update_idletasks()
+    hwnd = int(root.wm_frame(), 0)
     if theme == "dark":
         # DWMWA_USE_IMMERSIVE_DARK_MODE: 20 on Win11/20H1+, fallback 19 on older Win10 builds.
         dark = ctypes.c_int(1)
-        hwnd = ctypes.c_void_p(int(root.wm_frame(), 0))
+        frame = ctypes.c_void_p(hwnd)
         set_attribute = ctypes.windll.dwmapi.DwmSetWindowAttribute
-        if set_attribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark)) != 0:
-            set_attribute(hwnd, 19, ctypes.byref(dark), ctypes.sizeof(dark))
+        if set_attribute(frame, 20, ctypes.byref(dark), ctypes.sizeof(dark)) != 0:
+            set_attribute(frame, 19, ctypes.byref(dark), ctypes.sizeof(dark))
     root.lift()
     if password is not None:
         password.focus_force()
     else:
         # Focus Cancel (not Approve) in passwordless mode so stray Space/Enter defaults to safe cancellation.
         cancel_button.focus_force()
-    deadline = monotonic() + TIMEOUT_SECONDS
+    user32 = _win32_user32()
+    flashed = ensure_window_visible(hwnd, user32, force=True, flashed=False)
+    now = monotonic()
+    deadline = now + TIMEOUT_SECONDS
+    next_topmost_at = now + TOPMOST_REFRESH_SECONDS
     tick()
     root.mainloop()
     return result
