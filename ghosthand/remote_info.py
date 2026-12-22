@@ -151,6 +151,9 @@ def _ops_target_hint(
     ):
         return None
     project_dir = settings.project_dir
+    env_name = (
+        settings.env_file.name if settings.env_file is not None else ".ghosthand.env"
+    )
     has_manifest = any(
         _path_matches(project_dir / name, "file") for name in _MANIFEST_MARKERS
     )
@@ -163,13 +166,13 @@ def _ops_target_hint(
             return (
                 "GHOSTHAND_MODE is unset (default: remote-workspace) with root=/ in a local repository; "
                 "if you develop locally and use the remote host for deployment/ops, "
-                "set GHOSTHAND_MODE=ops-target in .ghosthand.env"
+                f"set GHOSTHAND_MODE=ops-target in {env_name}"
             )
     elif has_manifest:
         return (
             "GHOSTHAND_MODE is unset (default: remote-workspace) in a directory with local project files; "
             "if you develop locally and use the remote host only for deployment/ops, "
-            "set GHOSTHAND_MODE=ops-target in .ghosthand.env"
+            f"set GHOSTHAND_MODE=ops-target in {env_name}"
         )
     return None
 

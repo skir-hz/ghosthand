@@ -71,9 +71,14 @@ def canonical_path(path: Path) -> str:
     return os.path.normcase(str(path.resolve()))
 
 
-def output_cache_dir(project_root: Path) -> Path:
-    """Per-project directory under state_dir()/outputs/ holding persisted exec output entries."""
-    scope = hashlib.sha256(canonical_path(project_root).encode("utf-8")).hexdigest()[:16]
+def output_cache_dir(project_root: Path, env_file: Path | None = None) -> Path:
+    """Per-project (or per-env-file) directory under state_dir()/outputs/ holding persisted exec output entries."""
+    key = (
+        f"env_file:{canonical_path(env_file)}"
+        if env_file is not None
+        else canonical_path(project_root)
+    )
+    scope = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
     return state_dir() / "outputs" / scope
 
 
@@ -335,7 +340,11 @@ def _exchange(
     error_message = str(error.get("message") or "Daemon request failed")
     if (
         error_code == "INVALID_ARGUMENT"
-        and ("Unknown action" in error_message or "Unknown parameters" in error_message)
+        and (
+            "Unknown action" in error_message
+            or "Unknown parameters" in error_message
+            or ("env_file" in message and "project_dir must be" in error_message)
+        )
         and daemon_version
         and daemon_version != __version__
     ):
@@ -355,6 +364,7 @@ def request(
     params: dict[str, Any] | None = None,
     *,
     project_dir: Path | None = None,
+    env_file: Path | None = None,
     start: bool = True,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> Any:
@@ -362,6 +372,8 @@ def request(
     message: dict[str, Any] = {"action": action, "params": params or {}}
     if project_dir is not None:
         message["project_dir"] = str(project_dir)
+    if env_file is not None:
+        message["env_file"] = str(env_file)
     if on_event is not None:
         message["events"] = True
     connected = _connect_running()

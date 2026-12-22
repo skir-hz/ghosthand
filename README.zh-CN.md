@@ -77,7 +77,7 @@ ghosthand init ssh D:\work\existing-repo --host dev.example.com --root /srv/app 
 
 ### 3. 配置 `.ghosthand.env`
 
-`ghosthand` 会从当前目录向上查找 `.ghosthand.env`。切勿将该文件提交到 Git。
+`ghosthand` 会从当前目录向上查找 `.ghosthand.env`。切勿将 `.ghosthand.env` 或用于 `--env-file` 的自定义配置文件提交到 Git（请将自定义 env 文件加入 `.gitignore` 或存放在仓库外目录，并注意 `ghosthand sync` 不遵循 `.gitignore`）。
 
 SSH 直连示例：
 
@@ -105,10 +105,11 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 # WSL_USER=developer          # 可选；省略时跟随发行版默认用户（若默认用户为 root，常规操作也以 root 执行）
 ```
 
-配置完成后可用只读命令验证连通性（在项目目录直接运行，或通过 `-C <目录>` 指定）：
+配置完成后可用只读命令验证连通性（在项目目录直接运行、通过 `-C <目录>` 指定已存在的本地目录，或通过 `--env-file <文件>` 直接指定单个配置文件；`-C` 与 `--env-file` 互斥，且 CLI Daemon 忽略调用方进程环境变量）：
 
 ```powershell
 ghosthand -C D:\work\my-app ls .
+ghosthand --env-file D:\work\targets\prod.env info
 ```
 
 路径隔离（`SSH_RESTRICT_TO_ROOT`、`SSH_READONLY_ROOTS`、`SSH_WRITABLE_ROOTS`）、输出上限与全部环境变量说明请见 [docs/reference.zh-CN.md](docs/reference.zh-CN.md)。
@@ -122,7 +123,7 @@ ghosthand -C D:\work\my-app ls .
 - `ghosthand read <path...>`（`ssh_read_file` / `ssh_read_files`）：支持单文件与多路径批量读取（`ghosthand read a.py [b.py ...] [--max-chars N]` / `ssh_read_file` / `ssh_read_files`），在默认字符预算（`SSH_MAX_OUTPUT_CHARS`，默认 `12000`，按次 `--max-chars` 可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)` 并在超限时显式提示钳制）下一次取回文件片段及各自全文件 `sha256`（批量读取中单文件报错隔离不中断整批）；同时支持 `--tail-lines N` / `--tail-bytes N` 偏移读取文件末尾（扫描或字节上限 4 MiB，同样支持 `--max-chars`），绕过 32 MiB 全量限制并在截断时优先保留最新末尾内容。
 - `ghosthand search` / `ssh_search`：支持多路径搜索（CLI 可传多个位置参数如 `ghosthand search "pattern" src app.py`；MCP/Daemon 新增与非默认 `sub_path` 互斥的 `paths` 列表）、`-e`/`--pattern`（或 `--`）传入 `-` 开头模式，并自动探测低版本 `rg` / `git grep` 能力（无额外 SSH 往返）。
 - `ghosthand exec` / `ssh_exec` 标准输入、LF 保真与 PowerShell 分层传参：通过 `--input`、`--input-stdin`、`--input-stdin-b64` 或 `--input-file`（MCP 为 `stdin`）传递独立 UTF-8 标准输入数据，`--stdin`/`--stdin-b64` 仅用于 Shell 命令本身。Windows 下 CLI 按原始远端 LF 输出 `stdout`/`stderr`（不做 `\r\n` 转换，也不会出现 `\r\r\n`）。纯 ASCII 复杂命令（含 `$`、`{{...}}`、混合引号、`awk`/`jq` 或管道 `|`）以及 PowerShell 7（`pwsh`，默认 UTF-8 无 BOM）可直接通过 here-string 走 `--stdin`（CLI 自动去 BOM 并将命令 CRLF 规范为 LF），无需 Base64；仅在 Windows PowerShell 5.1（`powershell.exe`）传非 ASCII 内容或 `write` / `exec --input-*` 需要精确字节时，再使用 `--stdin-b64` / `--command-b64` 或 `--from-file` / `--input-file`。截断后的 `exec` 输出会在 `stdout` 前置 `[truncated ... output_id=...]`，`output` / `job status` 会在正文前前置 `# ...` 分页头，防止外层终端尾部截断丢失 `output_id`、`next_offset` 或 `state`。
-- `ghosthand output <output_id>` 与 `ghosthand job`：Daemon 模式下，`exec` 截断输出缓存（单流前 200k 字符，去 ANSI 且凭据脱敏）按项目隔离落盘于 `state_dir()/outputs/<project_hash>/`（原子 `0600` 写入、8 条 FIFO 上限、1 小时 TTL），跨 Daemon 重启、`daemon reload` 与 Windows Job Object 终止后仍可直接读取，无需重开 SSH 连接；当后台无运行中的 Daemon 时，`ghosthand output` 直接在当前进程读取本机持久化缓存，不会额外拉起后台 Daemon。`exec --max-output-chars`、`output --length` 与 `job status --length` 按次显式传参均可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限时钳制并显式提示。`ghosthand job start`（`ssh_job_start`）与 `exec` 一样优先使用远端登录 Shell（`$SHELL`，不可用时回退 `/bin/sh`），`job status --tail-lines` 截断同样按行边界对齐。
+- `ghosthand output <output_id>` 与 `ghosthand job`：Daemon 模式下，`exec` 截断输出缓存（单流前 200k 字符，去 ANSI 且凭据脱敏）按项目（或按 `--env-file` 配置文件）隔离落盘于 `state_dir()/outputs/<project_hash>/`（原子 `0600` 写入、8 条 FIFO 上限、1 小时 TTL），跨 Daemon 重启、`daemon reload` 与 Windows Job Object 终止后仍可直接读取，无需重开 SSH 连接；当后台无运行中的 Daemon 时，`ghosthand output` 直接在当前进程读取本机持久化缓存，不会额外拉起后台 Daemon。`exec --max-output-chars`、`output --length` 与 `job status --length` 按次显式传参均可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限时钳制并显式提示。`ghosthand job start`（`ssh_job_start`）与 `exec` 一样优先使用远端登录 Shell（`$SHELL`，不可用时回退 `/bin/sh`），`job status --tail-lines` 截断同样按行边界对齐。
 - `ghosthand patch`：支持单处编辑 `--old-b64` / `--new-b64`（精确 UTF-8 字节，可与 `--old`/`--new`/`--delete` 组合），以及 `--unified` 搭配 `--stdin` / `--stdin-b64` / `--edits-file` 传入单文件多 hunk unified diff（`--unified` 自动将输入 CRLF 规范为 LF，仅适用于远端 LF 文件；远端 `eol=crlf` 文件请使用 JSON 编辑数组或 `--old-b64`/`--new-b64`）：
 
 ```powershell

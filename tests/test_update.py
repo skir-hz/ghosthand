@@ -475,6 +475,67 @@ def test_untrusted_and_rewritten_urls_rejected_with_redaction(
         assert "***@" in str(exc_info.value)
 
 
+def test_redact_url_strips_query_strings_and_fragments(isolated_env, monkeypatch):
+    # Direct helper checks (including git-style quoted URLs in stderr).
+    assert (
+        update.redact_url("https://example.com/repo.git?access_token=supersecret#frag")
+        == "https://example.com/repo.git?***#***"
+    )
+    assert (
+        update.redact_url(
+            "fatal: repository 'https://u:pw@example.com/r.git?token=abc#sec' not found"
+        )
+        == "fatal: repository 'https://***@example.com/r.git?***#***' not found"
+    )
+    assert (
+        update.redact_url("https://github.com/skir-hz/ghosthand.git")
+        == "https://github.com/skir-hz/ghosthand.git"
+    )
+    # Interior apostrophes in query/fragment must never truncate redaction.
+    apostrophe_url = "https://example.invalid/repo.git?owner=O'Brien&access_token=EXAMPLE#sec'ret"
+    assert update.redact_url(apostrophe_url) == "https://example.invalid/repo.git?***#***"
+    assert (
+        update.redact_url(f"{apostrophe_url}'", standalone=True)
+        == "https://example.invalid/repo.git?***#***"
+    )
+    quoted_stderr = (
+        f"fatal: repository '{apostrophe_url}' not found"
+    )
+    redacted_stderr = update.redact_url(quoted_stderr)
+    assert redacted_stderr == "fatal: repository 'https://example.invalid/repo.git?***#***' not found"
+    for leaked in ("Brien", "EXAMPLE", "sec", "ret"):
+        assert leaked not in redacted_stderr
+
+    # End-to-end UPDATE_UNTRUSTED_SOURCE must not leak query secrets, interior quotes, or fragments.
+    _, _, _, repo, _ = isolated_env
+    _patch_editable_info(monkeypatch, repo)
+    for secret_url, forbidden in (
+        (
+            "https://evil.example/skir-hz/ghosthand.git?access_token=supersecret#frag",
+            ("supersecret", "access_token", "frag"),
+        ),
+        (
+            f"{apostrophe_url}'",
+            ("Brien", "EXAMPLE", "sec", "ret", "access_token"),
+        ),
+    ):
+        stub = GitStub(
+            repo, _default_git_responses(raw_url=secret_url, expanded_url=secret_url)
+        )
+        monkeypatch.setattr(update, "_run_git", stub)
+
+        with pytest.raises(ClientError) as exc_info:
+            update.run_update(check=True)
+        assert exc_info.value.error_code == "UPDATE_UNTRUSTED_SOURCE"
+        err_text = str(exc_info.value)
+        details_json = json.dumps(exc_info.value.details)
+        for leaked in forbidden:
+            assert leaked not in err_text
+            assert leaked not in details_json
+        assert "?***#***" in err_text
+        assert "?***#***" in details_json
+
+
 # ---------------------------------------------------------------------------
 # 3. Read-only --check exact states
 # ---------------------------------------------------------------------------

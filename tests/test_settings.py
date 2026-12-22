@@ -594,3 +594,169 @@ def test_ghosthand_mode_default_precedence_and_validation(project_env, monkeypat
             == "GHOSTHAND_MODE must be 'remote-workspace' or 'ops-target'"
         )
         assert "private" not in json.dumps(error.value.payload())
+
+
+def test_from_env_explicit_env_file_ssh_wsl_isolation_and_errors(project_env, monkeypatch):
+    # Sibling .ghosthand.env and .env must NEVER bleed through when env_file is specified.
+    (project_env / ".ghosthand.env").write_text(
+        "SSH_HOST=sibling.example\nSSH_USER=sibling\nREMOTE_PROJECT_ROOT=/srv/sibling\n"
+        "SSH_TARGET_NAME=sibling-target\n",
+        encoding="utf-8",
+    )
+    (project_env / ".env").write_text(
+        "SSH_PORT=2299\nSSH_TARGET_NAME=dot-env-target\n",
+        encoding="utf-8",
+    )
+
+    ssh_file = project_env / "prod.env"
+    ssh_file.write_text(
+        "SSH_HOST=prod.example\nSSH_USER=deploy\nREMOTE_PROJECT_ROOT=/srv/prod\n",
+        encoding="utf-8",
+    )
+    ssh_cfg = Settings.from_env(project_env, process_env=False, env_file=ssh_file)
+    assert not ssh_cfg.is_wsl
+    assert ssh_cfg.host == "prod.example"
+    assert ssh_cfg.user == "deploy"
+    assert ssh_cfg.port == 22
+    assert ssh_cfg.target_name is None
+    assert ssh_cfg.root == PurePosixPath("/srv/prod")
+    assert ssh_cfg.project_dir == project_env.resolve()
+    assert ssh_cfg.env_file == ssh_file.resolve()
+
+    # Partial env_file must NOT borrow missing keys from sibling .ghosthand.env or .env.
+    partial_file = project_env / "partial.env"
+    partial_file.write_text("SSH_HOST=only-host.example\n", encoding="utf-8")
+    with pytest.raises(GhosthandError) as partial_err:
+        Settings.from_env(project_env, process_env=False, env_file=partial_file)
+    assert partial_err.value.error_code == "CONFIG_MISSING"
+    assert str(partial_file.resolve()) in str(partial_err.value)
+    assert "CLI daemon ignores process environment variables" in str(partial_err.value)
+    assert "via environment variables" not in str(partial_err.value)
+
+    # WSL env_file loads cleanly and records env_file + project_dir.
+    wsl_file = project_env / "wsl.env"
+    wsl_file.write_text(
+        "WSL_DISTRO=Ubuntu-22.04\nWSL_USER=dev\nREMOTE_PROJECT_ROOT=/home/dev/app\n",
+        encoding="utf-8",
+    )
+    wsl_cfg = Settings.from_env(project_env, process_env=False, env_file=wsl_file)
+    assert wsl_cfg.is_wsl
+    assert wsl_cfg.wsl_distro == "Ubuntu-22.04"
+    assert wsl_cfg.wsl_user == "dev"
+    assert wsl_cfg.root == PurePosixPath("/home/dev/app")
+    assert wsl_cfg.project_dir == project_env.resolve()
+    assert wsl_cfg.env_file == wsl_file.resolve()
+
+    # Missing file -> CONFIG_MISSING.
+    missing = project_env / "missing.env"
+    with pytest.raises(GhosthandError) as missing_err:
+        Settings.from_env(project_env, process_env=False, env_file=missing)
+    assert missing_err.value.error_code == "CONFIG_MISSING"
+    assert str(missing.resolve()) in str(missing_err.value)
+
+    # Directory -> CONFIG_INVALID.
+    sub = project_env / "subdir"
+    sub.mkdir()
+    with pytest.raises(GhosthandError) as dir_err:
+        Settings.from_env(project_env, process_env=False, env_file=sub)
+    assert dir_err.value.error_code == "CONFIG_INVALID"
+    assert "not a regular file" in str(dir_err.value)
+
+    # Non-UTF-8 file -> CONFIG_INVALID.
+    bad_utf8 = project_env / "bad.env"
+    bad_utf8.write_bytes(b"\xff\xfeSSH_HOST=x\n")
+    with pytest.raises(GhosthandError) as utf8_err:
+        Settings.from_env(project_env, process_env=False, env_file=bad_utf8)
+    assert utf8_err.value.error_code == "CONFIG_INVALID"
+    assert "bad.env" in str(utf8_err.value)
+
+    # config_fingerprint with env_file tracks only that file.
+    fp_prod_1 = config_fingerprint(project_env, env_file=ssh_file)
+    assert len(fp_prod_1) == 1 and fp_prod_1[0] is not None
+    (project_env / ".ghosthand.env").write_text("SSH_HOST=changed-sibling\n", encoding="utf-8")
+    assert config_fingerprint(project_env, env_file=ssh_file) == fp_prod_1
+    ssh_file.write_text(
+        "SSH_HOST=prod-v2.example\nSSH_USER=deploy\nREMOTE_PROJECT_ROOT=/srv/prod\n",
+        encoding="utf-8",
+    )
+    assert config_fingerprint(project_env, env_file=ssh_file) != fp_prod_1
+
+
+def test_config_missing_messages_differ_by_process_env_and_env_file(project_env, monkeypatch):
+    # 1. process_env=False, env_file=None (CLI daemon default) -> SSH & WSL
+    with pytest.raises(GhosthandError) as ssh_cli_err:
+        Settings.from_env(project_env, process_env=False)
+    assert ssh_cli_err.value.error_code == "CONFIG_MISSING"
+    ssh_cli_msg = str(ssh_cli_err.value)
+    assert "via environment variables" not in ssh_cli_msg
+    assert "--env-file <path>" in ssh_cli_msg
+    assert "CLI daemon ignores process environment variables" in ssh_cli_msg
+
+    (project_env / ".ghosthand.env").write_text("WSL_DISTRO=Ubuntu-22.04\n", encoding="utf-8")
+    with pytest.raises(GhosthandError) as wsl_cli_err:
+        Settings.from_env(project_env, process_env=False)
+    assert wsl_cli_err.value.error_code == "CONFIG_MISSING"
+    wsl_cli_msg = str(wsl_cli_err.value)
+    assert "via environment variables" not in wsl_cli_msg
+    assert "--env-file <path>" in wsl_cli_msg
+    assert "CLI daemon ignores process environment variables" in wsl_cli_msg
+
+    # 2. process_env=True, env_file=None (MCP server) -> keeps env vars hint
+    with pytest.raises(GhosthandError) as wsl_mcp_err:
+        Settings.from_env(project_env, process_env=True)
+    assert "via environment variables or .ghosthand.env / .env" in str(wsl_mcp_err.value)
+
+    (project_env / ".ghosthand.env").unlink()
+    with pytest.raises(GhosthandError) as ssh_mcp_err:
+        Settings.from_env(project_env, process_env=True)
+    assert "via environment variables or .ghosthand.env / .env" in str(ssh_mcp_err.value)
+
+    # 3. env_file set with process_env=False vs process_env=True (SSH & WSL)
+    wsl_missing_root = project_env / "wsl-no-root.env"
+    wsl_missing_root.write_text("WSL_DISTRO=Ubuntu-22.04\n", encoding="utf-8")
+    with pytest.raises(GhosthandError) as wsl_ef_cli:
+        Settings.from_env(project_env, process_env=False, env_file=wsl_missing_root)
+    assert str(wsl_missing_root.resolve()) in str(wsl_ef_cli.value)
+    assert "CLI daemon ignores process environment variables" in str(wsl_ef_cli.value)
+    assert "via environment variables" not in str(wsl_ef_cli.value)
+
+    with pytest.raises(GhosthandError) as wsl_ef_mcp:
+        Settings.from_env(project_env, process_env=True, env_file=wsl_missing_root)
+    assert f"Set it via environment variables or in {wsl_missing_root.resolve()}" in str(
+        wsl_ef_mcp.value
+    )
+
+    ssh_empty = project_env / "ssh-empty.env"
+    ssh_empty.write_text("", encoding="utf-8")
+    with pytest.raises(GhosthandError) as ssh_ef_mcp:
+        Settings.from_env(project_env, process_env=True, env_file=ssh_empty)
+    assert f"Set them via environment variables or in {ssh_empty.resolve()}" in str(
+        ssh_ef_mcp.value
+    )
+
+
+def test_env_file_oserror_and_directory_fingerprint(project_env, monkeypatch):
+    from pathlib import Path
+
+    # Default file_fingerprint detects directories (so config.toml-as-dir is not skipped as None),
+    # while regular_only=True returns None so dotenv/env-file cache invalidates when replaced by a dir.
+    sub = project_env / "dir_not_file"
+    sub.mkdir()
+    assert file_fingerprint(sub) is not None
+    assert file_fingerprint(sub, regular_only=True) is None
+    assert config_fingerprint(project_env, env_file=sub) == (None,)
+
+    # Resolve/stat OSError or ValueError on env_file maps to CONFIG_INVALID.
+    bad_path = project_env / "bad_env.env"
+    orig_resolve = Path.resolve
+
+    def boom_resolve(self: Path, strict: bool = False) -> Path:
+        if self == bad_path:
+            raise OSError("WinError 123")
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", boom_resolve)
+    with pytest.raises(GhosthandError) as err:
+        Settings.from_env(project_env, process_env=False, env_file=bad_path)
+    assert err.value.error_code == "CONFIG_INVALID"
+    assert "Invalid env file path" in str(err.value)

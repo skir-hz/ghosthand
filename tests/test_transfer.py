@@ -202,6 +202,32 @@ async def test_download_file_rejects_unsafe_paths_symlinks_and_directories(
     assert list(tmp_path.glob(".ghosthand-pull-*.tmp")) == []
 
 
+async def test_download_file_rejects_unsafe_windows_auto_basename_into_dir(
+    remote, tmp_path, monkeypatch
+):
+    import os
+
+    from ghosthand import remote_files
+
+    class _FakeWinOS:
+        name = "nt"
+
+        def __getattr__(self, attr: str):
+            return getattr(os, attr)
+
+    project, connect, _, _ = remote
+    out_dir = tmp_path / "downloads"
+    out_dir.mkdir()
+    monkeypatch.setattr(remote_files, "os", _FakeWinOS())
+
+    for unsafe_remote in ("C:report.txt", "sub/D:evil.bin", "foo:stream"):
+        with pytest.raises(GhosthandError) as exc:
+            await project.download_file(unsafe_remote, str(out_dir))
+        assert exc.value.error_code == "INVALID_ARGUMENT"
+        assert "not safe as an automatic local destination name" in str(exc.value)
+    connect.assert_not_called()
+
+
 async def test_download_file_cleans_temp_on_cancel_error_and_reconnect(
     remote, remote_root, tmp_path
 ):

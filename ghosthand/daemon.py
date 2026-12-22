@@ -496,7 +496,7 @@ class Daemon:
         self.started_at = time.time()
         self.version = __version__
         self.git_commit = read_git_commit()
-        self.sessions: dict[Path, ManagedSession] = {}
+        self.sessions: dict[tuple[Path, Path | None], ManagedSession] = {}
         self._config = UserConfig()
         self._config_fingerprint: tuple[int, int] | None = None
         self._pool_lock = asyncio.Lock()
@@ -520,14 +520,60 @@ class Daemon:
             with suppress(FileNotFoundError):
                 (state_dir() / STATE_FILE).unlink()
 
-    async def _project(self, start: Path) -> SSHProject:
+    async def _project(
+        self, start: Path | None, *, env_file: Path | None = None
+    ) -> SSHProject:
         config = self._user_config()
-        root = find_project_dir(start)
+        resolved_env: Path | None = None
+        if env_file is not None:
+            try:
+                resolved_env = env_file.resolve()
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise GhosthandError(
+                    "CONFIG_INVALID", f"Invalid env file path: {env_file}"
+                ) from exc
+            root = resolved_env.parent
+        else:
+            assert start is not None
+            try:
+                exists = start.exists()
+                is_dir = start.is_dir() if exists else False
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise GhosthandError(
+                    "INVALID_ARGUMENT", f"Invalid project_dir path: {start}"
+                ) from exc
+            if not exists:
+                raise GhosthandError(
+                    "INVALID_ARGUMENT",
+                    f"Project directory does not exist: {start}",
+                )
+            if not is_dir:
+                raise GhosthandError(
+                    "INVALID_ARGUMENT",
+                    f"Project directory is not a directory: {start} "
+                    "(use --env-file for an env file path)",
+                )
+            try:
+                root = find_project_dir(start)
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise GhosthandError(
+                    "INVALID_ARGUMENT", f"Invalid project_dir path: {start}"
+                ) from exc
+        session_key: tuple[Path, Path | None] = (root, resolved_env)
         old_session: ManagedSession | None = None
         try:
             async with self._pool_lock:
-                env_fingerprint = config_fingerprint(root)
-                session = self.sessions.get(root)
+                try:
+                    env_fingerprint = config_fingerprint(root, env_file=resolved_env)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    if resolved_env is not None:
+                        raise GhosthandError(
+                            "CONFIG_INVALID", f"Invalid env file path: {resolved_env}"
+                        ) from exc
+                    raise GhosthandError(
+                        "INVALID_ARGUMENT", f"Invalid project_dir path: {root}"
+                    ) from exc
+                session = self.sessions.get(session_key)
                 if session is not None:
                     ssh_fp = (
                         None
@@ -541,15 +587,17 @@ class Daemon:
                     ):
                         return session.project
                     # Project dotenv, user config, or ~/.ssh/config changed: pop old session before rebuilding.
-                    old_session = self.sessions.pop(root)
-                settings = Settings.from_env(root, process_env=False)
+                    old_session = self.sessions.pop(session_key)
+                settings = Settings.from_env(
+                    root, process_env=False, env_file=resolved_env
+                )
                 ssh_fp = None if settings.is_wsl else _ssh_config_fingerprint()
                 project = SSHProject(
                     settings,
                     sudo_enabled=config.sudo_allowed(root),
-                    output_cache_dir=output_cache_dir(root),
+                    output_cache_dir=output_cache_dir(root, env_file=resolved_env),
                 )
-                self.sessions[root] = ManagedSession(
+                self.sessions[session_key] = ManagedSession(
                     project,
                     env_fingerprint,
                     self._config_fingerprint,
@@ -575,17 +623,18 @@ class Daemon:
         except GhosthandError as exc:
             config_error = str(exc)
         sessions: list[dict[str, Any]] = []
-        for root, session in self.sessions.items():
+        for (root, env_file), session in self.sessions.items():
             conn = getattr(session.project, "_connection", None)
-            sessions.append(
-                {
-                    "project_dir": str(root),
-                    # Resolved user@distro / host once connected, configured target before.
-                    "target": session.project._effective_target(),
-                    "sudo_enabled": session.project.sudo_enabled,
-                    "connected": conn is not None and not conn.is_closed(),
-                }
-            )
+            entry: dict[str, Any] = {
+                "project_dir": str(root),
+                # Resolved user@distro / host once connected, configured target before.
+                "target": session.project._effective_target(),
+                "sudo_enabled": session.project.sudo_enabled,
+                "connected": conn is not None and not conn.is_closed(),
+            }
+            if env_file is not None:
+                entry["env_file"] = str(env_file)
+            sessions.append(entry)
         payload: dict[str, Any] = {
             "pid": os.getpid(),
             "port": self.port,
@@ -637,17 +686,56 @@ class Daemon:
         if not isinstance(action, str) or action not in _PROJECT_ACTIONS:
             raise GhosthandError("INVALID_ARGUMENT", "Unknown action")
         project_dir = request.get("project_dir")
-        if not isinstance(project_dir, str) or not Path(project_dir).is_absolute():
+        env_file = request.get("env_file")
+        if project_dir is not None and env_file is not None:
             raise GhosthandError(
-                "INVALID_ARGUMENT", "project_dir must be an absolute local path"
+                "INVALID_ARGUMENT", "project_dir and env_file cannot be combined"
             )
+        if env_file is not None:
+            if (
+                not isinstance(env_file, str)
+                or not env_file.strip()
+                or "\0" in env_file
+                or not Path(env_file).is_absolute()
+            ):
+                raise GhosthandError(
+                    "INVALID_ARGUMENT", "env_file must be an absolute local path"
+                )
+            env_file_path: Path | None = Path(env_file)
+            project_dir_path: Path | None = None
+        else:
+            if (
+                not isinstance(project_dir, str)
+                or not project_dir.strip()
+                or "\0" in project_dir
+                or not Path(project_dir).is_absolute()
+            ):
+                raise GhosthandError(
+                    "INVALID_ARGUMENT", "project_dir must be an absolute local path"
+                )
+            env_file_path = None
+            project_dir_path = Path(project_dir)
         arguments = _arguments(action, request.get("params", {}))
-        project = await self._project(Path(project_dir))
+        project = await self._project(project_dir_path, env_file=env_file_path)
         try:
             return await getattr(project, _PROJECT_ACTIONS[action][0])(**arguments)
         except GhosthandError as exc:
             if action == "sudo" and exc.error_code == "SUDO_DISABLED":
-                project_root = find_project_dir(Path(project_dir))
+                if env_file_path is not None:
+                    resolved_env = env_file_path.resolve()
+                    project_root = resolved_env.parent
+                    extra_details: dict[str, Any] = {
+                        "config_path": str(self.config_path),
+                        "project_dir": str(project_root),
+                        "env_file": str(resolved_env),
+                    }
+                else:
+                    assert project_dir_path is not None
+                    project_root = find_project_dir(project_dir_path)
+                    extra_details = {
+                        "config_path": str(self.config_path),
+                        "project_dir": str(project_root),
+                    }
                 raise GhosthandError(
                     "SUDO_DISABLED",
                     f"Desktop sudo approval is disabled for this project. Enable it in "
@@ -655,8 +743,7 @@ class Daemon:
                     f"{json.dumps(str(project_root))} to sudo_projects.",
                     **{
                         **exc.details,
-                        "config_path": str(self.config_path),
-                        "project_dir": str(project_root),
+                        **extra_details,
                     },
                 ) from exc
             raise

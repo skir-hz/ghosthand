@@ -54,6 +54,7 @@ def test_templates_are_concise_and_cross_referenced():
         "--no-sha256",
         "0644",
         "--no-progress",
+        "--env-file",
     ):
         assert needle in text
 
@@ -68,6 +69,7 @@ def test_templates_are_concise_and_cross_referenced():
         "0644",
         "CREATE_BREAKAWAY_FROM_JOB",
         "outputs/<project_hash>",
+        "--env-file",
     ):
         assert ref_needle in ref_text
 

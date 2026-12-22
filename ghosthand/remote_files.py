@@ -2155,7 +2155,25 @@ async def download_file(
             "INVALID_ARGUMENT", "Local destination must not be a symlink"
         )
     if dest.exists() and dest.is_dir():
-        dest = dest / path.name
+        remote_name = path.name
+        if (
+            remote_name in (".", "..")
+            or "\\" in remote_name
+            or (os.name == "nt" and ":" in remote_name)
+        ):
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                f"Remote filename {remote_name!r} is not safe as an automatic local destination name; "
+                "specify an explicit local file path",
+            )
+        candidate = dest / remote_name
+        if candidate.parent != dest:
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                f"Remote filename {remote_name!r} is not safe as an automatic local destination name; "
+                "specify an explicit local file path",
+            )
+        dest = candidate
     if dest.is_symlink():
         raise GhosthandError(
             "INVALID_ARGUMENT", "Local destination must not be a symlink"

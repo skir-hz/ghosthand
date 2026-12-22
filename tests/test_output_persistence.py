@@ -1251,7 +1251,7 @@ async def test_cli_output_uses_running_daemon_for_in_memory_entries_and_disk_aft
             disk_oid = reply["result"]["output_id"]
 
             # Inject an in-memory-only entry into the live daemon session (no disk file).
-            session_project = daemon.sessions[proj.resolve()].project
+            session_project = daemon.sessions[(proj.resolve(), None)].project
             with monkeypatch.context() as mp:
                 mp.setattr(
                     exec_output.os,
@@ -1335,3 +1335,86 @@ def test_large_output_limit_4byte_utf8_persists_within_4mib_and_evicts(tmp_path)
     with pytest.raises(GhosthandError) as err:
         reloaded.page(first_oid, "stdout", 0, 100, 550_000)
     assert err.value.error_code == "OUTPUT_NOT_FOUND"
+
+
+async def test_env_file_output_cache_isolated_between_two_files_in_same_dir(
+    tmp_path: Path, monkeypatch, capsys, process
+):
+    state_dir = tmp_path / "state"
+    monkeypatch.setenv("GHOSTHAND_STATE_DIR", str(state_dir))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    for name in ("SSH_HOST", "SSH_USER", "REMOTE_PROJECT_ROOT", "SSH_MCP_ENABLE_SUDO"):
+        monkeypatch.delenv(name, raising=False)
+
+    targets = tmp_path / "targets"
+    targets.mkdir()
+    env_a = targets / "a.env"
+    env_b = targets / "b.env"
+    env_a.write_text(
+        "SSH_HOST=a.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/a\nSSH_TARGET_NAME=target-a\n",
+        encoding="utf-8",
+    )
+    env_b.write_text(
+        "SSH_HOST=b.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/b\nSSH_TARGET_NAME=target-b\n",
+        encoding="utf-8",
+    )
+
+    assert ipc.output_cache_dir(targets, env_file=env_a) != ipc.output_cache_dir(
+        targets, env_file=env_b
+    )
+    assert ipc.output_cache_dir(targets, env_file=env_a) != ipc.output_cache_dir(targets)
+
+    payload_a = "".join(f"target-a-line-{i:04d}\n" for i in range(1_200))
+    payload_b = "".join(f"target-b-line-{i:04d}\n" for i in range(1_200))
+    outputs_iter = iter([payload_a, payload_b])
+
+    sftp = SimpleNamespace(
+        realpath=AsyncMock(return_value="/srv/a"),
+        isdir=AsyncMock(return_value=True),
+        exit=lambda: None,
+        wait_closed=AsyncMock(),
+    )
+    connection = SimpleNamespace(
+        is_closed=lambda: False,
+        start_sftp_client=AsyncMock(return_value=sftp),
+        create_process=AsyncMock(
+            side_effect=lambda *_a, **_k: process(next(outputs_iter), "")
+        ),
+        close=lambda: None,
+        wait_closed=AsyncMock(),
+    )
+    monkeypatch.setattr(
+        "ghosthand.project.asyncssh.connect", AsyncMock(return_value=connection)
+    )
+    monkeypatch.setattr(ipc, "_spawn", lambda: pytest.fail("must not spawn daemon"))
+
+    async with _running_daemon() as (_daemon, state, _task):
+        rep_a = await _send(
+            state,
+            {"action": "exec", "env_file": str(env_a), "params": {"command": "emit-a"}},
+        )
+        rep_b = await _send(
+            state,
+            {"action": "exec", "env_file": str(env_b), "params": {"command": "emit-b"}},
+        )
+        assert rep_a["ok"] is True and rep_b["ok"] is True
+        oid_a = rep_a["result"]["output_id"]
+        oid_b = rep_b["result"]["output_id"]
+
+    # After daemon stops, each env_file reads ONLY its own persisted cache locally.
+    assert not ipc.daemon_running()
+    assert cli.main(["--env-file", str(env_a), "output", oid_a, "--length", "100", "--json"]) == 0
+    page_a = json.loads(capsys.readouterr().out)
+    assert page_a["target"] == "target-a"
+    assert "target-a-line-0000" in page_a["content"]
+
+    assert cli.main(["--env-file", str(env_b), "output", oid_b, "--length", "100", "--json"]) == 0
+    page_b = json.loads(capsys.readouterr().out)
+    assert page_b["target"] == "target-b"
+    assert "target-b-line-0000" in page_b["content"]
+
+    # Cross-reading oid_a via env_b fails with OUTPUT_NOT_FOUND.
+    assert cli.main(["--env-file", str(env_b), "output", oid_a, "--json"]) == 1
+    assert json.loads(capsys.readouterr().err)["error_code"] == "OUTPUT_NOT_FOUND"
+    assert not ipc.daemon_running()

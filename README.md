@@ -77,7 +77,7 @@ ghosthand init ssh D:\work\existing-repo --host dev.example.com --root /srv/app 
 
 ### 3. Configure `.ghosthand.env`
 
-`ghosthand` searches upward from the current directory for `.ghosthand.env`. Never commit `.ghosthand.env` to Git.
+`ghosthand` searches upward from the current directory for `.ghosthand.env`. Never commit `.ghosthand.env`—or any custom-named env file used with `--env-file`—to Git (add custom env files to `.gitignore` or store them outside the repository, and remember that `ghosthand sync` does not honor `.gitignore`).
 
 SSH direct example:
 
@@ -105,10 +105,11 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 # WSL_USER=developer          # optional; omit to follow distro default user (if root, regular commands run as root)
 ```
 
-Verify connectivity with a read-only command (run inside the project folder, or pass `-C <dir>`):
+Verify connectivity with a read-only command (run inside the project folder, pass an existing directory via `-C <dir>`, or point directly at a dotenv file via `--env-file <path>`; `-C` and `--env-file` are mutually exclusive, and the CLI daemon ignores caller process environment variables):
 
 ```powershell
 ghosthand -C D:\work\my-app ls .
+ghosthand --env-file D:\work\targets\prod.env info
 ```
 
 For path confinement (`SSH_RESTRICT_TO_ROOT`, `SSH_READONLY_ROOTS`, `SSH_WRITABLE_ROOTS`), output limits, and all environment variables, see [docs/reference.md](docs/reference.md).
@@ -122,7 +123,7 @@ Once the Skill is installed and a project folder contains `.ghosthand.env`, AI a
 - `ghosthand read <path...>` (`ssh_read_file` / `ssh_read_files`): supports single-file and multi-path batch reads (`ghosthand read a.py [b.py ...] [--max-chars N]` / `ssh_read_file` / `ssh_read_files`) returning file slices and each file's full `sha256` under a default character budget (`SSH_MAX_OUTPUT_CHARS`, default `12000`, explicitly overridable per call up to `max(SSH_MAX_OUTPUT_CHARS, 200000)` with explicit clamp feedback; batch reads isolate per-file errors without aborting the batch), as well as `--tail-lines N` / `--tail-bytes N` offset-based tail reads (up to 4 MiB scan/bytes, also accepting `--max-chars`) bypassing the 32 MiB full-read limit and prioritizing the newest trailing content when capped.
 - `ghosthand search` / `ssh_search`: supports multiple positional paths (`ghosthand search "pattern" src app.py`; `paths` list on MCP/Daemon, mutually exclusive with non-default `sub_path`), `-e`/`--pattern` (or `--`) for leading-dash patterns, and automatic capability probing for legacy `rg` / `git grep` without extra SSH round-trips.
 - `ghosthand exec` / `ssh_exec` stdin, LF fidelity & tiered PowerShell passing: pass independent UTF-8 stdin data via `--input`, `--input-stdin`, `--input-stdin-b64`, or `--input-file` (`stdin` on `ssh_exec`), keeping `--stdin` / `--stdin-b64` strictly for the shell command. On Windows, the CLI preserves raw remote LF on `stdout`/`stderr` (no `\r\n` translation or `\r\r\n` doubling). Pure ASCII commands (including `$`, `{{...}}`, mixed quotes, `awk`/`jq`, or pipes `|`) and PowerShell 7 (`pwsh`, UTF-8 without BOM by default) can pipe here-strings directly to `--stdin` without Base64 (the CLI strips UTF-8 BOM and normalizes command CRLF to LF); reserve `--stdin-b64` / `--command-b64` or `--from-file` / `--input-file` for Windows PowerShell 5.1 (`powershell.exe`) non-ASCII text or exact-byte payloads (`write`, `exec --input-*`). Truncated `exec` output prepends `[truncated ... output_id=...]` before `stdout`, and `output` / `job status` prepend `# ...` pagination headers before content so outer terminal tail truncation never loses `output_id`, `next_offset`, or `state`.
-- `ghosthand output <output_id>` & `ghosthand job`: in Daemon mode, truncated `exec` output (up to 200k ANSI-stripped, credential-redacted chars per stream) is persisted per project under `state_dir()/outputs/<project_hash>/` (atomic `0600` writes, 8-entry FIFO cap, 1-hour TTL), surviving daemon restarts, `daemon reload`, and Windows Job Object termination without reopening SSH; when no background Daemon is running, `ghosthand output` reads the persisted local cache directly in-process without starting one. Per-call `exec --max-output-chars`, `output --length`, and `job status --length` can narrow or widen up to `max(SSH_MAX_OUTPUT_CHARS, 200000)` with explicit clamp feedback when exceeded. `ghosthand job start` (`ssh_job_start`) runs commands via the remote login shell (`$SHELL`, falling back to `/bin/sh`) matching `exec`, and `job status --tail-lines` aligns truncation to line boundaries.
+- `ghosthand output <output_id>` & `ghosthand job`: in Daemon mode, truncated `exec` output (up to 200k ANSI-stripped, credential-redacted chars per stream) is persisted per project (or per `--env-file`) under `state_dir()/outputs/<project_hash>/` (atomic `0600` writes, 8-entry FIFO cap, 1-hour TTL), surviving daemon restarts, `daemon reload`, and Windows Job Object termination without reopening SSH; when no background Daemon is running, `ghosthand output` reads the persisted local cache directly in-process without starting one. Per-call `exec --max-output-chars`, `output --length`, and `job status --length` can narrow or widen up to `max(SSH_MAX_OUTPUT_CHARS, 200000)` with explicit clamp feedback when exceeded. `ghosthand job start` (`ssh_job_start`) runs commands via the remote login shell (`$SHELL`, falling back to `/bin/sh`) matching `exec`, and `job status --tail-lines` aligns truncation to line boundaries.
 - `ghosthand patch`: supports `--old-b64` / `--new-b64` for single-edit exact UTF-8 Base64 values (composable with `--old`, `--new`, `--delete`), and `--unified` with `--stdin` / `--stdin-b64` / `--edits-file` for single-file multi-hunk unified diffs (`--unified` normalizes input CRLF to LF and targets LF remote files; for remote `eol=crlf` files use JSON edits or `--old-b64`/`--new-b64`):
 
 ```powershell

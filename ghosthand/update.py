@@ -45,6 +45,8 @@ _OFFICIAL_SSH_URI_RE = re.compile(
 )
 _COMMIT_RE = re.compile(r"^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$")
 _URL_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@]+)@")
+_URL_TOKEN_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s]+")
+_URL_TRAILING_DELIMS = "'\"<>()[]{},;:"
 _SCP_CRED_RE = re.compile(r"(?<![/\w])([^/\s:@]+:[^/\s@]+)@([A-Za-z0-9.-]+:)")
 
 _GIT_READONLY_TIMEOUT = 15.0
@@ -66,8 +68,19 @@ class InstallInfo:
     git_commit: str | None
 
 
-def redact_url(text: str) -> str:
-    """Strip embedded credentials from URLs before surfacing them in errors or details."""
+def _redact_url_tail(url: str) -> str:
+    q_pos = url.find("?")
+    h_pos = url.find("#")
+    if q_pos == -1 and h_pos == -1:
+        return url
+    if h_pos != -1 and (q_pos == -1 or h_pos < q_pos):
+        return f"{url[:h_pos]}#***"
+    base = url[:q_pos]
+    return f"{base}?***#***" if h_pos != -1 else f"{base}?***"
+
+
+def redact_url(text: str, *, standalone: bool = False) -> str:
+    """Strip embedded credentials, query strings, and fragments from URLs before surfacing them."""
     redacted = _URL_CRED_RE.sub(
         lambda m: (
             m.group(0)
@@ -76,6 +89,22 @@ def redact_url(text: str) -> str:
         ),
         text,
     )
+    if standalone:
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", redacted):
+            redacted = _redact_url_tail(redacted)
+    else:
+
+        def _redact_token(match: re.Match[str]) -> str:
+            token = match.group(0)
+            if "?" not in token and "#" not in token:
+                return token
+            core = token.rstrip(_URL_TRAILING_DELIMS)
+            trailer = token[len(core) :]
+            if "?" not in core and "#" not in core:
+                return token
+            return f"{_redact_url_tail(core)}{trailer}"
+
+        redacted = _URL_TOKEN_RE.sub(_redact_token, redacted)
     return _SCP_CRED_RE.sub(r"***@\2", redacted)
 
 
@@ -449,8 +478,8 @@ def _validate_origin_urls(repo_dir: Path) -> tuple[str, str]:
             "Git remote 'origin' is missing or unreadable; refusing to update",
         )
     if not is_official_url(raw_url) or not is_official_url(expanded_url):
-        safe_raw = redact_url(raw_url)
-        safe_expanded = redact_url(expanded_url)
+        safe_raw = redact_url(raw_url, standalone=True)
+        safe_expanded = redact_url(expanded_url, standalone=True)
         raise ClientError(
             "UPDATE_UNTRUSTED_SOURCE",
             f"Refusing to update from non-official or rewritten origin URL "

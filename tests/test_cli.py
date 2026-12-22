@@ -21,12 +21,22 @@ class FakeRequest:
         self.results = results or {}
         monkeypatch.setattr(cli, "request", self)
 
-    def __call__(self, action, params=None, *, project_dir=None, start=True, on_event=None):
+    def __call__(
+        self,
+        action,
+        params=None,
+        *,
+        project_dir=None,
+        env_file=None,
+        start=True,
+        on_event=None,
+    ):
         self.calls.append(
             {
                 "action": action,
                 "params": params,
                 "project_dir": project_dir,
+                "env_file": env_file,
                 "start": start,
                 "on_event": on_event,
             }
@@ -3538,10 +3548,17 @@ def test_cli_output_limit_clamping_feedback_across_commands(monkeypatch, capsys)
     assert "read individually with ghosthand read a.py --start-line 2" in batch_out
 
 
-def test_cli_hints_preserve_project_dir_and_quote_spaced_paths(monkeypatch, capsys):
+def test_cli_hints_preserve_project_dir_and_quote_spaced_paths(
+    monkeypatch, capsys, tmp_path
+):
     oid = "c" * 32
     job_id = "d" * 32
-    proj_with_space = "D:/my targets/prod app"
+    spaced_dir = tmp_path / "my targets" / "prod app"
+    spaced_dir.mkdir(parents=True)
+    proj_with_space = str(spaced_dir)
+    rel_target_dir = tmp_path / ".local-targets" / "host1"
+    rel_target_dir.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
 
     FakeRequest(
         monkeypatch,
@@ -3631,7 +3648,7 @@ def test_cli_hints_preserve_project_dir_and_quote_spaced_paths(monkeypatch, caps
 
 
 def test_quote_cli_arg_shell_safety_and_batch_oversized_line_hint(
-    monkeypatch, capsys
+    monkeypatch, capsys, tmp_path
 ):
     oid = "e" * 32
     job_id = "f" * 32
@@ -3725,14 +3742,33 @@ def test_quote_cli_arg_shell_safety_and_batch_oversized_line_hint(
         },
     )
 
-    assert cli.main(["-C", "bad\ndir", "exec", "big"]) == 0
+    # Unquotable -C falls back to safe non-misleading hints without broken command.
+    if os.name == "nt":
+        spaced_dir = tmp_path / "my dir" / "sub"
+        spaced_dir.mkdir(parents=True)
+        unquotable_dir = f"{spaced_dir}\\"
+    else:
+        bad_dir = tmp_path / "bad\ndir"
+        bad_dir.mkdir(parents=True)
+        unquotable_dir = str(bad_dir)
+
+    assert cli.main(["-C", unquotable_dir, "exec", "big"]) == 0
     exec_out = capsys.readouterr().out
     assert f"read omitted: output {oid} --omitted-only (with same -C)" in exec_out
-    assert "bad\ndir" not in exec_out
+    assert unquotable_dir not in exec_out
 
-    assert cli.main(["-C", "bad\ndir", "job", "start", "sleep", "5"]) == 0
+    assert cli.main(["-C", unquotable_dir, "job", "start", "sleep", "5"]) == 0
     job_out = capsys.readouterr().out
     assert f"[poll: job status {job_id} --tail-lines 50 (with same -C)]" in job_out
+
+    # Direct unit test of control-character unquotable -C in _cli_project_prefix / _print_exec.
+    import argparse
+
+    assert cli._cli_project_prefix(argparse.Namespace(project_dir="bad\ndir")) is None
+    cli._print_exec(fake.results["exec"], prefix=None, same_flag="-C")
+    direct_out = capsys.readouterr().out
+    assert f"read omitted: output {oid} --omitted-only (with same -C)" in direct_out
+    assert "bad\ndir" not in direct_out
 
     # Batch read where line 1 alone exceeds hard cap must NOT suggest reading individually from line 1.
     assert cli.main(["read", "huge.min.js", "other.py", "--max-chars", "300000"]) == 0
@@ -3827,3 +3863,471 @@ def test_quote_cli_arg_windows_powershell_dual_shell_roundtrip():
             )
             assert done.returncode == 0, done.stderr
             assert done.stdout.strip() == repr([raw, "nextarg"]), (shell_exe, raw, quoted)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--json", "--env-file", "{env}", "ls", "src"],
+        ["ls", "src", "--json", "--env-file", "{env}"],
+        ["--env-file={env}", "ls", "src", "--json"],
+        ["ls", "--env-file={env}", "src", "--json"],
+    ],
+)
+def test_env_file_option_before_or_after_subcommand_and_relative_resolution(
+    monkeypatch, capsys, tmp_path, argv
+):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeRequest(
+        monkeypatch, {"ls": {"entries": [], "truncated": False, "skipped_entries": 0}}
+    )
+    rel_env = os.path.join("targets", "prod.env")
+    assert cli.main([a.replace("{env}", rel_env) for a in argv]) == 0
+    (call,) = fake.calls
+    assert call["params"] == {"rel_path": "src", "max_entries": 100}
+    assert call["project_dir"] is None
+    assert call["env_file"] == (tmp_path / "targets" / "prod.env").resolve()
+    assert json.loads(capsys.readouterr().out)["entries"] == []
+
+
+def test_env_file_mutual_exclusion_and_non_project_rejections(tmp_path, capsys):
+    env_path = str(tmp_path / "prod.env")
+    # Mutual exclusion with -C/--project-dir in any order.
+    for bad_combo in (
+        ["-C", str(tmp_path), "--env-file", env_path, "ls"],
+        ["--env-file", env_path, "-C", str(tmp_path), "ls"],
+        ["-C", str(tmp_path), "ls", "--env-file", env_path],
+        ["--env-file", env_path, "ls", "-C", str(tmp_path)],
+        ["ls", "-C", str(tmp_path), "--env-file", env_path],
+        ["--json", "-C", str(tmp_path), "--env-file", env_path, "ls"],
+    ):
+        assert cli.main(bad_combo) == 1
+        err = capsys.readouterr().err
+        if "--json" in bad_combo:
+            payload = json.loads(err)
+            assert payload["error_code"] == "INVALID_ARGUMENT"
+            assert "cannot be combined" in payload["message"]
+        else:
+            assert "ERROR [INVALID_ARGUMENT]" in err
+            assert "cannot be combined" in err
+
+    # Rejected with -V/--version (before or after).
+    for bad_ver in (
+        ["--env-file", env_path, "-V"],
+        [f"--env-file={env_path}", "--version"],
+        ["-V", "--env-file", env_path],
+        ["--version", f"--env-file={env_path}"],
+    ):
+        assert cli.main(bad_ver) == 1
+        err = capsys.readouterr().err
+        assert "ERROR [INVALID_ARGUMENT]" in err
+        assert "--env-file" in err
+
+    # Rejected before init.
+    for bad_init in (
+        ["--env-file", env_path, "init", "ssh"],
+        [f"--env-file={env_path}", "init", "wsl", str(tmp_path / "p")],
+    ):
+        assert cli.main(bad_init) == 1
+        assert "ERROR [INVALID_ARGUMENT]" in capsys.readouterr().err
+
+    # Rejected on non-project commands (before -> exit 1 INVALID_ARGUMENT; after -> exit 2 argparse).
+    for subcmd in (
+        ["daemon", "status"],
+        ["install"],
+        ["uninstall"],
+        ["skill", "status"],
+        ["config", "path"],
+        ["version"],
+        ["update", "--check"],
+    ):
+        assert cli.main(["--env-file", env_path, *subcmd]) == 1
+        err = capsys.readouterr().err
+        assert "ERROR [INVALID_ARGUMENT]" in err
+        assert "--env-file" in err
+
+        assert cli.main([*subcmd, "--env-file", env_path]) == 2
+        capsys.readouterr()
+
+
+def test_env_file_with_normalize_dash_values_and_sudo(monkeypatch, capsys, tmp_path):
+    env_path = tmp_path / "prod.env"
+    fake = FakeRequest(
+        monkeypatch,
+        {
+            "exec": {
+                "stdout": "ok\n",
+                "stderr": "",
+                "exit_code": 0,
+                "process_state": "exited",
+                "duration_ms": 1,
+                "timed_out": False,
+            },
+            "search": {"matches": [], "truncated": False, "exit_code": 1},
+            "write": {
+                "path": "/srv/a.txt",
+                "bytes_written": 4,
+                "sha256": SHA,
+                "atomic_method": "rename",
+            },
+            "patch": {
+                "path": "/srv/a.txt",
+                "bytes_written": 4,
+                "sha256": SHA,
+                "atomic_method": "rename",
+                "diff": "",
+            },
+            "sudo": {
+                "stdout": "uid=0\n",
+                "stderr": "",
+                "exit_code": 0,
+                "process_state": "exited",
+                "duration_ms": 2,
+                "timed_out": False,
+            },
+        },
+    )
+
+    # exec with --env-file (before, after, =) + leading-dash --input value
+    assert cli.main(["exec", "--env-file", str(env_path), "--input", "-foo", "--", "cat"]) == 0
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["params"]["stdin"] == "-foo"
+    assert fake.calls[-1]["params"]["command"] == "cat"
+
+    assert cli.main([f"--env-file={env_path}", "exec", "--input", "-bar", "--", "cat"]) == 0
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["params"]["stdin"] == "-bar"
+
+    # search with intermixed --env-file and leading-dash -e pattern
+    assert cli.main(["search", "-e", "-flag", "--env-file", str(env_path), "src", "app.py"]) == 0
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["params"]["pattern"] == "-flag"
+    assert fake.calls[-1]["params"]["paths"] == ["src", "app.py"]
+
+    assert cli.main(["search", "needle", f"--env-file={env_path}", "src"]) == 0
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["params"]["sub_path"] == "src"
+
+    # write & patch with --env-file + leading-dash values
+    assert cli.main(["write", "a.txt", "--env-file", str(env_path), "--content", "-hello"]) == 0
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["params"]["content"] == "-hello"
+
+    assert (
+        cli.main(
+            [
+                "--env-file",
+                str(env_path),
+                "patch",
+                "a.txt",
+                "--sha256",
+                SHA,
+                "--old",
+                "-a",
+                "--new",
+                "-b",
+            ]
+        )
+        == 0
+    )
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["params"]["edits"] == [{"old_text": "-a", "new_text": "-b"}]
+
+    # sudo forwards env_file in both text and --json modes
+    assert cli.main(["--env-file", str(env_path), "sudo", "--", "/usr/bin/id"]) == 0
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["project_dir"] is None
+    assert fake.calls[-1]["on_event"] is not None
+
+    assert cli.main(["sudo", "--env-file", str(env_path), "--json", "--", "/usr/bin/id"]) == 0
+    assert fake.calls[-1]["env_file"] == env_path.resolve()
+    assert fake.calls[-1]["project_dir"] is None
+    assert fake.calls[-1]["on_event"] is None
+    capsys.readouterr()
+
+
+def test_cli_hints_and_daemon_status_with_env_file(monkeypatch, capsys):
+    oid = "c" * 32
+    job_id = "d" * 32
+    spaced_env = "D:/my targets/prod app.env"
+
+    FakeRequest(
+        monkeypatch,
+        {
+            "exec": {
+                "stdout": "head\n[... 500 characters omitted ...]\ntail\n",
+                "stderr": "",
+                "exit_code": 0,
+                "process_state": "exited",
+                "duration_ms": 10,
+                "timed_out": False,
+                "stdout_truncated": True,
+                "stderr_truncated": False,
+                "output_id": oid,
+                "stdout_omitted_offset": 100,
+                "stdout_omitted_end": 600,
+                "stdout_cached_chars": 1000,
+                "stdout_total_chars": 1000,
+            },
+            "read": {
+                "path": "/srv/app/huge.log",
+                "mode": "tail",
+                "content": "tail-line\n",
+                "content_truncated": True,
+                "file_size": 50000,
+                "byte_offset": 40000,
+                "bytes_read": 10000,
+                "lines_returned": 1,
+                "eol": "lf",
+                "sha256": None,
+                "max_chars": 12000,
+            },
+            "read_files": {
+                "files": [
+                    {
+                        "ok": True,
+                        "path": "/srv/app/a.py",
+                        "requested_path": "a.py",
+                        "content": "line1\n",
+                        "content_truncated": True,
+                        "budget_exhausted": True,
+                        "start_line": 1,
+                        "end_line": 1,
+                        "total_lines": 20,
+                        "eol": "lf",
+                        "sha256": SHA,
+                    },
+                ],
+                "total_files": 1,
+                "succeeded": 1,
+                "failed": 0,
+                "total_chars": 6,
+                "max_chars": 12000,
+                "truncated": True,
+            },
+            "job_start": {"job_id": job_id, "state": "running", "cwd": "/srv/app"},
+            "daemon.status": {
+                "pid": 99,
+                "port": 6666,
+                "uptime_seconds": 10,
+                "idle_seconds": 2,
+                "idle_timeout_seconds": 1200,
+                "config_path": "C:/cfg/config.toml",
+                "sessions": [
+                    {
+                        "project_dir": "D:/targets",
+                        "env_file": "D:/targets/prod.env",
+                        "target": "deploy@prod:22",
+                        "sudo_enabled": False,
+                        "connected": True,
+                    },
+                ],
+            },
+        },
+    )
+
+    assert cli.main(["--env-file", spaced_env, "exec", "big"]) == 0
+    assert (
+        f"ghosthand --env-file '{spaced_env}' output {oid} --omitted-only"
+        in capsys.readouterr().out
+    )
+
+    assert cli.main(["--env-file", spaced_env, "read", "a.py", "b.py"]) == 0
+    assert (
+        f"ghosthand --env-file '{spaced_env}' read a.py --start-line 2"
+        in capsys.readouterr().out
+    )
+
+    assert cli.main(["--env-file", spaced_env, "job", "start", "sleep", "5"]) == 0
+    assert (
+        f"[poll: ghosthand --env-file '{spaced_env}' job status {job_id} --tail-lines 50]"
+        in capsys.readouterr().out
+    )
+
+    # Unquotable --env-file falls back to `(with same --env-file)`.
+    import argparse
+
+    assert cli._cli_project_prefix(argparse.Namespace(env_file="bad\nfile.env")) is None
+    unquotable_env = f"{spaced_env}\\" if os.name == "nt" else "bad\nfile.env"
+    assert cli.main(["--env-file", unquotable_env, "exec", "big"]) == 0
+    assert (
+        f"read omitted: output {oid} --omitted-only (with same --env-file)"
+        in capsys.readouterr().out
+    )
+
+    assert (
+        cli.main(["--env-file", unquotable_env, "read", "huge.log", "--tail-lines", "5"])
+        == 0
+    )
+    assert "ghosthand exec (with same --env-file)" in capsys.readouterr().out
+
+    assert cli.main(["--env-file", unquotable_env, "job", "start", "sleep", "5"]) == 0
+    assert (
+        f"[poll: job status {job_id} --tail-lines 50 (with same --env-file)]"
+        in capsys.readouterr().out
+    )
+
+    # Leading-dash --env-file and -C format hints with `=` so argparse accepts copy-pasted commands.
+    assert (
+        cli._cli_project_prefix(argparse.Namespace(env_file="-prod.env"))
+        == " --env-file=-prod.env"
+    )
+    assert (
+        cli._cli_project_prefix(argparse.Namespace(project_dir="-my-proj"))
+        == " --project-dir=-my-proj"
+    )
+    assert cli.main(["--env-file=-prod.env", "exec", "big"]) == 0
+    dash_out = capsys.readouterr().out
+    assert f"ghosthand --env-file=-prod.env output {oid} --omitted-only" in dash_out
+    parsed_hint = cli.build_parser().parse_args(
+        ["--env-file=-prod.env", "output", oid, "--omitted-only"]
+    )
+    assert parsed_hint.env_file == "-prod.env"
+
+    # daemon status prints env_file when present (match session line by content, not brittle index).
+    assert cli.main(["daemon", "status"]) == 0
+    status_lines = capsys.readouterr().out.splitlines()
+    assert any(
+        "env_file=D:/targets/prod.env" in line and line.endswith("connected")
+        for line in status_lines
+    )
+
+
+def test_local_output_validates_project_dir_and_supports_env_file(tmp_path, monkeypatch, capsys):
+    state = tmp_path / "state"
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / ".ghosthand.env").write_text(
+        "SSH_HOST=parent.example\nSSH_USER=u\nREMOTE_PROJECT_ROOT=/srv/parent\n",
+        encoding="utf-8",
+    )
+    custom_env = proj / "custom.env"
+    custom_env.write_text(
+        "SSH_HOST=custom.example\nSSH_USER=c\nREMOTE_PROJECT_ROOT=/srv/custom\n"
+        "SSH_TARGET_NAME=custom-target\n",
+        encoding="utf-8",
+    )
+
+    from ghosthand import ipc
+    from ghosthand.exec_output import OutputCache, PagedOutputBuffer
+
+    monkeypatch.setenv("GHOSTHAND_STATE_DIR", str(state))
+    monkeypatch.setattr(ipc, "_spawn", lambda: pytest.fail("must not spawn daemon"))
+    out_buf = PagedOutputBuffer(500)
+    out_buf.append("custom-env-output\n", final=True)
+    err_buf = PagedOutputBuffer(500)
+    err_buf.append("", final=True)
+    oid = OutputCache(
+        storage_dir=ipc.output_cache_dir(proj, env_file=custom_env.resolve())
+    ).store({"stdout": out_buf, "stderr": err_buf})
+
+    # Local direct read with --env-file succeeds without starting daemon.
+    assert cli.main(["--env-file", str(custom_env), "output", oid, "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["target"] == "custom-target"
+    assert payload["content"] == "custom-env-output\n"
+
+    # Default project cache is isolated from custom.env cache.
+    assert cli.main(["-C", str(proj), "output", oid, "--json"]) == 1
+    assert json.loads(capsys.readouterr().err)["error_code"] == "OUTPUT_NOT_FOUND"
+
+    # Missing directory and regular file passed to -C fail cleanly with INVALID_ARGUMENT.
+    assert cli.main(["-C", str(proj / "missing"), "output", oid, "--json"]) == 1
+    missing_err = json.loads(capsys.readouterr().err)
+    assert missing_err["error_code"] == "INVALID_ARGUMENT"
+    assert "does not exist" in missing_err["message"]
+
+    assert cli.main(["-C", str(custom_env), "output", oid, "--json"]) == 1
+    file_err = json.loads(capsys.readouterr().err)
+    assert file_err["error_code"] == "INVALID_ARGUMENT"
+    assert "not a directory" in file_err["message"]
+    assert "--env-file" in file_err["message"]
+
+
+def test_cli_validates_project_dir_and_env_file_before_calling_request(
+    tmp_path, monkeypatch, capsys
+):
+    from pathlib import Path
+
+    fake = FakeRequest(monkeypatch, {"ls": {"entries": [], "truncated": False, "skipped_entries": 0}})
+    regular_file = tmp_path / "not_a_dir.env"
+    regular_file.write_text("SSH_HOST=x\n", encoding="utf-8")
+
+    # -C / --project-dir invalid inputs must fail locally BEFORE calling request(...).
+    for argv, snippet in (
+        (["--project-dir=", "ls"], "must not be empty"),
+        (["-C", "   ", "ls"], "must not be empty"),
+        (["-C", "a\x00b", "ls"], "NUL"),
+        (["-C", str(tmp_path / "does-not-exist"), "ls"], "does not exist"),
+        (["-C", str(regular_file), "ls"], "--env-file"),
+    ):
+        assert cli.main(argv) == 1
+        err = capsys.readouterr().err
+        assert "ERROR [INVALID_ARGUMENT]" in err and snippet in err, (argv, err)
+
+    # --env-file empty, whitespace-only, and NUL give distinct errors before calling request(...).
+    for argv, snippet in (
+        (["--env-file=", "ls"], "must not be empty"),
+        (["--env-file", "   ", "ls"], "must not be empty"),
+        (["--env-file", "a\x00b", "ls"], "must not contain NUL bytes"),
+    ):
+        assert cli.main(argv) == 1
+        err = capsys.readouterr().err
+        assert "ERROR [INVALID_ARGUMENT]" in err and snippet in err, (argv, err)
+
+    # Path.resolve() OSError / ValueError wrapped into INVALID_ARGUMENT for both -C and --env-file.
+    orig_resolve = Path.resolve
+
+    def fail_resolve(self: Path, strict: bool = False) -> Path:
+        if "bad?path" in str(self):
+            raise OSError("illegal filename")
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", fail_resolve)
+    assert cli.main(["-C", "bad?path", "ls"]) == 1
+    assert "Invalid -C/--project-dir path" in capsys.readouterr().err
+    assert cli.main(["--env-file", "bad?path", "ls"]) == 1
+    assert "Invalid --env-file path" in capsys.readouterr().err
+
+    assert fake.calls == []
+
+
+def test_cli_pull_push_sync_reject_whitespace_nul_and_invalid_local_paths(
+    monkeypatch, capsys
+):
+    from pathlib import Path
+
+    fake = FakeRequest(monkeypatch, {})
+    for argv, snippet in (
+        (["sync", "   ", "/srv/app", "--delete"], "local_dir must not be empty"),
+        (["sync", "", "/srv/app"], "local_dir must not be empty"),
+        (["sync", "a\x00b", "/srv/app"], "local_dir must not contain NUL bytes"),
+        (["push", "   ", "/srv/app/a.txt"], "local_path must not be empty"),
+        (["push", "", "/srv/app/a.txt"], "local_path must not be empty"),
+        (["push", "a\x00b", "/srv/app/a.txt"], "local_path must not contain NUL bytes"),
+        (["pull", "/srv/app/a.txt", "   "], "local_path must not be empty"),
+        (["pull", "/srv/app/a.txt", ""], "local_path must not be empty"),
+        (["pull", "/srv/app/a.txt", "a\x00b"], "local_path must not contain NUL bytes"),
+    ):
+        assert cli.main(argv) == 1
+        err = capsys.readouterr().err
+        assert "ERROR [INVALID_ARGUMENT]" in err and snippet in err, (argv, err)
+
+    orig_resolve = Path.resolve
+
+    def fail_resolve(self: Path, strict: bool = False) -> Path:
+        if "bad?local" in str(self):
+            raise OSError("illegal path")
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", fail_resolve)
+    for argv in (
+        ["sync", "bad?local", "/srv/app"],
+        ["push", "bad?local", "/srv/app/a.txt"],
+        ["pull", "/srv/app/a.txt", "bad?local"],
+    ):
+        assert cli.main(argv) == 1
+        err = capsys.readouterr().err
+        assert "ERROR [INVALID_ARGUMENT]" in err and "Invalid local_" in err
+
+    assert fake.calls == []

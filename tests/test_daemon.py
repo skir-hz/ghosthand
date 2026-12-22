@@ -1714,3 +1714,295 @@ async def test_daemon_stop_bounds_wait_when_client_ignores_cancellation(daemon_e
                 await writer.wait_closed()
             except OSError:
                 pass
+
+
+async def test_daemon_env_file_pooling_hot_reload_and_status(daemon_env, tmp_path):
+    project, _ = daemon_env
+    targets_dir = tmp_path / "targets"
+    targets_dir.mkdir()
+    env_a = targets_dir / "host-a.env"
+    env_b = targets_dir / "host-b.env"
+    env_a.write_text(
+        "SSH_HOST=a.example\nSSH_USER=alice\nREMOTE_PROJECT_ROOT=/srv/a\n",
+        encoding="utf-8",
+    )
+    env_b.write_text(
+        "WSL_DISTRO=Ubuntu-22.04\nWSL_USER=bob\nREMOTE_PROJECT_ROOT=/home/bob/b\n",
+        encoding="utf-8",
+    )
+
+    async with running_daemon() as (_, state, _task):
+        # Two env files in the same directory pool independently without thrashing.
+        r_a1 = await send(state, {"action": "ls", "env_file": str(env_a), "params": {}})
+        r_b1 = await send(state, {"action": "ls", "env_file": str(env_b), "params": {}})
+        r_a2 = await send(state, {"action": "ls", "env_file": str(env_a), "params": {}})
+        r_default = await send(state, project_request(project, "ls"))
+        assert r_a1["ok"] and r_b1["ok"] and r_a2["ok"] and r_default["ok"]
+        assert len(FakeProject.instances) == 3
+        proj_a, proj_b, _proj_default = FakeProject.instances
+        assert proj_a.settings.host == "a.example"
+        assert proj_a.settings.env_file == env_a.resolve()
+        assert proj_b.settings.is_wsl and proj_b.settings.wsl_distro == "Ubuntu-22.04"
+        assert proj_b.settings.env_file == env_b.resolve()
+        assert proj_a.output_cache_dir != proj_b.output_cache_dir
+        assert not proj_a.closed and not proj_b.closed
+
+        # daemon.status includes env_file ONLY for --env-file sessions.
+        status_sessions = (await send(state, {"action": "daemon.status"}))["result"]["sessions"]
+        by_target = {s["target"]: s for s in status_sessions}
+        assert by_target["alice@a.example:22"]["env_file"] == str(env_a.resolve())
+        assert by_target["alice@a.example:22"]["project_dir"] == str(targets_dir.resolve())
+        assert by_target["wsl:bob@Ubuntu-22.04"]["env_file"] == str(env_b.resolve())
+        assert "env_file" not in by_target["dev@file.example:22"]
+
+        # Editing env_a hot-reloads ONLY proj_a; proj_b stays alive.
+        env_a.write_text(
+            "SSH_HOST=a-reloaded.example\nSSH_USER=alice\nREMOTE_PROJECT_ROOT=/srv/a2\n",
+            encoding="utf-8",
+        )
+        r_a3 = await send(state, {"action": "ls", "env_file": str(env_a), "params": {}})
+        assert r_a3["ok"]
+        assert proj_a.closed
+        assert not proj_b.closed
+        proj_a_new = FakeProject.instances[-1]
+        assert proj_a_new.settings.host == "a-reloaded.example"
+
+        # Deleting env_a closes its cached session and fails with CONFIG_MISSING.
+        env_a.unlink()
+        r_missing = await send(state, {"action": "ls", "env_file": str(env_a), "params": {}})
+        assert r_missing["ok"] is False
+        assert r_missing["error"]["error_code"] == "CONFIG_MISSING"
+        assert proj_a_new.closed
+        assert not proj_b.closed
+
+
+async def test_daemon_rejects_invalid_project_dir_and_env_file_combinations(daemon_env, tmp_path):
+    project, _ = daemon_env
+    env_file = project / ".ghosthand.env"
+    missing_dir = project / "does-not-exist"
+
+    async with running_daemon() as (_, state, _task):
+        # Combining project_dir and env_file rejected.
+        both = await send(
+            state,
+            {
+                "action": "ls",
+                "project_dir": str(project),
+                "env_file": str(env_file),
+                "params": {},
+            },
+        )
+        assert both["ok"] is False
+        assert both["error"]["error_code"] == "INVALID_ARGUMENT"
+        assert "cannot be combined" in both["error"]["message"]
+
+        # Relative or non-string env_file, or neither provided -> INVALID_ARGUMENT.
+        for bad in (
+            {"action": "ls", "env_file": "relative.env", "params": {}},
+            {"action": "ls", "env_file": 123, "params": {}},
+            {"action": "ls", "params": {}},
+        ):
+            reply = await send(state, bad)
+            assert reply["ok"] is False
+            assert reply["error"]["error_code"] == "INVALID_ARGUMENT", bad
+
+        # Non-existent project_dir inside a parent that HAS .ghosthand.env must fail instead of walking up!
+        missing_reply = await send(state, project_request(missing_dir, "ls"))
+        assert missing_reply["ok"] is False
+        assert missing_reply["error"]["error_code"] == "INVALID_ARGUMENT"
+        assert "does not exist" in missing_reply["error"]["message"]
+
+        # Passing a regular file as project_dir fails with a clear --env-file hint.
+        file_reply = await send(state, project_request(env_file, "ls"))
+        assert file_reply["ok"] is False
+        assert file_reply["error"]["error_code"] == "INVALID_ARGUMENT"
+        assert "not a directory" in file_reply["error"]["message"]
+        assert "--env-file" in file_reply["error"]["message"]
+
+    assert FakeProject.instances == []
+
+
+async def test_daemon_env_file_sudo_policy_resolves_symlinks_and_error_details(
+    daemon_env, tmp_path, monkeypatch
+):
+    _, config = daemon_env
+    allowed_dir = tmp_path / "allowed"
+    denied_dir = tmp_path / "denied"
+    allowed_dir.mkdir()
+    denied_dir.mkdir()
+    real_denied = denied_dir / "target.env"
+    real_denied.write_text(ENV_TEXT, encoding="utf-8")
+    real_allowed = allowed_dir / "trusted.env"
+    real_allowed.write_text(ENV_TEXT, encoding="utf-8")
+    config.write_text(f"sudo_projects = [{json.dumps(str(allowed_dir))}]\n", encoding="utf-8")
+
+    # Simulate symlink in allowed_dir pointing to real_denied (works even without Windows symlink privileges).
+    link_in_allowed = allowed_dir / "sneaky-link.env"
+    orig_resolve = Path.resolve
+
+    def fake_resolve(self: Path, strict: bool = False) -> Path:
+        if self == link_in_allowed:
+            return orig_resolve(real_denied, strict=strict)
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+
+    async with running_daemon() as (_, state, _task):
+        # Symlink inside allowed_dir -> real_denied must NOT inherit allowed_dir's sudo permission.
+        r_link = await send(state, {"action": "ls", "env_file": str(link_in_allowed), "params": {}})
+        assert r_link["ok"] is True
+        assert FakeProject.instances[-1].sudo_enabled is False
+
+        # Real file inside allowed_dir DOES get sudo_enabled=True.
+        r_ok = await send(state, {"action": "ls", "env_file": str(real_allowed), "params": {}})
+        assert r_ok["ok"] is True
+        assert FakeProject.instances[-1].sudo_enabled is True
+
+        # SUDO_DISABLED with env_file includes real parent project_dir and env_file in details.
+        FakeProject.behavior["ssh_sudo_exec"] = GhosthandError(
+            "SUDO_DISABLED", "disabled"
+        )
+        r_sudo = await send(
+            state,
+            {
+                "action": "sudo",
+                "env_file": str(link_in_allowed),
+                "params": {"argv": ["/usr/bin/id"]},
+            },
+        )
+        assert r_sudo["ok"] is False
+        assert r_sudo["error"]["error_code"] == "SUDO_DISABLED"
+        assert json.dumps(str(denied_dir.resolve())) in r_sudo["error"]["message"]
+        assert r_sudo["error"]["details"]["project_dir"] == str(denied_dir.resolve())
+        assert r_sudo["error"]["details"]["env_file"] == str(real_denied.resolve())
+
+
+def test_ipc_version_mismatch_hint_for_old_daemon_rejecting_env_file():
+    import threading
+
+    def exchange_with_old_daemon(
+        message: dict[str, Any], daemon_version: str | None
+    ) -> ipc.ClientError:
+        client, peer = socket.socketpair()
+
+        def responder():
+            with peer, peer.makefile("rwb") as stream:
+                stream.readline()
+                reply = {
+                    "ok": False,
+                    "error": {
+                        "error_code": "INVALID_ARGUMENT",
+                        "message": "project_dir must be an absolute local path",
+                        "details": {},
+                    },
+                }
+                stream.write(json.dumps(reply).encode() + b"\n")
+                stream.flush()
+
+        t = threading.Thread(target=responder, daemon=True)
+        t.start()
+        with pytest.raises(ipc.ClientError) as exc_info:
+            ipc._exchange(client, "tok", message, daemon_version=daemon_version)
+        t.join(2)
+        return exc_info.value
+
+    err_old = exchange_with_old_daemon(
+        {"action": "ls", "env_file": "/tmp/prod.env", "params": {}}, "0.7.1"
+    )
+    assert f"running daemon is v0.7.1 while CLI is v{ipc.__version__}" in str(err_old)
+    assert "ghosthand daemon stop" in str(err_old)
+
+    # Same version or non-env_file request does NOT append the restart hint.
+    err_same = exchange_with_old_daemon(
+        {"action": "ls", "env_file": "/tmp/prod.env", "params": {}}, ipc.__version__
+    )
+    assert "ghosthand daemon stop" not in str(err_same)
+    err_no_env = exchange_with_old_daemon(
+        {"action": "ls", "project_dir": "relative", "params": {}}, "0.7.1"
+    )
+    assert "ghosthand daemon stop" not in str(err_no_env)
+
+
+async def test_daemon_handles_nul_oserror_and_env_file_replaced_by_dir(
+    daemon_env, tmp_path, monkeypatch
+):
+    targets_dir = tmp_path / "targets"
+    targets_dir.mkdir()
+    env_file = targets_dir / "swap.env"
+    env_file.write_text(ENV_TEXT, encoding="utf-8")
+
+    async with running_daemon() as (_, state, _task):
+        # Raw IPC NUL bytes or whitespace-only paths return INVALID_ARGUMENT, never INTERNAL_ERROR.
+        for bad in (
+            {"action": "ls", "project_dir": f"{tmp_path}\x00evil", "params": {}},
+            {"action": "ls", "env_file": f"{tmp_path}\x00evil.env", "params": {}},
+            {"action": "ls", "project_dir": "   ", "params": {}},
+            {"action": "ls", "env_file": "   ", "params": {}},
+        ):
+            reply = await send(state, bad)
+            assert reply["ok"] is False
+            assert reply["error"]["error_code"] == "INVALID_ARGUMENT", bad
+
+        # Path OSError (e.g. WinError 123 on bad?path or symlink loop) returns structured error, never INTERNAL_ERROR.
+        bad_dir = tmp_path / "bad?dir"
+        bad_env = tmp_path / "bad?env.env"
+        orig_exists = Path.exists
+        orig_resolve = Path.resolve
+
+        def fake_exists(self: Path) -> bool:
+            if "bad?dir" in str(self):
+                raise OSError("illegal path")
+            return orig_exists(self)
+
+        def fake_resolve(self: Path, strict: bool = False) -> Path:
+            if "bad?env.env" in str(self):
+                raise OSError("illegal env path")
+            return orig_resolve(self, strict=strict)
+
+        monkeypatch.setattr(Path, "exists", fake_exists)
+        monkeypatch.setattr(Path, "resolve", fake_resolve)
+
+        r_bad_dir = await send(state, project_request(bad_dir, "ls"))
+        assert r_bad_dir["ok"] is False
+        assert r_bad_dir["error"]["error_code"] == "INVALID_ARGUMENT"
+
+        r_bad_env = await send(
+            state, {"action": "ls", "env_file": str(bad_env), "params": {}}
+        )
+        assert r_bad_env["ok"] is False
+        assert r_bad_env["error"]["error_code"] == "CONFIG_INVALID"
+
+        monkeypatch.setattr(Path, "exists", orig_exists)
+        monkeypatch.setattr(Path, "resolve", orig_resolve)
+
+        # Cached --env-file replaced by a directory on disk closes stale session and returns CONFIG_INVALID.
+        ok = await send(state, {"action": "ls", "env_file": str(env_file), "params": {}})
+        assert ok["ok"] is True
+        cached_proj = FakeProject.instances[-1]
+        assert not cached_proj.closed
+
+        env_file.unlink()
+        env_file.mkdir()
+        replaced = await send(
+            state, {"action": "ls", "env_file": str(env_file), "params": {}}
+        )
+        assert replaced["ok"] is False
+        assert replaced["error"]["error_code"] == "CONFIG_INVALID"
+        assert cached_proj.closed
+
+
+async def test_daemon_reports_config_invalid_when_user_config_is_a_directory(daemon_env):
+    project, config = daemon_env
+    config.mkdir()
+
+    async with running_daemon() as (_, state, _task):
+        # Project request must fail with CONFIG_INVALID instead of silently using default UserConfig.
+        reply = await send(state, project_request(project, "ls"))
+        assert reply["ok"] is False
+        assert reply["error"]["error_code"] == "CONFIG_INVALID"
+
+        # daemon.status must also surface config_error.
+        status = await send(state, {"action": "daemon.status"})
+        assert status["ok"] is True
+        assert "config_error" in status["result"]
+        assert "Cannot read user config" in status["result"]["config_error"]

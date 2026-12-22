@@ -634,3 +634,30 @@ async def test_info_ops_target_hint_conditions_and_cli_display(
     sample["hint"] = ""
     assert cli.main(["info"]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 3
+
+    # 6. Custom env_file names the actual file in the ops-target hint.
+    sftp.realpath.return_value = "/"
+    custom_env = git_dir / "prod.env"
+    project.settings = replace(
+        project.settings,
+        root=PurePosixPath("/"),
+        mode="remote-workspace",
+        mode_explicit=False,
+        project_dir=git_dir,
+        env_file=custom_env,
+    )
+    custom_root_info = await project.ssh_info()
+    assert custom_root_info["hint"].endswith("set GHOSTHAND_MODE=ops-target in prod.env")
+
+    await project.close()
+    sftp.realpath.return_value = "/srv/app"
+    project.settings = replace(
+        project.settings,
+        root=PurePosixPath("/srv/app"),
+        project_dir=manifest_dir,
+        env_file=manifest_dir / "staging.env",
+    )
+    custom_manifest_info = await project.ssh_info()
+    assert custom_manifest_info["hint"].endswith(
+        "set GHOSTHAND_MODE=ops-target in staging.env"
+    )

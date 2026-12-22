@@ -6,11 +6,11 @@ description: 通过 ghosthand CLI 操作远端 SSH 主机或本机 WSL 目标。
 # Ghosthand 远端项目速查
 
 ## 定位与路径
-- 首次操作先跑 `ghosthand info`（跨目录用 `-C <dir>`）核对 `target`、`mode`、`root`、`is_root` 与可写性：
+- 首次操作先跑 `ghosthand info`（跨目录用 `-C <dir>`，显式指定配置文件用 `--env-file <path>`，两者互斥）核对 `target`、`mode`、`root`、`is_root` 与可写性：
   - `remote-workspace`（默认）：源码与运行环境位于远端 Linux / WSL 的 `REMOTE_PROJECT_ROOT`，勿在本地查找或修改源码。
   - `ops-target`（`.ghosthand.env` 设 `GHOSTHAND_MODE=ops-target`）：本地即源码仓库，远端仅作部署运维目标。
-- 远端路径用相对 `REMOTE_PROJECT_ROOT` 或显式绝对 POSIX 路径（启用白名单时项目内用相对路径，绝对路径须命中白名单）；`--from-file`/`--edits-file`/`--input-file`/`push`/`pull`/`sync` 的相对本地路径按当前工作目录解析。
-- 首次调用自动拉起后台 Daemon 复用会话（受限沙箱每次回收子进程时，可在外部终端预跑 `ghosthand daemon start`）。
+- 远端路径用相对 `REMOTE_PROJECT_ROOT` 或显式绝对 POSIX 路径（启用白名单时项目内用相对路径，绝对路径须命中白名单）；`--env-file`/`--from-file`/`--edits-file`/`--input-file`/`push`/`pull`/`sync` 的相对本地路径按当前工作目录解析。
+- 首次调用自动拉起后台 Daemon 复用会话（CLI Daemon 忽略调用方进程环境变量；受限沙箱每次回收子进程时，可在外部终端预跑 `ghosthand daemon start`）。
 
 ## 高频命令速查
 ```shell

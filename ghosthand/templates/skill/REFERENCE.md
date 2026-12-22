@@ -15,7 +15,11 @@
 
 ## 1. 目标发现、工作模式与路径白名单
 
-- **项目发现与 `-C` 边界**：CLI 从 `-C <dir>`（默认 `.`）向上查找 `.ghosthand.env`；`-C` 仅适用于项目命令（`init` 使用自身目标目录参数，`daemon`/`install`/`uninstall`/`skill`/`config`/`version`/`update`/`-V` 拒绝 `-C`）。所有本地文件参数（`--from-file`、`--edits-file`、`--input-file`、`push`、`pull`、`sync`）的相对路径按**调用方当前工作目录**解析，不随 `-C` 变化。
+- **项目发现、`-C` 与 `--env-file` 边界**：
+  - CLI Daemon **忽略调用方进程环境变量**，仅从 dotenv 文件加载目标配置。
+  - `-C <dir>` / `--project-dir <dir>`（默认 `.`）要求为**已存在的本地目录**（路径不存在或指向普通文件时直接报 `INVALID_ARGUMENT`，不会向上误匹配父目录的 `.ghosthand.env`），从该目录向上查找 `.ghosthand.env`（同目录回退 `.env`）。
+  - `--env-file <path>` 与 `-C` 互斥：相对路径按调用方当前工作目录解析，**仅读取该单一文件**（不合并 `.ghosthand.env` 或 `.env`），在 Daemon 中拥有独立会话池条目与独立输出缓存，编辑文件后下次请求自动热重载；符号链接会解析到真实目标文件的父目录用于 `sudo_projects` 匹配。
+  - `-C` 与 `--env-file` 仅适用于项目命令（`init` 使用自身目标目录参数，`daemon`/`install`/`uninstall`/`skill`/`config`/`version`/`update`/`-V` 均拒绝二者）。所有本地文件参数（`--env-file`、`--from-file`、`--edits-file`、`--input-file`、`push`、`pull`、`sync`）的相对路径均按**调用方当前工作目录**解析，不随 `-C` 变化。
 - **工作模式（`GHOSTHAND_MODE`）**：运行态模式由 `.ghosthand.env` 决定，默认 `remote-workspace`（源码与运行环境位于远端 Linux / WSL），可设为 `ops-target`（本地为源码仓库、远端仅作部署运维目标；初始化可传 `ghosthand init <ssh|wsl> --workspace-mode ops-target`）。未显式设置且本地目录疑似源码仓库时，`ghosthand info` 会在文本末尾与 JSON `hint` 字段给出 `ops-target` 提示。
 - **`ghosthand info`（MCP `ssh_info`）**：单次只读往返返回 `target`、`transport`（`ssh`/`wsl`）、`mode`、`mode_explicit`、`root`/`configured_root`、`root_exists`、`root_writable`、路径策略、`sudo_enabled`、`output_limit`、`hostname`/`user`/`uid`/`gid`/`is_root`、`os`/`kernel`/`shell`、可用工具（`rg`/`git`/`python3`/`sudo`）及 WSL 模式的 `wsl_distro`。建议首次操作用 `ghosthand -C <dir> info --json` 核验。
 - **`ghosthand stat <path> [--no-sha256]`（MCP `ssh_stat`）**：探测路径类型、字节大小、权限、`uid`/`gid` 与解析后的 `user`/`group`（文本格式 `uid=995(user) gid=994(group)`）、mtime 与常规文件可选 `sha256`；对符号链接额外返回 `symlink_target` 与 `target_type`。路径不存在时报 `PATH_NOT_FOUND`（退出码 1，不返回 `exists=false`）。
@@ -80,7 +84,7 @@
 - **截断句柄与落盘缓存（`output_id`）**：
   - 未截断且 `exit_code=0` 的 `exec` 保持纯原始 `stdout`；发生截断时在首行打印 `[truncated ... output_id=...]`，`output`/`job status` 也在正文前首行打印 `# ...` 分页头，避免外层终端尾部截断丢失句柄。
   - `ghosthand output <id> [--stream stderr] --omitted-only [--offset N] [--length 8000]` 仅分页读取中间省略段（按行边界对齐）。
-  - Daemon 模式下按规范化本地项目根目录隔离落盘于 `state_dir()/outputs/<project_hash>/<output_id>.json`（原子 `0600` 写入、防符号链接、8 条 FIFO、1 小时 TTL），跨 Daemon 重启、`daemon reload` 或 Windows Job Object 终止仍可读，且无 Daemon 运行时在当前进程直接读取本地磁盘缓存。
+  - Daemon 模式下按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离落盘于 `state_dir()/outputs/<project_hash>/<output_id>.json`（原子 `0600` 写入、防符号链接、8 条 FIFO、1 小时 TTL），跨 Daemon 重启、`daemon reload` 或 Windows Job Object 终止仍可读，且无 Daemon 运行时在当前进程直接读取本地磁盘缓存。
 - **后台任务（`job`）**：
   - 依赖远端 `python3`，状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
   - **日志保密注意**：远端磁盘中保存的是**原始合并输出**，仅在 `job status`/`job list` 返回时执行脱敏——切勿让后台任务把口令、Token 或私钥打印到输出中。
@@ -119,11 +123,11 @@
 ### CLI 与 MCP 模式差异
 | 维度 | CLI（Daemon 模式） | MCP（`server.py` stdio 模式） |
 | --- | --- | --- |
-| 独占能力 | `pull`/`push`/`sync`、`init`/`daemon`/`config`/`skill`/`install`/`version`/`update`、`--unified`、`--stdin*`/`*-b64`、`-C`/`--json` | 仅提供远端 `ssh_*` 工具（无本机磁盘传输） |
+| 独占能力 | `pull`/`push`/`sync`、`init`/`daemon`/`config`/`skill`/`install`/`version`/`update`、`--unified`、`--stdin*`/`*-b64`、`-C`/`--env-file`/`--json` | 仅提供远端 `ssh_*` 工具（无本机磁盘传输） |
 | `sudo` 启用 | 用户级 `config.toml` | 可信宿主进程环境 `SSH_MCP_ENABLE_SUDO=1` |
 | `output` 缓存 | 落盘于 `state_dir()/outputs/<project_hash>/` | 仅进程内存（随 MCP 服务生命周期结束） |
 | 批量 `read` | 整批共用 `--start-line`/`--end-line` | `ssh_read_files` 支持逐文件独立 `start_line`/`end_line` |
 
 ### Daemon、初始化与托管 Skill 维护
-- **配置热感知与 Job 脱离**：修改 `.ghosthand.env`/`.env`、`config.toml` 或 `~/.ssh/config` 后下次请求自动重建会话；`daemon reload` 重置连接池并保留磁盘 `output_id` 缓存（默认空闲 1200s 退出）。Windows 后台自启动优先尝试 `CREATE_BREAKAWAY_FROM_JOB` 脱离宿主 Job Object；严格沙箱拒绝脱离（`WinError 5`）并在每步后终止子进程时，在外部独立终端预跑 `ghosthand daemon start`（或前台 `daemon run`）即可保持热会话。
+- **配置热感知与 Job 脱离**：修改 `.ghosthand.env`/`.env`、显式 `--env-file`、`config.toml` 或 `~/.ssh/config` 后下次请求自动重建会话；`daemon reload` 重置连接池并保留磁盘 `output_id` 缓存（默认空闲 1200s 退出）。Windows 后台自启动优先尝试 `CREATE_BREAKAWAY_FROM_JOB` 脱离宿主 Job Object；严格沙箱拒绝脱离（`WinError 5`）并在每步后终止子进程时，在外部独立终端预跑 `ghosthand daemon start`（或前台 `daemon run`）即可保持热会话。
 - **常用诊断与托管命令**：`ghosthand version` / `ghosthand daemon status` 检查版本、活跃会话、配置错误及 Daemon 代码漂移；`ghosthand init <ssh|wsl> [dir] [--workspace-mode ops-target] [--skip-existing] [--with-skill]` 生成对应 `AGENTS.md`（`--skip-existing` 保留已有文件并补全缺失文件）；`ghosthand skill status|install` 同时校验并保护托管的 `SKILL.md` 与 `REFERENCE.md`（本地修改默认拒绝覆盖，除非 `--force`）。

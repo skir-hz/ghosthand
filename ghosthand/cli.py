@@ -33,6 +33,7 @@ _EXEC_VALUE_OPTIONS = frozenset(
     {
         "-C",
         "--project-dir",
+        "--env-file",
         "--timeout",
         "--max-output-chars",
         "--input",
@@ -69,6 +70,7 @@ _VALUE_OPTIONS_BY_CMD: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "--help",
                 "-C",
                 "--project-dir",
+                "--env-file",
                 "--json",
                 "--max-results",
                 "--include-hidden",
@@ -91,6 +93,7 @@ _VALUE_OPTIONS_BY_CMD: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "--help",
                 "-C",
                 "--project-dir",
+                "--env-file",
                 "--json",
                 "--stdin",
                 "--stdin-b64",
@@ -109,6 +112,7 @@ _VALUE_OPTIONS_BY_CMD: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "--help",
                 "-C",
                 "--project-dir",
+                "--env-file",
                 "--json",
                 "--sha256",
                 "--stdin",
@@ -138,7 +142,16 @@ _UNIFIED_PREAMBLE_PREFIXES = (
     "+++ ",
 )
 _SEARCH_VALUE_OPTIONS = frozenset(
-    {"-C", "--project-dir", "-e", "--pattern", "-g", "--glob", "--max-results"}
+    {
+        "-C",
+        "--project-dir",
+        "--env-file",
+        "-e",
+        "--pattern",
+        "-g",
+        "--glob",
+        "--max-results",
+    }
 )
 _SEARCH_FLAG_OPTIONS = frozenset(
     {"-h", "--help", "--json", "--include-hidden", "-E", "--regex", "-i", "--ignore-case"}
@@ -188,11 +201,26 @@ def _quote_cli_arg(value: str) -> str | None:
     return shlex.quote(value)
 
 
+def _cli_project_flag(args: argparse.Namespace) -> str:
+    return "--env-file" if hasattr(args, "env_file") else "-C"
+
+
 def _cli_project_prefix(args: argparse.Namespace) -> str | None:
-    if hasattr(args, "project_dir"):
-        quoted = _quote_cli_arg(str(args.project_dir))
+    if hasattr(args, "env_file"):
+        raw = str(args.env_file)
+        quoted = _quote_cli_arg(raw)
         if quoted is None:
             return None
+        if raw.startswith("-"):
+            return f" --env-file={quoted}"
+        return f" --env-file {quoted}"
+    if hasattr(args, "project_dir"):
+        raw = str(args.project_dir)
+        quoted = _quote_cli_arg(raw)
+        if quoted is None:
+            return None
+        if raw.startswith("-"):
+            return f" --project-dir={quoted}"
         return f" -C {quoted}"
     return ""
 
@@ -234,7 +262,53 @@ class _ArgumentParser(argparse.ArgumentParser):
 
 
 def _project_dir(args: argparse.Namespace) -> Path:
-    return Path(getattr(args, "project_dir", ".")).resolve()
+    if hasattr(args, "project_dir"):
+        raw = str(args.project_dir)
+        if "\0" in raw:
+            raise ClientError(
+                "INVALID_ARGUMENT", "-C/--project-dir must not contain NUL bytes"
+            )
+        if not raw or not raw.strip():
+            raise ClientError("INVALID_ARGUMENT", "-C/--project-dir must not be empty")
+        try:
+            resolved = Path(raw).resolve()
+            exists = resolved.exists()
+            is_dir = resolved.is_dir() if exists else False
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ClientError(
+                "INVALID_ARGUMENT", f"Invalid -C/--project-dir path: {raw}"
+            ) from exc
+        if not exists:
+            raise ClientError(
+                "INVALID_ARGUMENT", f"Project directory does not exist: {resolved}"
+            )
+        if not is_dir:
+            raise ClientError(
+                "INVALID_ARGUMENT",
+                f"Project directory is not a directory: {resolved} "
+                "(use --env-file for an env file path)",
+            )
+        return resolved
+    return Path.cwd().resolve()
+
+
+def _env_file(args: argparse.Namespace) -> Path | None:
+    raw = getattr(args, "env_file", None)
+    if raw is None:
+        return None
+    text = str(raw)
+    if "\0" in text:
+        raise ClientError(
+            "INVALID_ARGUMENT", "--env-file path must not contain NUL bytes"
+        )
+    if not text or not text.strip():
+        raise ClientError("INVALID_ARGUMENT", "--env-file path must not be empty")
+    try:
+        return Path(text).resolve()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ClientError(
+            "INVALID_ARGUMENT", f"Invalid --env-file path: {text}"
+        ) from exc
 
 
 def _call(
@@ -246,11 +320,15 @@ def _call(
 ) -> Any:
     # Omit unset options so the daemon applies the same defaults as the MCP tools.
     filtered = {name: value for name, value in params.items() if value is not None}
+    env_file = _env_file(args)
+    target_kwargs: dict[str, Any] = (
+        {"env_file": env_file}
+        if env_file is not None
+        else {"project_dir": _project_dir(args)}
+    )
     if on_event is not None:
-        return request(
-            action, filtered, project_dir=_project_dir(args), on_event=on_event
-        )
-    return request(action, filtered, project_dir=_project_dir(args))
+        return request(action, filtered, on_event=on_event, **target_kwargs)
+    return request(action, filtered, **target_kwargs)
 
 
 def _wants_json(args: argparse.Namespace) -> bool:
@@ -395,7 +473,7 @@ def _exit_code(result: dict[str, Any]) -> int:
 
 
 def _exec_truncation_notes(
-    result: dict[str, Any], *, prefix: str | None = ""
+    result: dict[str, Any], *, prefix: str | None = "", same_flag: str = "-C"
 ) -> list[str]:
     notes: list[str] = []
     for stream in ("stdout", "stderr"):
@@ -410,7 +488,7 @@ def _exec_truncation_notes(
     if oid:
         hints: list[str] = []
         cmd_head = f"ghosthand{prefix} output" if prefix is not None else "output"
-        same_c = "" if prefix is not None else " (with same -C)"
+        same_c = "" if prefix is not None else f" (with same {same_flag})"
         for stream in ("stdout", "stderr"):
             if not result.get(f"{stream}_truncated"):
                 continue
@@ -446,8 +524,12 @@ def _exec_truncation_notes(
     return notes
 
 
-def _print_exec(result: dict[str, Any], *, prefix: str | None = "") -> None:
-    truncation_notes = _exec_truncation_notes(result, prefix=prefix)
+def _print_exec(
+    result: dict[str, Any], *, prefix: str | None = "", same_flag: str = "-C"
+) -> None:
+    truncation_notes = _exec_truncation_notes(
+        result, prefix=prefix, same_flag=same_flag
+    )
     if truncation_notes:
         sys.stdout.write(f"[truncated {' '.join(truncation_notes)}]\n")
     stdout = result.get("stdout") or ""
@@ -685,6 +767,7 @@ def _print_read_range_item(
     end_line_arg: int | None,
     line_numbers: bool,
     prefix: str | None = "",
+    same_flag: str = "-C",
     max_chars: int | None = None,
     clamped_from: int | None = None,
     hard_cap: int | None = None,
@@ -740,7 +823,7 @@ def _print_read_range_item(
         exec_cmd = (
             f"ghosthand{prefix} exec"
             if prefix is not None
-            else "ghosthand exec (with same -C)"
+            else f"ghosthand exec (with same {same_flag})"
         )
         if item.get("budget_exhausted"):
             requested = item.get("requested_path") or item["path"]
@@ -818,6 +901,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
     tail_mode = args.tail_lines is not None or args.tail_bytes is not None
     paths = list(args.paths)
     prefix = _cli_project_prefix(args)
+    same_flag = _cli_project_flag(args)
 
     if len(paths) > 1:
         if tail_mode:
@@ -860,6 +944,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
                     end_line_arg=args.end_line,
                     line_numbers=args.line_numbers,
                     prefix=prefix,
+                    same_flag=same_flag,
                     max_chars=batch_max_chars,
                     clamped_from=batch_clamped_from,
                     hard_cap=batch_hard_cap,
@@ -919,7 +1004,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
             exec_cmd = (
                 f"ghosthand{prefix} exec"
                 if prefix is not None
-                else "ghosthand exec (with same -C)"
+                else f"ghosthand exec (with same {same_flag})"
             )
             if can_raise_max_chars:
                 print(
@@ -951,6 +1036,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
         end_line_arg=args.end_line,
         line_numbers=args.line_numbers,
         prefix=prefix,
+        same_flag=same_flag,
         max_chars=result.get("max_chars"),
         clamped_from=result.get("max_chars_clamped_from"),
         hard_cap=result.get("max_chars_cap"),
@@ -1352,14 +1438,24 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     if args.local_path is None:
         local_path = str(Path.cwd().resolve())
     else:
-        if not args.local_path or "\0" in args.local_path:
+        raw_local = args.local_path
+        if "\0" in raw_local:
+            raise ClientError(
+                "INVALID_ARGUMENT", "local_path must not contain NUL bytes"
+            )
+        if not raw_local or not raw_local.strip():
             raise ClientError("INVALID_ARGUMENT", "local_path must not be empty")
-        candidate = Path(args.local_path)
-        local_path = (
-            str(candidate.parent.resolve() / candidate.name)
-            if candidate.is_symlink()
-            else str(candidate.resolve())
-        )
+        try:
+            candidate = Path(raw_local)
+            local_path = (
+                str(candidate.parent.resolve() / candidate.name)
+                if candidate.is_symlink()
+                else str(candidate.resolve())
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ClientError(
+                "INVALID_ARGUMENT", f"Invalid local_path: {raw_local}"
+            ) from exc
     result = _call(
         args,
         "pull",
@@ -1379,10 +1475,18 @@ def _cmd_pull(args: argparse.Namespace) -> int:
 
 
 def _cmd_push(args: argparse.Namespace) -> int:
-    if not args.local_path or "\0" in args.local_path:
+    raw_local = args.local_path
+    if "\0" in raw_local:
+        raise ClientError("INVALID_ARGUMENT", "local_path must not contain NUL bytes")
+    if not raw_local or not raw_local.strip():
         raise ClientError("INVALID_ARGUMENT", "local_path must not be empty")
     mode = _parse_octal_mode(args.mode) if args.mode is not None else None
-    local_path = str(Path(args.local_path).resolve())
+    try:
+        local_path = str(Path(raw_local).resolve())
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ClientError(
+            "INVALID_ARGUMENT", f"Invalid local_path: {raw_local}"
+        ) from exc
     result = _call(
         args,
         "push",
@@ -1405,7 +1509,10 @@ def _cmd_push(args: argparse.Namespace) -> int:
 
 
 def _cmd_sync(args: argparse.Namespace) -> int:
-    if not args.local_dir or "\0" in args.local_dir:
+    raw_local_dir = args.local_dir
+    if "\0" in raw_local_dir:
+        raise ClientError("INVALID_ARGUMENT", "local_dir must not contain NUL bytes")
+    if not raw_local_dir or not raw_local_dir.strip():
         raise ClientError("INVALID_ARGUMENT", "local_dir must not be empty")
     if not 1 <= args.concurrency <= 16:
         raise ClientError(
@@ -1413,7 +1520,12 @@ def _cmd_sync(args: argparse.Namespace) -> int:
             "concurrency must be an integer between 1 and 16",
         )
     mode = _parse_octal_mode(args.mode) if args.mode is not None else None
-    local_dir = str(Path(args.local_dir).resolve())
+    try:
+        local_dir = str(Path(raw_local_dir).resolve())
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ClientError(
+            "INVALID_ARGUMENT", f"Invalid local_dir: {raw_local_dir}"
+        ) from exc
     result = _call(
         args,
         "sync",
@@ -1493,7 +1605,11 @@ def _cmd_exec(args: argparse.Namespace) -> int:
     if _wants_json(args):
         _print_json(result)
     else:
-        _print_exec(result, prefix=_cli_project_prefix(args))
+        _print_exec(
+            result,
+            prefix=_cli_project_prefix(args),
+            same_flag=_cli_project_flag(args),
+        )
     return _exit_code(result)
 
 
@@ -1538,17 +1654,27 @@ def _cmd_sudo(args: argparse.Namespace) -> int:
         )
         if value is not None
     }
+    env_file = _env_file(args)
+    target_kwargs: dict[str, Any] = (
+        {"env_file": env_file}
+        if env_file is not None
+        else {"project_dir": _project_dir(args)}
+    )
     if _wants_json(args):
-        result = request("sudo", params, project_dir=_project_dir(args))
+        result = request("sudo", params, **target_kwargs)
         _print_json(result)
     else:
         result = request(
             "sudo",
             params,
-            project_dir=_project_dir(args),
             on_event=_print_sudo_event,
+            **target_kwargs,
         )
-        _print_exec(result, prefix=_cli_project_prefix(args))
+        _print_exec(
+            result,
+            prefix=_cli_project_prefix(args),
+            same_flag=_cli_project_flag(args),
+        )
     return _exit_code(result)
 
 
@@ -1582,10 +1708,37 @@ def _read_output_locally(args: argparse.Namespace) -> dict[str, Any]:
             {**details, "fields": ["stream"]},
         )
     try:
-        project_root = find_project_dir(_project_dir(args))
-        cfg = Settings.from_env(project_root, process_env=False)
-        details["target"] = cfg.target
-        cache = OutputCache(storage_dir=output_cache_dir(project_root))
+        env_file = _env_file(args)
+        if env_file is not None:
+            resolved_env = env_file.resolve()
+            cfg = Settings.from_env(
+                resolved_env.parent, process_env=False, env_file=resolved_env
+            )
+            details["target"] = cfg.target
+            cache = OutputCache(
+                storage_dir=output_cache_dir(
+                    resolved_env.parent, env_file=resolved_env
+                )
+            )
+        else:
+            start_dir = _project_dir(args)
+            if not start_dir.exists():
+                raise ClientError(
+                    "INVALID_ARGUMENT",
+                    f"Project directory does not exist: {start_dir}",
+                    details,
+                )
+            if not start_dir.is_dir():
+                raise ClientError(
+                    "INVALID_ARGUMENT",
+                    f"Project directory is not a directory: {start_dir} "
+                    "(use --env-file for an env file path)",
+                    details,
+                )
+            project_root = find_project_dir(start_dir)
+            cfg = Settings.from_env(project_root, process_env=False)
+            details["target"] = cfg.target
+            cache = OutputCache(storage_dir=output_cache_dir(project_root))
         page = cache.page(
             args.output_id,
             stream=stream,
@@ -1652,8 +1805,9 @@ def _cmd_job_start(args: argparse.Namespace) -> int:
             f"[poll: ghosthand{prefix} job status {result['job_id']} --tail-lines 50]"
         )
     else:
+        same_flag = _cli_project_flag(args)
         print(
-            f"[poll: job status {result['job_id']} --tail-lines 50 (with same -C)]"
+            f"[poll: job status {result['job_id']} --tail-lines 50 (with same {same_flag})]"
         )
     return 0
 
@@ -1836,13 +1990,16 @@ def _print_daemon_status(result: dict[str, Any]) -> None:
         print(f"WARNING: config_error={result['config_error']}")
     for session in result["sessions"]:
         sudo = "on" if session["sudo_enabled"] else "off"
+        env_part = (
+            f"  env_file={session['env_file']}" if session.get("env_file") else ""
+        )
         conn_part = (
             f"  {'connected' if session['connected'] else 'idle'}"
             if "connected" in session
             else ""
         )
         print(
-            f"  {session['project_dir']}  target={session['target']}  sudo={sudo}{conn_part}"
+            f"  {session['project_dir']}{env_part}  target={session['target']}  sudo={sudo}{conn_part}"
         )
     from ._git import read_git_commit
     from ._version import __version__
@@ -2063,7 +2220,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--project-dir",
         metavar="DIR",
         default=argparse.SUPPRESS,
-        help="local project directory; .ghosthand.env is searched upward from it (default: .)",
+        help="local project directory; .ghosthand.env is searched upward from it (default: .; mutually exclusive with --env-file)",
+    )
+    common.add_argument(
+        "--env-file",
+        metavar="PATH",
+        default=argparse.SUPPRESS,
+        help="explicit dotenv config file to load (reads only this file without .env merge; mutually exclusive with -C/--project-dir)",
     )
     parser = _ArgumentParser(
         prog="ghosthand",
@@ -2793,10 +2956,12 @@ def _skip_global_options(argv: list[str]) -> list[str]:
     index = 0
     while index < len(argv):
         token = argv[index]
-        if token in ("-C", "--project-dir"):
+        if token in ("-C", "--project-dir", "--env-file"):
             index += 2
-        elif token == "--json" or token.startswith("--project-dir=") or (
-            token.startswith("-C") and len(token) > 2
+        elif (
+            token == "--json"
+            or token.startswith(("--project-dir=", "--env-file="))
+            or (token.startswith("-C") and len(token) > 2)
         ):
             index += 1
         else:
@@ -2957,17 +3122,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         trailing = rest[1:]
         wants_json = "--json" in prefix or "--json" in trailing
         json_ns = argparse.Namespace(json=wants_json)
-        if any(tok != "--json" for tok in prefix) or any(
+        has_project_dir = any(
             tok in ("-C", "--project-dir")
             or tok.startswith("--project-dir=")
             or (tok.startswith("-C") and len(tok) > 2)
-            for tok in trailing
-        ):
+            for tok in (*prefix, *trailing)
+        )
+        has_env_file = any(
+            tok == "--env-file" or tok.startswith("--env-file=")
+            for tok in (*prefix, *trailing)
+        )
+        if has_project_dir or has_env_file or any(tok != "--json" for tok in prefix):
+            if has_project_dir and has_env_file:
+                flag_label = "-C/--project-dir and --env-file are"
+            elif has_env_file:
+                flag_label = "--env-file is"
+            else:
+                flag_label = "-C/--project-dir is"
             return _fail(
                 json_ns,
                 ClientError(
                     "INVALID_ARGUMENT",
-                    "-C/--project-dir is not supported with `-V/--version`",
+                    f"{flag_label} not supported with `-V/--version`",
                 ),
             )
         extras = [tok for tok in trailing if tok != "--json"]
@@ -3004,12 +3180,37 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = build_parser().parse_args(_normalize_dash_values(arguments))
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 1
-    if not getattr(args, "_project_command", True) and hasattr(args, "project_dir"):
+    if not getattr(args, "_project_command", True):
+        if hasattr(args, "project_dir") and hasattr(args, "env_file"):
+            return _fail(
+                args,
+                ClientError(
+                    "INVALID_ARGUMENT",
+                    f"-C/--project-dir and --env-file are not supported with `{args.subcommand}`",
+                ),
+            )
+        if hasattr(args, "project_dir"):
+            return _fail(
+                args,
+                ClientError(
+                    "INVALID_ARGUMENT",
+                    f"-C/--project-dir is not supported with `{args.subcommand}`",
+                ),
+            )
+        if hasattr(args, "env_file"):
+            return _fail(
+                args,
+                ClientError(
+                    "INVALID_ARGUMENT",
+                    f"--env-file is not supported with `{args.subcommand}`",
+                ),
+            )
+    if hasattr(args, "project_dir") and hasattr(args, "env_file"):
         return _fail(
             args,
             ClientError(
                 "INVALID_ARGUMENT",
-                f"-C/--project-dir is not supported with `{args.subcommand}`",
+                "-C/--project-dir and --env-file cannot be combined",
             ),
         )
     try:

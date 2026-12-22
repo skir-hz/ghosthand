@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat as stat_mod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -66,18 +67,29 @@ def find_project_dir(start: Path | None = None) -> Path:
     return base
 
 
-def file_fingerprint(path: Path) -> tuple[int, int] | None:
-    """Cheap change marker (mtime_ns, size) for a config file; None when it does not exist."""
+def file_fingerprint(
+    path: Path, *, regular_only: bool = False
+) -> tuple[int, int] | None:
+    """Cheap change marker (mtime_ns, size) for a config path; None when missing (or non-regular if regular_only)."""
     try:
-        stat = path.stat()
+        st = path.stat()
     except FileNotFoundError:
         return None
-    return stat.st_mtime_ns, stat.st_size
+    if regular_only and not stat_mod.S_ISREG(st.st_mode):
+        return None
+    return st.st_mtime_ns, st.st_size
 
 
-def config_fingerprint(project_dir: Path) -> tuple[tuple[int, int] | None, ...]:
-    """Fingerprint of the project dotenv files so long-lived sessions can detect edits."""
-    return tuple(file_fingerprint(project_dir / name) for name in PROJECT_ENV_FILES)
+def config_fingerprint(
+    project_dir: Path, env_file: Path | None = None
+) -> tuple[tuple[int, int] | None, ...]:
+    """Fingerprint of the project dotenv files (or explicit env_file) so long-lived sessions can detect edits."""
+    if env_file is not None:
+        return (file_fingerprint(env_file, regular_only=True),)
+    return tuple(
+        file_fingerprint(project_dir / name, regular_only=True)
+        for name in PROJECT_ENV_FILES
+    )
 
 
 @dataclass(frozen=True)
@@ -108,6 +120,7 @@ class Settings:
     mode: Literal["remote-workspace", "ops-target"] = "remote-workspace"
     mode_explicit: bool = False
     project_dir: Path | None = None
+    env_file: Path | None = None
 
     @property
     def is_wsl(self) -> bool:
@@ -142,34 +155,90 @@ class Settings:
         return f"{self.user}@{self.host}:{self.port}"
 
     @classmethod
-    def from_env(cls, cwd: Path | None = None, *, process_env: bool = True) -> Settings:
-        """Load settings for the project found upward from cwd.
+    def from_env(
+        cls,
+        cwd: Path | None = None,
+        *,
+        process_env: bool = True,
+        env_file: Path | None = None,
+    ) -> Settings:
+        """Load settings from an explicit env_file or the project found upward from cwd.
 
         process_env=False ignores process environment variables so a shared daemon
-        configures each project only from its own dotenv files.
+        configures each project only from its own dotenv file(s).
         """
-        base_dir = find_project_dir(cwd)
         project_values: dict[str, str] = {}
-        # Precedence: process env > .ghosthand.env > .env; disable interpolation so '$' in secrets stays literal.
-        for filename in PROJECT_ENV_FILES:
-            env_path = base_dir / filename
-            if env_path.is_file():
-                try:
-                    values = dotenv_values(
-                        env_path, encoding="utf-8", interpolate=False
-                    )
-                except (OSError, UnicodeError) as exc:
-                    raise GhosthandError(
-                        "CONFIG_INVALID", f"Cannot read {filename} as UTF-8"
-                    ) from exc
-                for name, value in values.items():
-                    if value is not None:
-                        project_values.setdefault(name, value)
+        resolved_env: Path | None = None
+        if env_file is not None:
+            try:
+                resolved_env = env_file.resolve()
+                exists = resolved_env.exists()
+                is_file = resolved_env.is_file() if exists else False
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise GhosthandError(
+                    "CONFIG_INVALID", f"Invalid env file path: {env_file}"
+                ) from exc
+            if not exists:
+                raise GhosthandError(
+                    "CONFIG_MISSING", f"Env file not found: {resolved_env}"
+                )
+            if not is_file:
+                raise GhosthandError(
+                    "CONFIG_INVALID",
+                    f"Env file path is not a regular file: {resolved_env}",
+                )
+            try:
+                values = dotenv_values(
+                    resolved_env, encoding="utf-8", interpolate=False
+                )
+            except (OSError, UnicodeError) as exc:
+                raise GhosthandError(
+                    "CONFIG_INVALID", f"Cannot read {resolved_env.name} as UTF-8"
+                ) from exc
+            for name, value in values.items():
+                if value is not None:
+                    project_values.setdefault(name, value)
+            base_dir = resolved_env.parent
+        else:
+            base_dir = find_project_dir(cwd)
+            # Precedence: process env > .ghosthand.env > .env; disable interpolation so '$' in secrets stays literal.
+            for filename in PROJECT_ENV_FILES:
+                env_path = base_dir / filename
+                if env_path.is_file():
+                    try:
+                        values = dotenv_values(
+                            env_path, encoding="utf-8", interpolate=False
+                        )
+                    except (OSError, UnicodeError) as exc:
+                        raise GhosthandError(
+                            "CONFIG_INVALID", f"Cannot read {filename} as UTF-8"
+                        ) from exc
+                    for name, value in values.items():
+                        if value is not None:
+                            project_values.setdefault(name, value)
 
         environ: Mapping[str, str] = os.environ if process_env else {}
 
         def get(name: str, default: str = "") -> str:
             return environ.get(name) or project_values.get(name, default)
+
+        def missing_hint(pronoun: str) -> str:
+            if resolved_env is not None:
+                if process_env:
+                    return f"Set {pronoun} via environment variables or in {resolved_env}"
+                return (
+                    f"Set {pronoun} in {resolved_env} "
+                    "(CLI daemon ignores process environment variables)"
+                )
+            if process_env:
+                return (
+                    f"Set {pronoun} via environment variables or .ghosthand.env / .env "
+                    "in the current project directory"
+                )
+            return (
+                f"Set {pronoun} in .ghosthand.env or .env in the project directory "
+                "(or pass --env-file <path>; CLI daemon ignores process environment variables)"
+            )
 
         host, user, root = (
             get(name).strip()
@@ -209,9 +278,7 @@ class Settings:
             if not root:
                 raise GhosthandError(
                     "CONFIG_MISSING",
-                    "Missing required configuration: REMOTE_PROJECT_ROOT. "
-                    "Set it via environment variables or .ghosthand.env / .env "
-                    "in the current project directory",
+                    f"Missing required configuration: REMOTE_PROJECT_ROOT. {missing_hint('it')}",
                 )
         else:
             if host and alias:
@@ -232,8 +299,7 @@ class Settings:
                 raise GhosthandError(
                     "CONFIG_MISSING",
                     f"Missing required SSH configuration: {', '.join(missing)}. "
-                    "Set them via environment variables or .ghosthand.env / .env "
-                    "in the current project directory",
+                    f"{missing_hint('them')}",
                 )
 
         if not root.startswith("/") or "\0" in root:
@@ -366,6 +432,7 @@ class Settings:
                 mode=mode,
                 mode_explicit=bool(raw_mode),
                 project_dir=base_dir,
+                env_file=resolved_env,
             )
 
         port = get_int("SSH_PORT", 22)
@@ -416,4 +483,5 @@ class Settings:
             mode=mode,
             mode_explicit=bool(raw_mode),
             project_dir=base_dir,
+            env_file=resolved_env,
         )
