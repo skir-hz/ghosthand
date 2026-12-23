@@ -524,3 +524,69 @@ async def test_stat_owner_parser_rejects_multiline_spoofed_markers(
     assert res2["user"] == "realuser"
     assert res2["group"] == "realgrp"
 
+
+async def test_stat_combined_probe_without_digest_caches_owner_and_falls_back_to_sftp_sha256(
+    remote, mock_files, remote_root
+):
+    project, _, connection, sftp = remote
+    payload = b"minimal host without sha256sum/shasum/python3\n"
+    expected_hash = sha256(payload).hexdigest()
+    events, _ = mock_files(sftp, payload)
+    sftp.lstat.return_value = asyncssh.SFTPAttrs(
+        type=FILEXFER_TYPE_REGULAR,
+        size=len(payload),
+        permissions=0o100644,
+        uid=8101,
+        gid=8102,
+        mtime=1700000600,
+    )
+    # Combined probe prints only GH_USER/GH_GROUP and no digest line.
+    connection.run = AsyncMock(
+        return_value=SimpleNamespace(
+            exit_status=0,
+            stdout="GH_USER=busyuser\nGH_GROUP=busygrp\n",
+        )
+    )
+
+    res = await project.ssh_stat("minimal.txt", include_sha256=True)
+    assert res["user"] == "busyuser"
+    assert res["group"] == "busygrp"
+    assert res["sha256"] == expected_hash
+    connection.run.assert_awaited_once()
+    events.open.assert_called_once_with(f"{remote_root}/minimal.txt", "rb")
+
+    # Owner names resolved by the combined probe stay cached on the connection.
+    connection.run.reset_mock()
+    events.open.reset_mock()
+    cached = await project.ssh_stat("minimal.txt", include_sha256=False)
+    assert cached["user"] == "busyuser"
+    assert cached["group"] == "busygrp"
+    assert cached["sha256"] is None
+    connection.run.assert_not_awaited()
+    events.open.assert_not_called()
+
+
+async def test_stat_include_sha256_oserror_falls_back_to_sftp_streaming(
+    remote, mock_files, remote_root
+):
+    project, _, connection, sftp = remote
+    payload = b"fallback after probe OSError\n"
+    expected_hash = sha256(payload).hexdigest()
+    events, _ = mock_files(sftp, payload)
+    sftp.lstat.return_value = asyncssh.SFTPAttrs(
+        type=FILEXFER_TYPE_REGULAR,
+        size=len(payload),
+        permissions=0o100600,
+        uid=8201,
+        gid=8202,
+        mtime=1700000700,
+    )
+    connection.run = AsyncMock(side_effect=OSError("exec channel unavailable"))
+
+    res = await project.ssh_stat("fallback.txt", include_sha256=True)
+    assert res["sha256"] == expected_hash
+    assert res["user"] is None
+    assert res["group"] is None
+    connection.run.assert_awaited_once()
+    events.open.assert_called_once_with(f"{remote_root}/fallback.txt", "rb")
+

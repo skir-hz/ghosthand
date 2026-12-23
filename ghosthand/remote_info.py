@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .settings import Settings
 
 _PROBE_OUTPUT_LIMIT = 16_384
-_TOOL_NAMES = ("rg", "git", "python3", "sudo")
+_TOOL_NAMES = ("rg", "git", "grep", "python3", "sudo")
 _MANIFEST_MARKERS = (
     "pyproject.toml",
     "package.json",
@@ -80,13 +80,14 @@ _PROBE_SCRIPT = (
     '[ -w "$r" ] && rw=1 || rw=0; '
     "command -v rg >/dev/null 2>&1 && t_rg=1 || t_rg=0; "
     "command -v git >/dev/null 2>&1 && t_git=1 || t_git=0; "
+    "command -v grep >/dev/null 2>&1 && t_grep=1 || t_grep=0; "
     "command -v python3 >/dev/null 2>&1 && t_py=1 || t_py=0; "
     "command -v sudo >/dev/null 2>&1 && t_sudo=1 || t_sudo=0; "
     'printf "hostname=%s\\000user=%s\\000uid=%s\\000gid=%s\\000os_pretty=%s\\000kernel=%s\\000'
     "shell=%s\\000root_exists=%s\\000root_writable=%s\\000"
-    'tool_rg=%s\\000tool_git=%s\\000tool_python3=%s\\000tool_sudo=%s\\000" '
+    'tool_rg=%s\\000tool_git=%s\\000tool_grep=%s\\000tool_python3=%s\\000tool_sudo=%s\\000" '
     '"$h" "$u" "$uid" "$gid" "$os_pretty" "$k" "${SHELL:-}" '
-    '"$re" "$rw" "$t_rg" "$t_git" "$t_py" "$t_sudo"'
+    '"$re" "$rw" "$t_rg" "$t_git" "$t_grep" "$t_py" "$t_sudo"'
 )
 
 

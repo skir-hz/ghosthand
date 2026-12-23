@@ -17,10 +17,20 @@ from .linux_job import LOG_LIMIT
 from .remote_files import parse_write_path, resolve_cwd_path
 from .settings import resolve_output_limit
 
-_JOB_BOOTSTRAP_CMD = "python3 -I -c " + shlex.quote(
-    "import sys; s=sys.stdin.read(int(sys.stdin.readline())); "
-    "exec(compile(s,'linux_job.py','exec'),{'__name__':'__main__'})"
+# Single-line POSIX sh facade without "'", "!", or "\" so shlex.quote stays safe across
+# sh/bash/zsh/fish/csh login shells; WSLConnection.run() already injects clean_path.
+_JOB_BOOTSTRAP_SCRIPT = (
+    "command -v python3 >/dev/null 2>&1 "
+    "|| { echo GH_JOB_ERR=NO_PYTHON3 >&2; exit 127; }; "
+    'exec python3 -I -c "'
+    "import sys; "
+    "(print(sys.argv[1], file=sys.stderr), sys.exit(126)) "
+    "if sys.version_info < (3, 9) else None; "
+    "s=sys.stdin.read(int(sys.stdin.readline())); "
+    'exec(compile(s, sys.argv[2], sys.argv[3]), {sys.argv[4]: sys.argv[5]})" '
+    "GH_JOB_ERR=OLD_PYTHON3 linux_job.py exec __name__ __main__"
 )
+_JOB_BOOTSTRAP_CMD = f"/bin/sh -c {shlex.quote(_JOB_BOOTSTRAP_SCRIPT)}"
 
 
 @functools.lru_cache(maxsize=1)
@@ -40,6 +50,23 @@ async def _run_helper(
         timeout=15,
     )
     if reply.exit_status != 0 or not isinstance(reply.stdout, str):
+        raw_stderr = getattr(reply, "stderr", None)
+        if isinstance(raw_stderr, bytes):
+            stderr_text = raw_stderr.decode("utf-8", errors="replace")
+        elif isinstance(raw_stderr, str):
+            stderr_text = raw_stderr
+        else:
+            stderr_text = ""
+        if reply.exit_status == 127 and "GH_JOB_ERR=NO_PYTHON3" in stderr_text:
+            raise GhosthandError(
+                "JOB_UNAVAILABLE",
+                "Remote background jobs require python3 (3.9+), which was not found on the remote host",
+            )
+        if reply.exit_status == 126 and "GH_JOB_ERR=OLD_PYTHON3" in stderr_text:
+            raise GhosthandError(
+                "JOB_UNAVAILABLE",
+                "Remote background jobs require Python 3.9 or newer on the remote host",
+            )
         raise GhosthandError(
             "JOB_UNAVAILABLE", "Job helper failed; check status before retrying"
         )

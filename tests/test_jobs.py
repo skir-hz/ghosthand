@@ -913,3 +913,407 @@ def test_linux_job_shell_selection(monkeypatch):
     valid_shells.add("/tmp/not-exec")
     monkeypatch.setenv("SHELL", "/tmp/not-exec")
     assert linux_job._job_shell() == "/bin/sh"
+
+
+def test_linux_job_group_has_live_process(tmp_path, monkeypatch):
+    from ghosthand import linux_job
+
+    self_pid = os.getpid()
+
+    def write_stat(
+        proc_root: Path, pid: int, comm: str, state: str, ppid: int, pgrp: int
+    ) -> None:
+        entry = proc_root / str(pid)
+        entry.mkdir(parents=True, exist_ok=True)
+        payload = f"{pid} ({comm}) {state} {ppid} {pgrp} {pgrp} 0 -1 0 0 0 0 0 0 0 20 0 1 0 100\n".encode()
+        (entry / "stat").write_bytes(payload)
+        tid_entry = entry / "task" / str(pid)
+        tid_entry.mkdir(parents=True, exist_ok=True)
+        (tid_entry / "stat").write_bytes(payload)
+
+    # 1. Missing self stat (e.g. hidepid or unmounted /proc) returns None.
+    empty_proc = tmp_path / "empty_proc"
+    empty_proc.mkdir()
+    assert linux_job._group_has_live_process(500, proc_root=empty_proc) is None
+
+    # 2. Normal live process in target pgid returns True.
+    proc_live = tmp_path / "proc_live"
+    write_stat(proc_live, self_pid, "python3", "R", 1, self_pid)
+    write_stat(proc_live, 500, "sh", "Z", self_pid, 500)
+    write_stat(proc_live, 501, "sleep", "S", 500, 500)
+    (proc_live / "self").mkdir()
+    (proc_live / "cpuinfo").write_text("processor: 0\n")
+    assert linux_job._group_has_live_process(500, proc_root=proc_live) is True
+
+    # 3. Only zombie process in target pgid returns False.
+    proc_zombie = tmp_path / "proc_zombie"
+    write_stat(proc_zombie, self_pid, "python3", "R", 1, self_pid)
+    write_stat(proc_zombie, 500, "sh", "Z", self_pid, 500)
+    write_stat(proc_zombie, 600, "other", "S", 1, 600)
+    assert linux_job._group_has_live_process(500, proc_root=proc_zombie) is False
+
+    # 4. Missing leader /proc/<pgid>/stat returns None (untrusted procfs view);
+    #    present zombie leader with no other group members returns False.
+    assert linux_job._group_has_live_process(999, proc_root=proc_zombie) is None
+    write_stat(proc_zombie, 999, "sh", "Z", self_pid, 999)
+    assert linux_job._group_has_live_process(999, proc_root=proc_zombie) is False
+
+    # 5. comm containing spaces, parentheses, and multiple ') ' tokens parses correctly.
+    proc_weird = tmp_path / "proc_weird"
+    write_stat(proc_weird, self_pid, "python3", "R", 1, self_pid)
+    write_stat(proc_weird, 700, "my ) weird (proc) ) name", "S", 1, 700)
+    assert linux_job._group_has_live_process(700, proc_root=proc_weird) is True
+
+    write_stat(proc_weird, 700, "my ) weird (proc) ) name", "Z", 1, 700)
+    assert linux_job._group_has_live_process(700, proc_root=proc_weird) is False
+
+    # 6. Transiently vanishing / malformed single PID entries are ignored.
+    proc_vanish = tmp_path / "proc_vanish"
+    write_stat(proc_vanish, self_pid, "python3", "R", 1, self_pid)
+    write_stat(proc_vanish, 800, "sh", "Z", self_pid, 800)
+    (proc_vanish / "801").mkdir()  # vanished stat file -> FileNotFoundError
+    (proc_vanish / "802").mkdir()
+    (proc_vanish / "802" / "stat").write_bytes(b"corrupt-without-paren")
+    (proc_vanish / "803").mkdir()
+    (proc_vanish / "803" / "stat").write_bytes(b"803 (short) S 1\n")
+    (proc_vanish / "804").mkdir()
+    (proc_vanish / "804" / "stat").write_bytes(b"804 (badint) S 1 notanint\n")
+    write_stat(proc_vanish, 805, "worker", "S", 1, 800)
+    assert linux_job._group_has_live_process(800, proc_root=proc_vanish) is True
+
+    (proc_vanish / "805" / "stat").unlink()
+    assert linux_job._group_has_live_process(800, proc_root=proc_vanish) is False
+
+    # 7. scandir OSError on proc_root returns None.
+    monkeypatch.setattr(
+        linux_job.os,
+        "scandir",
+        lambda _p: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    assert linux_job._group_has_live_process(500, proc_root=proc_live) is None
+
+
+def test_linux_job_group_has_live_process_leader_and_permission_boundaries(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from ghosthand import linux_job
+
+    self_pid = os.getpid()
+    my_uid = 1000
+    other_uid = 2000
+
+    def write_stat(
+        proc_root: Path, pid: int, comm: str, state: str, ppid: int, pgrp: int
+    ) -> None:
+        entry = proc_root / str(pid)
+        entry.mkdir(parents=True, exist_ok=True)
+        payload = f"{pid} ({comm}) {state} {ppid} {pgrp} {pgrp} 0 -1 0 0 0 0 0 0 0 20 0 1 0 100\n".encode()
+        (entry / "stat").write_bytes(payload)
+        tid_entry = entry / "task" / str(pid)
+        tid_entry.mkdir(parents=True, exist_ok=True)
+        (tid_entry / "stat").write_bytes(payload)
+
+    proc_root = tmp_path / "proc"
+    write_stat(proc_root, self_pid, "python3", "R", 1, self_pid)
+    write_stat(proc_root, 500, "sh", "Z", self_pid, 500)
+    write_stat(proc_root, 501, "blocked", "S", 1, 501)
+
+    orig_read_bytes = Path.read_bytes
+    orig_stat = linux_job.os.stat
+    blocked_paths: set[Path] = set()
+    uid_map: dict[Path, int | Exception] = {}
+
+    def fake_read_bytes(self: Path) -> bytes:
+        if self in blocked_paths:
+            raise PermissionError("EACCES")
+        return orig_read_bytes(self)
+
+    def fake_stat(path, *args, **kwargs):
+        p = Path(path)
+        if p in uid_map:
+            entry = uid_map[p]
+            if isinstance(entry, Exception):
+                raise entry
+            return SimpleNamespace(st_uid=entry)
+        return orig_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(linux_job.os, "getuid", lambda: my_uid, raising=False)
+    monkeypatch.setattr(Path, "read_bytes", fake_read_bytes)
+    monkeypatch.setattr(linux_job.os, "stat", fake_stat)
+
+    # 1. Leader /proc/<pgid>/stat unreadable returns None.
+    blocked_paths.add(proc_root / "500" / "stat")
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is None
+    blocked_paths.clear()
+
+    # 2. Same-user PID stat raising PermissionError with no live process returns None.
+    blocked_paths.add(proc_root / "501" / "stat")
+    uid_map[proc_root / "501"] = my_uid
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is None
+
+    # 3. Different-user PID stat raising PermissionError still returns False.
+    uid_map[proc_root / "501"] = other_uid
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is False
+
+    # 4. Directory itself unreadable when checking uid cannot prove another user -> returns None.
+    uid_map[proc_root / "501"] = PermissionError("dir denied")
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is None
+
+    # 5. Directory vanished between stat read and os.stat -> skipped, returns False.
+    uid_map[proc_root / "501"] = FileNotFoundError("gone")
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is False
+
+    # 6. Same-user unreadable PID does not override a confirmed live member in pgid.
+    uid_map[proc_root / "501"] = my_uid
+    write_stat(proc_root, 502, "worker", "S", 500, 500)
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is True
+
+
+def test_linux_job_group_has_live_process_multithreaded_zombie_leader_and_threads(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from ghosthand import linux_job
+
+    self_pid = os.getpid()
+    my_uid = 1000
+
+    def write_stat_file(
+        path: Path, pid: int, comm: str, state: str, ppid: int, pgrp: int
+    ) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(
+            f"{pid} ({comm}) {state} {ppid} {pgrp} {pgrp} 0 -1 0 0 0 0 0 0 0 20 0 1 0 100\n".encode()
+        )
+
+    proc_root = tmp_path / "proc"
+    write_stat_file(proc_root / str(self_pid) / "stat", self_pid, "python3", "R", 1, self_pid)
+    write_stat_file(proc_root / "500" / "stat", 500, "sh", "Z", self_pid, 500)
+    # Child process in pgid=500 whose main thread exited (Z), with sibling thread 511 still alive (S).
+    write_stat_file(proc_root / "510" / "stat", 510, "mt-app", "Z", 500, 500)
+    write_stat_file(proc_root / "510" / "task" / "510" / "stat", 510, "mt-app", "Z", 500, 500)
+    write_stat_file(proc_root / "510" / "task" / "511" / "stat", 511, "worker", "S", 500, 500)
+
+    # 1. Live sibling thread (S) -> True.
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is True
+
+    # 2. Live sibling thread (R) -> True.
+    write_stat_file(proc_root / "510" / "task" / "511" / "stat", 511, "worker", "R", 500, 500)
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is True
+
+    # 3. All threads zombie (Z) -> False (leader 500 also has its own zombie task entry).
+    write_stat_file(proc_root / "500" / "task" / "500" / "stat", 500, "sh", "Z", self_pid, 500)
+    write_stat_file(proc_root / "510" / "task" / "511" / "stat", 511, "worker", "Z", 500, 500)
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is False
+
+    # 3b. Missing task dir while proc_dir still exists (restricted procfs ENOENT) -> None.
+    import shutil
+
+    shutil.rmtree(proc_root / "510" / "task")
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is None
+    write_stat_file(proc_root / "510" / "task" / "510" / "stat", 510, "mt-app", "Z", 500, 500)
+    write_stat_file(proc_root / "510" / "task" / "511" / "stat", 511, "worker", "Z", 500, 500)
+
+    # 4. Unreadable task directory for same-user zombie in pgid -> None (maps to lost).
+    orig_scandir = linux_job.os.scandir
+    orig_stat = linux_job.os.stat
+    blocked_task_dir = proc_root / "510" / "task"
+
+    def fake_scandir(path):
+        if Path(path) == blocked_task_dir:
+            raise PermissionError("task denied")
+        return orig_scandir(path)
+
+    def fake_stat(path, *args, **kwargs):
+        if Path(path) == proc_root / "510":
+            return SimpleNamespace(st_uid=my_uid)
+        return orig_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(linux_job.os, "getuid", lambda: my_uid, raising=False)
+    monkeypatch.setattr(linux_job.os, "scandir", fake_scandir)
+    monkeypatch.setattr(linux_job.os, "stat", fake_stat)
+    assert linux_job._group_has_live_process(500, proc_root=proc_root) is None
+
+
+def test_linux_job_supervise_marks_lost_when_proc_unreadable(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from ghosthand import linux_job
+
+    job_dir = tmp_path / ("a" * 32)
+    job_dir.mkdir()
+
+    fake_child = SimpleNamespace(pid=4321, stdout=SimpleNamespace(fileno=lambda: 99))
+    monkeypatch.setattr(linux_job.os, "setsid", lambda: None, raising=False)
+    monkeypatch.setattr(linux_job.os, "dup2", lambda _a, _b: 0)
+    monkeypatch.setattr(linux_job.subprocess, "Popen", lambda *_a, **_kw: fake_child)
+    monkeypatch.setattr(linux_job.os, "set_blocking", lambda _fd, _b: None, raising=False)
+    monkeypatch.setattr(
+        linux_job,
+        "identity",
+        lambda pid, live=False: [pid, pid, pid, 100],
+    )
+    orig_read_text = Path.read_text
+
+    def fake_read_text(self: Path, *args, **kwargs) -> str:
+        if self.as_posix() == "/proc/sys/kernel/random/boot_id":
+            return "boot-id-1\n"
+        return orig_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fake_read_text)
+    monkeypatch.setattr(linux_job.os, "write", lambda _fd, data: len(data))
+    monkeypatch.setattr(linux_job.os, "close", lambda _fd: None)
+    monkeypatch.setattr(linux_job.select, "select", lambda *_a, **_kw: ([99], [], []))
+    monkeypatch.setattr(linux_job.os, "read", lambda _fd, _n: b"")
+    monkeypatch.setattr(linux_job.os, "P_PID", 0, raising=False)
+    monkeypatch.setattr(linux_job.os, "WEXITED", 1, raising=False)
+    monkeypatch.setattr(linux_job.os, "WNOHANG", 2, raising=False)
+    monkeypatch.setattr(linux_job.os, "WNOWAIT", 4, raising=False)
+    monkeypatch.setattr(linux_job.os, "CLD_EXITED", 1, raising=False)
+    monkeypatch.setattr(
+        linux_job.os,
+        "waitid",
+        lambda *_a, **_kw: SimpleNamespace(si_code=1, si_status=0),
+        raising=False,
+    )
+    monkeypatch.setattr(linux_job, "_group_has_live_process", lambda _pgid: None)
+
+    linux_job.supervise(job_dir, "true", "/workspace", ready=42, job_umask=0o022)
+    saved = json.loads((job_dir / "state").read_text())
+    assert saved["state"] == "lost"
+
+
+def test_job_bootstrap_cmd_is_single_line_and_shell_safe():
+    import shlex
+
+    from ghosthand.remote_jobs import _JOB_BOOTSTRAP_CMD, _JOB_BOOTSTRAP_SCRIPT
+
+    assert "\n" not in _JOB_BOOTSTRAP_CMD
+    assert "!" not in _JOB_BOOTSTRAP_CMD
+    assert _JOB_BOOTSTRAP_CMD.startswith("/bin/sh -c ")
+    assert "\n" not in _JOB_BOOTSTRAP_SCRIPT
+    assert "'" not in _JOB_BOOTSTRAP_SCRIPT
+    assert "!" not in _JOB_BOOTSTRAP_SCRIPT
+    assert "command -v python3" in _JOB_BOOTSTRAP_SCRIPT
+    assert "GH_JOB_ERR=NO_PYTHON3" in _JOB_BOOTSTRAP_SCRIPT
+    assert "GH_JOB_ERR=OLD_PYTHON3" in _JOB_BOOTSTRAP_SCRIPT
+    assert "sys.version_info < (3, 9)" in _JOB_BOOTSTRAP_SCRIPT
+    # Verify shlex splitting and embedded Python syntax.
+    tokens = shlex.split(_JOB_BOOTSTRAP_CMD)
+    assert tokens[:2] == ["/bin/sh", "-c"]
+    assert tokens[2] == _JOB_BOOTSTRAP_SCRIPT
+    py_code = shlex.split(_JOB_BOOTSTRAP_SCRIPT.split("exec ", 1)[1])[3]
+    compile(py_code, "<job_bootstrap>", "exec")
+
+
+@pytest.mark.parametrize(
+    ("exit_status", "stderr", "expected_msg"),
+    [
+        (
+            127,
+            "GH_JOB_ERR=NO_PYTHON3\n",
+            "Remote background jobs require python3 (3.9+), which was not found on the remote host",
+        ),
+        (
+            127,
+            b"GH_JOB_ERR=NO_PYTHON3\n",
+            "Remote background jobs require python3 (3.9+), which was not found on the remote host",
+        ),
+        (
+            126,
+            "GH_JOB_ERR=OLD_PYTHON3\n",
+            "Remote background jobs require Python 3.9 or newer on the remote host",
+        ),
+        (
+            126,
+            b"GH_JOB_ERR=OLD_PYTHON3\n",
+            "Remote background jobs require Python 3.9 or newer on the remote host",
+        ),
+        (
+            127,
+            "sh: 1: /bin/sh: not found\n",
+            "Job helper failed; check status before retrying",
+        ),
+        (
+            127,
+            None,
+            "Job helper failed; check status before retrying",
+        ),
+        (
+            126,
+            "permission denied\n",
+            "Job helper failed; check status before retrying",
+        ),
+        (
+            126,
+            "",
+            "Job helper failed; check status before retrying",
+        ),
+        (
+            1,
+            "Traceback (most recent call last):\nRuntimeError: boom\n",
+            "Job helper failed; check status before retrying",
+        ),
+        (
+            1,
+            "GH_JOB_ERR=NO_PYTHON3\n",
+            "Job helper failed; check status before retrying",
+        ),
+        (
+            127,
+            "GH_JOB_ERR=OLD_PYTHON3\n",
+            "Job helper failed; check status before retrying",
+        ),
+    ],
+)
+async def test_run_helper_classifies_python_unavailable_and_generic_failures(
+    exit_status, stderr, expected_msg
+):
+    from types import SimpleNamespace
+    from typing import cast
+
+    from ghosthand.backend import RemoteConnection
+    from ghosthand.errors import GhosthandError
+    from ghosthand.remote_jobs import _run_helper
+
+    conn = cast(
+        RemoteConnection,
+        SimpleNamespace(
+            run=AsyncMock(
+                return_value=SimpleNamespace(
+                    exit_status=exit_status, stdout="", stderr=stderr
+                )
+            )
+        ),
+    )
+    with pytest.raises(GhosthandError) as exc_info:
+        await _run_helper(conn, {"action": "list", "root": "/workspace"})
+    assert exc_info.value.error_code == "JOB_UNAVAILABLE"
+    assert str(exc_info.value) == expected_msg
+
+
+async def test_run_helper_invalid_stdout_keeps_original_message():
+    from types import SimpleNamespace
+    from typing import cast
+
+    from ghosthand.backend import RemoteConnection
+    from ghosthand.errors import GhosthandError
+    from ghosthand.remote_jobs import _run_helper
+
+    conn = cast(
+        RemoteConnection,
+        SimpleNamespace(
+            run=AsyncMock(
+                return_value=SimpleNamespace(
+                    exit_status=0, stdout="not-valid-json", stderr=""
+                )
+            )
+        ),
+    )
+    with pytest.raises(GhosthandError) as exc_info:
+        await _run_helper(conn, {"action": "list", "root": "/workspace"})
+    assert exc_info.value.error_code == "JOB_UNAVAILABLE"
+    assert str(exc_info.value) == "Invalid job helper response"

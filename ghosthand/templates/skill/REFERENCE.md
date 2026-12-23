@@ -21,7 +21,7 @@
   - `--env-file <path>` 与 `-C` 互斥：相对路径按调用方当前工作目录解析，**仅读取该单一文件**（不合并 `.ghosthand.env` 或 `.env`），在 Daemon 中拥有独立会话池条目与独立输出缓存，编辑文件后下次请求自动热重载；符号链接会解析到真实目标文件的父目录用于 `sudo_projects` 匹配。
   - `-C` 与 `--env-file` 仅适用于项目命令（`init` 使用自身目标目录参数，`daemon`/`install`/`uninstall`/`skill`/`config`/`version`/`update`/`-V` 均拒绝二者）。所有本地文件参数（`--env-file`、`--from-file`、`--edits-file`、`--input-file`、`push`、`pull`、`sync`）的相对路径均按**调用方当前工作目录**解析，不随 `-C` 变化。
 - **工作模式（`GHOSTHAND_MODE`）**：运行态模式由 `.ghosthand.env` 决定，默认 `remote-workspace`（源码与运行环境位于远端 Linux / WSL），可设为 `ops-target`（本地为源码仓库、远端仅作部署运维目标；初始化可传 `ghosthand init <ssh|wsl> --workspace-mode ops-target`）。未显式设置且本地目录疑似源码仓库时，`ghosthand info` 会在文本末尾与 JSON `hint` 字段给出 `ops-target` 提示。
-- **`ghosthand info`（MCP `ssh_info`）**：单次只读往返返回 `target`、`transport`（`ssh`/`wsl`）、`mode`、`mode_explicit`、`root`/`configured_root`、`root_exists`、`root_writable`、路径策略、`sudo_enabled`、`output_limit`、`hostname`/`user`/`uid`/`gid`/`is_root`、`os`/`kernel`/`shell`、可用工具（`rg`/`git`/`python3`/`sudo`）及 WSL 模式的 `wsl_distro`。建议首次操作用 `ghosthand -C <dir> info --json` 核验。
+- **`ghosthand info`（MCP `ssh_info`）**：单次只读往返返回 `target`、`transport`（`ssh`/`wsl`）、`mode`、`mode_explicit`、`root`/`configured_root`、`root_exists`、`root_writable`、路径策略、`sudo_enabled`、`output_limit`、`hostname`/`user`/`uid`/`gid`/`is_root`、`os`/`kernel`/`shell`、可用工具（`rg`/`git`/`grep`/`python3`/`sudo`）及 WSL 模式的 `wsl_distro`。建议首次操作用 `ghosthand -C <dir> info --json` 核验。
 - **`ghosthand stat <path> [--no-sha256]`（MCP `ssh_stat`）**：探测路径类型、字节大小、权限、`uid`/`gid` 与解析后的 `user`/`group`（文本格式 `uid=995(user) gid=994(group)`）、mtime 与常规文件可选 `sha256`；对符号链接额外返回 `symlink_target` 与 `target_type`。路径不存在时报 `PATH_NOT_FOUND`（退出码 1，不返回 `exists=false`）。
 - **路径与白名单策略**：
   - 默认允许相对 `REMOTE_PROJECT_ROOT` 的 POSIX 路径（远端 `realpath` 防 `..` 与符号链接越界）及不含 `..`/`\`/`\0` 的显式绝对 POSIX 路径（受远端 OS 用户权限约束）。
@@ -71,7 +71,7 @@
   - 批量读取（`ghosthand read p1 p2 ... [--max-chars N]`，1–20 个文件，CLI 对整批共用同一 `--start-line`/`--end-line`）：共享字符预算（默认 `SSH_MAX_OUTPUT_CHARS`，`--max-chars >= 100` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限钳制并显式提示），截断按行边界对齐并标记 `budget_exhausted=true` 同时保留 `sha256`。非法参数整批报错；运行时单文件错误隔离记录在 `files[].ok=false` 与 `failed` 中，CLI 仍输出全部成功条目但退出码为 `1`。
   - 尾部模式（`--tail-lines` 1–100,000 反向最多扫 4 MiB；`--tail-bytes` 1–4 MiB；仅限单文件，与行号/`-n` 互斥；支持 `--max-chars`）：绕过 32 MiB 限制、容错解码 UTF-8（仍拒 `BINARY_FILE`）、`sha256=none`（不可用于 `patch`），超预算优先保留最新末尾。
 - **`search` 兼容与截断**：
-  - 优先 `rg`，缺失回退 `git grep`（同命令内自动探测旧版 `rg < 13` / `< 0.8.1` 与 `git < 2.19` 参数，遵循忽略规则）；支持多位置路径与重复 `-g`/`--glob`（`!` 排除，拒含 `..`）。
+  - 优先 `rg`，缺失回退 `git grep`（同命令内自动探测旧版 `rg < 13` / `< 0.8.1` 与 `git < 2.19` 参数，遵循忽略规则），两者均缺失时回退第三级 `grep`（兼容 GNU 与 BusyBox `grep`/`awk`，**不遵循 `.gitignore`**，且传入 `-g`/`--glob` 时直接报 `SEARCH_BACKEND_MISSING` 提示需 `rg` 或 `git`）；支持多位置路径与重复 `-g`/`--glob`（`!` 排除，拒含 `..`）。
   - 隐藏路径作为搜索起点时自动包含隐藏项；`--include-hidden` 默认仍排除 `.git/`（除非显式指定 `.git`）。无匹配时退出码仍为 `0`。
 - **`patch --unified` 规范**：
   - 支持标准 `@@ -a,b +c,d @@` 与简写 `@@` hunk；手写补丁推荐简写 `@@` 避免行计数失配。空上下文行须保留前导空格 `" "`；支持 `\ No newline at end of file`；每个 hunk 须至少包含上下文或删除行且仅限单文件。
@@ -80,13 +80,13 @@
 
 ## 5. 命令执行（`exec`）、分页缓存（`output`）与后台任务（`job`）
 
-- **Shell 与流行为**：`exec` 与 `job start` 均优先使用远端 POSIX 登录 Shell（`$SHELL` 基名属于 `sh`/`dash`/`bash`/`zsh`/`ash`/`ksh` 等受支持列表时启用，`fish`/`csh` 等非 POSIX Shell 自动回退 `/bin/sh`）。默认分离 `stdout`/`stderr`（CLI 先刷 `stdout` 再写 `stderr`；Windows 下按原始 LF 输出不做 `\r\n` 转换）；`exec --merge-stderr` 在 PGID 握手后于远端合并 `2>&1`。前台 `exec` 超时或中断时发送进程组 `TERM` -> `KILL` 回收，若清理未确认结束可能返回 `process_state=still_running` 或 `unknown`。
+- **Shell 与流行为**：`exec` 与 `job start` 均优先使用远端 POSIX 登录 Shell（`$SHELL` 基名属于 `sh`/`dash`/`bash`/`zsh`/`ash`/`ksh` 等受支持列表时启用，`fish`/`csh` 等非 POSIX Shell 自动回退 `/bin/sh`）。`exec` 支持 `util-linux setsid --wait` → `python3 -I` → BusyBox `setsid` 三级独立进程组回退（三者均不可用时拒绝启动报 `EXEC_START_FAILED`），超时/中断优先通过 `/proc`（回退 `ps`）与自适应 `sleep` 发 `TERM` -> `KILL` 回收，若清理未确认结束可能返回 `process_state=still_running` 或 `unknown`。默认分离 `stdout`/`stderr`（CLI 先刷 `stdout` 再写 `stderr`；Windows 下按原始 LF 输出不做 `\r\n` 转换）；`exec --merge-stderr` 在 PGID 握手后于远端合并 `2>&1`。
 - **截断句柄与落盘缓存（`output_id`）**：
   - 未截断且 `exit_code=0` 的 `exec` 保持纯原始 `stdout`；发生截断时在首行打印 `[truncated ... output_id=...]`，`output`/`job status` 也在正文前首行打印 `# ...` 分页头，避免外层终端尾部截断丢失句柄。
   - `ghosthand output <id> [--stream stderr] --omitted-only [--offset N] [--length 8000]` 仅分页读取中间省略段（按行边界对齐）。
   - Daemon 模式下按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离落盘于 `state_dir()/outputs/<project_hash>/<output_id>.json`（原子 `0600` 写入、防符号链接、8 条 FIFO、1 小时 TTL），跨 Daemon 重启、`daemon reload` 或 Windows Job Object 终止仍可读，且无 Daemon 运行时在当前进程直接读取本地磁盘缓存。
 - **后台任务（`job`）**：
-  - 依赖远端 `python3`，状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
+  - 依赖远端 Python 3.9+（直接扫描 `/proc` 监控进程组，不依赖 `procps`；缺 `python3` 或版本 `< 3.9` 时报精确 `JOB_UNAVAILABLE`），状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
   - **日志保密注意**：远端磁盘中保存的是**原始合并输出**，仅在 `job status`/`job list` 返回时执行脱敏——切勿让后台任务把口令、Token 或私钥打印到输出中。
   - `job status <id> --tail-lines 0` 仅不返回日志正文，仍统计 `available_chars`（便于轻量轮询状态与退出码）；`--tail-lines` 不可与显式 `--offset`/`--length` 混用。
   - `job prune` 中 `--keep` 与 `--older-than-days` 同时传入时按 **OR（满足任一即删除）** 组合，`--all` 与前两者互斥；运行中任务绝不会被删除。WSL2 触发空闲休眠或 `wsl --shutdown` 后，运行中任务会变为 `lost`。

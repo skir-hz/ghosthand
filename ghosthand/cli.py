@@ -607,7 +607,7 @@ def _cmd_info(args: argparse.Namespace) -> int:
     tools = result.get("tools") or {}
     tools_text = ",".join(
         f"{name}:{'y' if tools.get(name) else 'n'}"
-        for name in ("rg", "git", "python3", "sudo")
+        for name in ("rg", "git", "grep", "python3", "sudo")
     )
     print(
         f"policy={policy}{ro_part}{rw_part} output_limit={result.get('output_limit')} "

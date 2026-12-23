@@ -32,6 +32,7 @@ def _probe_stdout(
     root_writable: int = 1,
     rg: int = 1,
     git: int = 1,
+    grep: int = 1,
     python3: int = 1,
     sudo: int = 1,
 ) -> str:
@@ -47,6 +48,7 @@ def _probe_stdout(
         f"root_writable={root_writable}\0"
         f"tool_rg={rg}\0"
         f"tool_git={git}\0"
+        f"tool_grep={grep}\0"
         f"tool_python3={python3}\0"
         f"tool_sudo={sudo}\0"
     )
@@ -167,6 +169,7 @@ async def test_ssh_info_restricted_policy_symlink_root_and_no_secret_leak(remote
     assert info["tools"] == {
         "rg": True,
         "git": True,
+        "grep": True,
         "python3": False,
         "sudo": True,
     }
@@ -200,6 +203,7 @@ async def test_wsl_info_root_user_missing_os_release_and_clean_path(monkeypatch)
             root_writable=1,
             rg=0,
             git=0,
+            grep=0,
             python3=0,
             sudo=0,
         ),
@@ -254,6 +258,7 @@ async def test_wsl_info_root_user_missing_os_release_and_clean_path(monkeypatch)
     assert info["tools"] == {
         "rg": False,
         "git": False,
+        "grep": False,
         "python3": False,
         "sudo": False,
     }
@@ -371,7 +376,7 @@ def test_cli_info_text_and_json_output(monkeypatch, capsys, tmp_path):
         "os": "Ubuntu 24.04.1 LTS (Linux 6.6.36 x86_64)",
         "kernel": "Linux 6.6.36 x86_64",
         "shell": "/bin/bash",
-        "tools": {"rg": True, "git": True, "python3": True, "sudo": False},
+        "tools": {"rg": True, "git": True, "grep": True, "python3": True, "sudo": False},
     }
     calls: list[tuple[str, dict[str, object], object]] = []
 
@@ -393,7 +398,7 @@ def test_cli_info_text_and_json_output(monkeypatch, capsys, tmp_path):
         "host=devbox user=dev(uid=1000) os=Ubuntu 24.04.1 LTS (Linux 6.6.36 x86_64) shell=/bin/bash",
         (
             "policy=restricted readonly_roots=/var/log writable_roots=/etc/nginx "
-            "output_limit=12000 tools=rg:y,git:y,python3:y,sudo:n"
+            "output_limit=12000 tools=rg:y,git:y,grep:y,python3:y,sudo:n"
         ),
     ]
 
@@ -501,7 +506,7 @@ def test_info_sanitizes_control_chars_in_cli_text_and_mcp_summary(monkeypatch, c
         "os": "\x1b[32mUbuntu\x1b[0m\nuid=0",
         "kernel": "Linux 6.8",
         "shell": "/bin/bash\x1b",
-        "tools": {"rg": True, "git": True, "python3": True, "sudo": False},
+        "tools": {"rg": True, "git": True, "grep": True, "python3": True, "sudo": False},
     }
 
     # MCP single-line summary strips ANSI and escapes newlines/control chars.

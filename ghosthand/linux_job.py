@@ -32,6 +32,85 @@ def identity(pid: int, *, live: bool = False) -> list[int] | None:
     return [pid, int(fields[2]), int(fields[3]), int(fields[19])]
 
 
+def _inaccessible_to_self(proc_dir: Path, my_uid: int | None) -> bool:
+    """Return True if proc_dir may belong to the current user (False if vanished or another uid)."""
+    try:
+        st_uid = os.stat(proc_dir).st_uid
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    except OSError:
+        return True
+    return my_uid is None or st_uid == my_uid
+
+
+def _group_has_live_process(
+    pgid: int, proc_root: Path = Path("/proc")
+) -> bool | None:
+    # Verify /proc is mounted and both self and WNOWAIT-pinned leader stat files are readable.
+    try:
+        (proc_root / str(os.getpid()) / "stat").read_bytes()
+        (proc_root / str(pgid) / "stat").read_bytes()
+        with os.scandir(proc_root) as entries:
+            pids = [entry.name for entry in entries if entry.name.isdecimal()]
+    except OSError:
+        return None
+    getuid: Any = getattr(os, "getuid", None)
+    my_uid: int | None = getuid() if getuid is not None else None
+    saw_inaccessible = False
+    for pid_name in pids:
+        proc_dir = proc_root / pid_name
+        try:
+            raw = (proc_dir / "stat").read_bytes()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except OSError:
+            if _inaccessible_to_self(proc_dir, my_uid):
+                saw_inaccessible = True
+            continue
+        try:
+            fields = raw.rsplit(b") ", 1)[1].split()
+            if len(fields) < 3 or int(fields[2]) != pgid:
+                continue
+        except (ValueError, IndexError):
+            continue
+        if not fields[0].startswith(b"Z"):
+            return True
+        # Main thread is a zombie, but sibling threads in the same thread group may still be running.
+        task_dir = proc_dir / "task"
+        try:
+            with os.scandir(task_dir) as task_entries:
+                tids = [entry.name for entry in task_entries if entry.name.isdecimal()]
+        except (FileNotFoundError, ProcessLookupError):
+            if proc_dir.exists():
+                saw_inaccessible = True
+            continue
+        except OSError:
+            if _inaccessible_to_self(proc_dir, my_uid):
+                saw_inaccessible = True
+            continue
+        for tid_name in tids:
+            tid_dir = task_dir / tid_name
+            try:
+                t_raw = (tid_dir / "stat").read_bytes()
+            except (FileNotFoundError, ProcessLookupError):
+                if tid_dir.exists():
+                    saw_inaccessible = True
+                continue
+            except OSError:
+                if _inaccessible_to_self(proc_dir, my_uid):
+                    saw_inaccessible = True
+                continue
+            try:
+                t_fields = t_raw.rsplit(b") ", 1)[1].split()
+            except IndexError:
+                continue
+            if t_fields and not t_fields[0].startswith(b"Z"):
+                return True
+    if saw_inaccessible:
+        return None
+    return False
+
+
 def save(directory: Path, record: dict[str, Any]) -> None:
     # Atomic write-and-replace so concurrent status polls never read a partial state file.
     tmp = directory / "state.tmp"
@@ -143,20 +222,11 @@ def supervise(
             if finished := os.waitid(
                 os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT
             ):
-                listing = subprocess.run(
-                    ["/bin/ps", "-s", str(child.pid), "-o", "pgid=,stat="],
-                    check=False,
-                    capture_output=True,
-                )
-                if listing.returncode:
+                live = _group_has_live_process(child.pid)
+                if live is None:
                     record["state"] = "lost"
                     break
-                if not any(
-                    pgid == str(child.pid).encode() and not state.startswith(b"Z")
-                    for pgid, state in (
-                        row.split() for row in listing.stdout.splitlines()
-                    )
-                ):
+                if not live:
                     # Drain queued output without waiting for descendants outside the group.
                     while select.select([pipe], [], [], 0)[0]:
                         chunk = os.read(pipe, 65536)

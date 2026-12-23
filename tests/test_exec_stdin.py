@@ -564,6 +564,135 @@ async def test_exec_stdin_real_linux_shell_roundtrip_large_and_early_exit(linux_
     assert res_split["stderr"] == ""
 
 
+async def test_exec_stdin_works_across_tier2_and_tier3_launchers(linux_shell, tmp_path):
+    spawn, cwd = linux_shell
+    check_py = await spawn("command -v python3 >/dev/null 2>&1")
+    await check_py.communicate()
+    check_bb = await spawn("command -v busybox >/dev/null 2>&1")
+    await check_bb.communicate()
+    if check_py.returncode != 0 and check_bb.returncode != 0:
+        pytest.skip("requires python3 or busybox to test fallback tiers")
+
+    def make_scoped_conn(bin_posix: str):
+        async def create_process(command: str, **_kwargs):
+            proc = await spawn(
+                f"export PATH={shlex.quote(bin_posix)} SHELL=/bin/sh; {command}"
+            )
+            assert proc.stdin is not None
+            assert proc.stdout is not None
+            assert proc.stderr is not None
+            while True:
+                line = await proc.stderr.readline()
+                if not line or line.rstrip(b"\r\n") == b"GH-TEST-READY":
+                    break
+
+            def text_reader(reader):
+                decoder = codecs.getincrementaldecoder("utf-8")("strict")
+
+                async def read(size: int) -> str:
+                    while True:
+                        raw = await reader.read(size)
+                        if not raw:
+                            return decoder.decode(b"", final=True)
+                        text = decoder.decode(raw, final=False)
+                        if text:
+                            return text
+
+                async def readline() -> str:
+                    raw = await reader.readline()
+                    return decoder.decode(raw, final=not raw)
+
+                return SimpleNamespace(read=read, readline=readline)
+
+            class RealProcess:
+                stdin = _TextStreamWriter(proc.stdin)
+                stdout = text_reader(proc.stdout)
+                stderr = text_reader(proc.stderr)
+                wait_closed = proc.wait
+
+                def close(self) -> None:
+                    self.stdin.write_eof()
+
+                async def aclose(self) -> None:
+                    if proc.returncode is None:
+                        proc.kill()
+                    await proc.wait()
+
+                @property
+                def returncode(self) -> int | None:
+                    return proc.returncode
+
+            return RealProcess()
+
+        return cast(
+            asyncssh.SSHClientConnection, SimpleNamespace(create_process=create_process)
+        )
+
+    project = SSHProject(
+        Settings("local", "test", PurePosixPath(cwd), "unused", output_limit=250_000)
+    )
+    payload = "tier-stdin-line1\n中文数据 🎉\n'quoted' \"text\"\n"
+
+    # Tier 2 (python3 -I fallback, no setsid).
+    if check_py.returncode == 0:
+        bin2 = tmp_path / "t2_bin"
+        bin2.mkdir()
+        setup2 = await spawn(
+            f'ln -s "$(command -v python3)" {shlex.quote(cwd + "/t2_bin/python3")} && '
+            f'ln -s "$(command -v cat)" {shlex.quote(cwd + "/t2_bin/cat")}'
+        )
+        await setup2.communicate()
+        assert setup2.returncode == 0
+        res2 = await run_command(
+            project,
+            make_scoped_conn(f"{cwd}/t2_bin"),
+            "cat",
+            PurePosixPath(cwd),
+            timeout=15,
+            stdin=payload,
+        )
+        assert res2["exit_code"] == 0
+        assert res2["stdout"] == payload
+        assert res2["stderr"] == ""
+
+    # Tier 3 (plain BusyBox-style setsid without --wait, no python3).
+    bin3 = tmp_path / "t3_bin"
+    bin3.mkdir()
+    if check_bb.returncode == 0:
+        (bin3 / "setsid").write_text(
+            "#!/bin/sh\n"
+            'case "${1:-}" in --wait) exit 1 ;; esac\n'
+            'exec /usr/bin/busybox setsid "$@"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+    else:
+        (bin3 / "setsid").write_text(
+            "#!/bin/sh\n"
+            'case "${1:-}" in --wait) exit 1 ;; esac\n'
+            'exec /usr/bin/python3 -I -c "import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])" "$@"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+    setup3 = await spawn(
+        f"chmod +x {shlex.quote(cwd + '/t3_bin/setsid')} && "
+        f'ln -s "$(command -v cat)" {shlex.quote(cwd + "/t3_bin/cat")}'
+    )
+    await setup3.communicate()
+    assert setup3.returncode == 0
+    res3 = await run_command(
+        project,
+        make_scoped_conn(f"{cwd}/t3_bin"),
+        "cat",
+        PurePosixPath(cwd),
+        timeout=15,
+        stdin=payload,
+    )
+    assert res3["exit_code"] == 0
+    assert res3["stdout"] == payload
+    assert res3["stderr"] == ""
+
+
 # ---------------------------------------------------------------------------
 # CLI --input* options, dash normalization, mutual exclusion, and hints
 # ---------------------------------------------------------------------------

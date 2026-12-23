@@ -58,8 +58,9 @@ async def test_exec_captures_independent_streams_and_quotes_cwd(
     q_cwd = shlex.quote(f"{remote_root}/{cwd}")
     assert tokens[:2] == ["/bin/sh", "-c"]
     assert tokens[2].startswith(
-        f'cd -P {q_cwd} && [ "$PWD" = {q_cwd} ] || exit 125; exec setsid --wait /bin/sh -c '
+        f'cd -P {q_cwd} && [ "$PWD" = {q_cwd} ] || exit 125; '
     )
+    assert 'exec "$gh_setsid" --wait /bin/sh -c "$1" "$2" "$3"' in tokens[2]
     assert tokens[-1] == "work; more"
     running.stdin.write.assert_called_once_with("start\n")
     running.stdin.write_eof.assert_called_once()
@@ -265,7 +266,7 @@ async def test_search_shell_backends(remote, linux_shell, tmp_path, backend):
         if check.returncode:
             pytest.skip("ripgrep backend verification requires Linux rg")
     (tmp_path / "bin").mkdir()
-    commands = ["sh", "setsid", "awk", "xargs", "grep"]
+    commands = ["sh", "setsid", "awk"]
     if backend:
         commands.append(backend)
     setup = await spawn(
@@ -1281,8 +1282,9 @@ async def test_search_readonly_rg_command_generation_and_malformed_filename_guar
     dir_tokens = shlex.split(dir_outer_cmd)
     assert dir_tokens[:2] == ["/bin/sh", "-c"]
     assert dir_tokens[2].startswith(
-        'cd -P /var/log && [ "$PWD" = /var/log ] || exit 125; exec setsid --wait /bin/sh -c '
+        'cd -P /var/log && [ "$PWD" = /var/log ] || exit 125; '
     )
+    assert 'exec "$gh_setsid" --wait /bin/sh -c "$1" "$2" "$3"' in dir_tokens[2]
     dir_inner_cmd = dir_tokens[-1]
     assert (
         'rg ${rg_cfg:+"$rg_cfg"} --color=never --null -n -H -F ${rg_req:+"$rg_req"} -- timeout .'
@@ -1301,8 +1303,9 @@ async def test_search_readonly_rg_command_generation_and_malformed_filename_guar
     file_tokens = shlex.split(file_outer_cmd)
     assert file_tokens[:2] == ["/bin/sh", "-c"]
     assert file_tokens[2].startswith(
-        'cd -P /etc/.secret_conf && [ "$PWD" = /etc/.secret_conf ] || exit 125; exec setsid --wait /bin/sh -c '
+        'cd -P /etc/.secret_conf && [ "$PWD" = /etc/.secret_conf ] || exit 125; '
     )
+    assert 'exec "$gh_setsid" --wait /bin/sh -c "$1" "$2" "$3"' in file_tokens[2]
     file_inner_cmd = file_tokens[-1]
     assert (
         'rg ${rg_cfg:+"$rg_cfg"} ${rg_req:+"$rg_req"} --hidden -g \'!.git/\' --max-depth 1 --files -0 .'
@@ -1787,30 +1790,30 @@ async def test_search_dir_scope_negative_glob_exclusion_and_reinclusion(
     sftp.stat.return_value = asyncssh.SFTPAttrs(type=FILEXFER_TYPE_DIRECTORY)
     await project.ssh_search("x", "templates", globs=["!templates/", "*.py"])
     excl_dir_cmd = shlex.split(connection.create_process.call_args.args[0])[-1]
-    assert "{ false; echo $? >&4; }" in excl_dir_cmd
+    assert '{ false; echo "P$?" >&4; }' in excl_dir_cmd
 
     sftp.stat.return_value = asyncssh.SFTPAttrs(type=FILEXFER_TYPE_REGULAR)
     await project.ssh_search("x", "templates/a.py", globs=["!templates/", "*.py"])
     excl_file_cmd = shlex.split(connection.create_process.call_args.args[0])[-1]
-    assert "{ false; echo $? >&4; }" in excl_file_cmd
+    assert '{ false; echo "P$?" >&4; }' in excl_file_cmd
 
     # Re-included directory runs rg directly on ./templates.
     sftp.stat.return_value = asyncssh.SFTPAttrs(type=FILEXFER_TYPE_DIRECTORY)
     await project.ssh_search("x", "templates", globs=["!templates/", "templates/"])
     reincl_dir_cmd = shlex.split(connection.create_process.call_args.args[0])[-1]
-    assert "{ false; echo $? >&4; }" not in reincl_dir_cmd
+    assert '{ false; echo "P$?" >&4; }' not in reincl_dir_cmd
     assert "-- x ./templates" in reincl_dir_cmd
 
     # !templates/** + *.py does not short-circuit templates itself, but does short-circuit templates/sub/a.py.
     await project.ssh_search("x", "templates", globs=["!templates/**", "*.py"])
     globstar_dir_cmd = shlex.split(connection.create_process.call_args.args[0])[-1]
-    assert "{ false; echo $? >&4; }" not in globstar_dir_cmd
+    assert '{ false; echo "P$?" >&4; }' not in globstar_dir_cmd
     assert "-- x ./templates" in globstar_dir_cmd
 
     sftp.stat.return_value = asyncssh.SFTPAttrs(type=FILEXFER_TYPE_REGULAR)
     await project.ssh_search("x", "templates/sub/a.py", globs=["!templates/**", "*.py"])
     globstar_file_cmd = shlex.split(connection.create_process.call_args.args[0])[-1]
-    assert "{ false; echo $? >&4; }" in globstar_file_cmd
+    assert '{ false; echo "P$?" >&4; }' in globstar_file_cmd
 
 
 @pytest.mark.parametrize(
@@ -3098,3 +3101,1078 @@ async def test_cancel_group_non_posix_shell_compat_and_hardening(
     with pytest.raises(asyncio.CancelledError):
         await task
     assert running_cancel.events == ["terminate", "close"]
+
+
+# ---------------------------------------------------------------------------
+# P0: 3-tier process-group launch fallback, WSL clean_path isolation,
+# /proc/self/stat safety guard, and /proc + integer-sleep timeout cleanup
+# ---------------------------------------------------------------------------
+
+
+async def test_exec_prelude_and_cancel_group_csh_safe_and_wsl_clean_path_scoping(
+    remote, process
+):
+    from ghosthand import remote_exec
+
+    assert "!" not in remote_exec._CANCEL_GROUP
+    assert "\n" not in remote_exec._CANCEL_GROUP
+    assert "!" not in remote_exec._EXEC_PYTHON_LAUNCHER
+    assert "\n" not in remote_exec._EXEC_PYTHON_LAUNCHER
+    assert "!" not in remote_exec._EXEC_PROC_PGID_CHECK
+    assert "\n" not in remote_exec._EXEC_PROC_PGID_CHECK
+
+    project, _, connection, _ = remote
+    connection.clean_path = "/usr/local/bin:/usr/bin:/bin"
+    connection.create_process.side_effect = None
+    connection.create_process.return_value = process("ok\n", "", 0)
+
+    await project.ssh_exec("echo ok")
+    launch_cmd = connection.create_process.call_args.args[0]
+    tokens = shlex.split(launch_cmd)
+    assert tokens[:2] == ["/bin/sh", "-c"]
+    prelude = tokens[2]
+    assert "!" not in prelude
+    assert "\n" not in prelude
+    # WSL clean_path must only scope setsid/python3 lookup inside $(...) and never export PATH for user commands.
+    assert "$(PATH=/usr/local/bin:/usr/bin:/bin; command -v setsid 2>/dev/null)" in prelude
+    assert "$(PATH=/usr/local/bin:/usr/bin:/bin; command -v python3 2>/dev/null)" in prelude
+    assert "export PATH=" not in prelude
+    wrapper = shlex.split(prelude)[-3]
+    assert "/proc/self/stat" in wrapper
+    assert 'printf "%s\\n" "$$" >&2;' in wrapper
+
+
+async def test_exec_three_tier_launcher_and_proc_guard_linux_shell(
+    linux_shell, tmp_path
+):
+    spawn, cwd = linux_shell
+    check_py = await spawn("command -v python3 >/dev/null 2>&1")
+    await check_py.communicate()
+    has_python3 = check_py.returncode == 0
+    check_bb = await spawn("command -v busybox >/dev/null 2>&1")
+    await check_bb.communicate()
+    has_busybox = check_bb.returncode == 0
+
+    project = SSHProject(Settings("local", "test", PurePosixPath(cwd), "unused"))
+
+    def scoped_conn(bin_posix: str, *, clean_path: str | None = None):
+        async def spawn_scoped(command: str):
+            return await spawn(
+                f"export PATH={shlex.quote(bin_posix)} SHELL=/bin/sh; {command}"
+            )
+
+        raw_conn = SimpleNamespace(
+            create_process=shell_connection(spawn_scoped).create_process
+        )
+        if clean_path is not None:
+            raw_conn.clean_path = clean_path
+        return cast(asyncssh.SSHClientConnection, raw_conn)
+
+    # Helper: create a Tier-3 setsid stub that rejects --wait (like BusyBox setsid)
+    # and delegates plain invocations to real BusyBox setsid (or python3 os.setsid()).
+    def write_plain_setsid_stub(dest) -> None:
+        if has_busybox:
+            dest.write_text(
+                "#!/bin/sh\n"
+                'case "${1:-}" in --wait) exit 1 ;; esac\n'
+                'exec /usr/bin/busybox setsid "$@"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+        else:
+            dest.write_text(
+                "#!/bin/sh\n"
+                'case "${1:-}" in --wait) exit 1 ;; esac\n'
+                'exec /usr/bin/python3 -I -c "import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])" "$@"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+
+    pgid_probe_cmd = (
+        'IFS= read -r st </proc/self/stat; st=${st##*) }; set -- $st; '
+        'printf "pid=%s pgrp=%s sid=%s\\n" "$$" "$3" "$4"; exit 7'
+    )
+
+    # 1. Tier 1: util-linux setsid --wait
+    res1 = await run_command(
+        project, shell_connection(spawn), pgid_probe_cmd, PurePosixPath(cwd), timeout=10
+    )
+    assert res1["exit_code"] == 7
+    parts1 = dict(item.split("=") for item in res1["stdout"].strip().split())
+    assert parts1["pid"] == parts1["pgrp"] == parts1["sid"]
+
+    # 2. Tier 2: no setsid --wait (plain setsid rejecting --wait), python3 available
+    if has_python3:
+        bin2 = tmp_path / "bin_tier2"
+        bin2.mkdir()
+        write_plain_setsid_stub(bin2 / "setsid")
+        # Plant a shadowing subprocess.py in cwd to verify `python3 -I` ignores cwd.
+        (tmp_path / "subprocess.py").write_text(
+            'raise RuntimeError("cwd hijack")\n', encoding="utf-8"
+        )
+        setup2 = await spawn(
+            f"chmod +x {shlex.quote(cwd + '/bin_tier2/setsid')} && "
+            f'ln -s "$(command -v python3)" {shlex.quote(cwd + "/bin_tier2/python3")} && '
+            f'ln -s "$(command -v sleep)" {shlex.quote(cwd + "/bin_tier2/sleep")}'
+        )
+        await setup2.communicate()
+        assert setup2.returncode == 0
+        try:
+            res2 = await run_command(
+                project,
+                scoped_conn(f"{cwd}/bin_tier2"),
+                pgid_probe_cmd,
+                PurePosixPath(cwd),
+                timeout=10,
+            )
+            assert res2["exit_code"] == 7
+            parts2 = dict(item.split("=") for item in res2["stdout"].strip().split())
+            assert parts2["pid"] == parts2["pgrp"] == parts2["sid"]
+
+            # Verify Tier 2 timeout cancellation kills child process group too.
+            marker2 = tmp_path / "tier2_child.log"
+            t2_cmd = (
+                "(trap '' TERM; while [ ! -e stop_t2 ]; do echo c >> tier2_child.log; sleep 0.05; done) & "
+                "while [ ! -e stop_t2 ]; do sleep 0.05; done"
+            )
+            try:
+                t2_res = await run_command(
+                    project,
+                    scoped_conn(f"{cwd}/bin_tier2"),
+                    t2_cmd,
+                    PurePosixPath(cwd),
+                    timeout=2,
+                )
+                assert t2_res["timed_out"] is True
+                assert t2_res["process_state"] == "terminated"
+                snap = marker2.read_bytes()
+                assert snap
+                await asyncio.sleep(0.3)
+                assert marker2.read_bytes() == snap
+            finally:
+                (tmp_path / "stop_t2").touch()
+        finally:
+            (tmp_path / "subprocess.py").unlink(missing_ok=True)
+
+    # 3. Tier 3: no setsid --wait and no python3, only plain BusyBox-style setsid
+    if has_busybox or has_python3:
+        bin3 = tmp_path / "bin_tier3"
+        bin3.mkdir()
+        write_plain_setsid_stub(bin3 / "setsid")
+        setup3 = await spawn(
+            f"chmod +x {shlex.quote(cwd + '/bin_tier3/setsid')} && "
+            f'ln -s "$(command -v sleep)" {shlex.quote(cwd + "/bin_tier3/sleep")}'
+        )
+        await setup3.communicate()
+        assert setup3.returncode == 0
+        res3 = await run_command(
+            project,
+            scoped_conn(f"{cwd}/bin_tier3"),
+            pgid_probe_cmd,
+            PurePosixPath(cwd),
+            timeout=10,
+        )
+        assert res3["exit_code"] == 7
+        parts3 = dict(item.split("=") for item in res3["stdout"].strip().split())
+        assert parts3["pid"] == parts3["pgrp"] == parts3["sid"]
+
+        # Tier 3 timeout cancellation kills child process group (with NO ps in PATH!).
+        marker3 = tmp_path / "tier3_child.log"
+        t3_cmd = (
+            "(trap '' TERM; while [ ! -e stop_t3 ]; do echo c >> tier3_child.log; sleep 0.05; done) & "
+            "while [ ! -e stop_t3 ]; do sleep 0.05; done"
+        )
+        try:
+            t3_res = await run_command(
+                project,
+                scoped_conn(f"{cwd}/bin_tier3"),
+                t3_cmd,
+                PurePosixPath(cwd),
+                timeout=2,
+            )
+            assert t3_res["timed_out"] is True
+            assert t3_res["process_state"] == "terminated"
+            snap3 = marker3.read_bytes()
+            assert snap3
+            await asyncio.sleep(0.3)
+            assert marker3.read_bytes() == snap3
+        finally:
+            (tmp_path / "stop_t3").touch()
+
+    # 4. All 3 tiers missing -> EXEC_START_FAILED
+    bin_empty = tmp_path / "bin_empty"
+    bin_empty.mkdir()
+    with pytest.raises(GhosthandError) as no_tier_err:
+        await run_command(
+            project,
+            scoped_conn(f"{cwd}/bin_empty"),
+            "echo never",
+            PurePosixPath(cwd),
+            timeout=10,
+        )
+    assert no_tier_err.value.error_code == "EXEC_START_FAILED"
+
+    # 5. Broken setsid that fails to isolate PGID/SID -> /proc/self/stat guard exits 125 -> EXEC_START_FAILED
+    bin_broken = tmp_path / "bin_broken"
+    bin_broken.mkdir()
+    (bin_broken / "setsid").write_text(
+        "#!/bin/sh\n"
+        'case "${1:-}" in --wait) exit 1 ;; esac\n'
+        'exec "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    chmod_b = await spawn(f"chmod +x {shlex.quote(cwd + '/bin_broken/setsid')}")
+    await chmod_b.communicate()
+    assert chmod_b.returncode == 0
+    with pytest.raises(GhosthandError) as broken_err:
+        await run_command(
+            project,
+            scoped_conn(f"{cwd}/bin_broken"),
+            "echo never",
+            PurePosixPath(cwd),
+            timeout=10,
+        )
+    assert broken_err.value.error_code == "EXEC_START_FAILED"
+
+    # 6. WSL clean_path isolates setsid/python3 lookup without polluting user command PATH.
+    if has_python3:
+        user_bin = tmp_path / "user_bin"
+        clean_bin = tmp_path / "clean_bin"
+        user_bin.mkdir()
+        clean_bin.mkdir()
+        # Plant a decoy failing python3 in user_bin (like WindowsApps python3.exe stub).
+        (user_bin / "python3").write_text(
+            "#!/bin/sh\necho decoy >&2\nexit 99\n", encoding="utf-8", newline="\n"
+        )
+        setup_cp = await spawn(
+            f"chmod +x {shlex.quote(cwd + '/user_bin/python3')} && "
+            f'ln -s "$(command -v python3)" {shlex.quote(cwd + "/clean_bin/python3")}'
+        )
+        await setup_cp.communicate()
+        assert setup_cp.returncode == 0
+        cp_res = await run_command(
+            project,
+            scoped_conn(f"{cwd}/user_bin", clean_path=f"{cwd}/clean_bin"),
+            'printf "%s" "$PATH"',
+            PurePosixPath(cwd),
+            timeout=10,
+        )
+        assert cp_res["exit_code"] == 0
+        assert cp_res["stdout"] == f"{cwd}/user_bin"
+
+
+async def test_cancel_group_proc_scan_and_integer_sleep_fallback_linux_shell(
+    linux_shell, tmp_path
+):
+    """Timeout cancellation works via /proc scan and integer `sleep 1` when `ps` is absent and `sleep` rejects decimals."""
+    spawn, cwd = linux_shell
+    bin_dir = tmp_path / "bin_minimal_cancel"
+    bin_dir.mkdir()
+    # Stub `sleep` that rejects non-integer arguments (simulating minimal BusyBox sleep without float support).
+    (bin_dir / "sleep").write_text(
+        "#!/bin/sh\n"
+        'case "${1:-}" in *[!0-9]*|"") exit 1 ;; esac\n'
+        'exec /bin/sleep "$1"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    setup = await spawn(
+        f"chmod +x {shlex.quote(cwd + '/bin_minimal_cancel/sleep')} && "
+        f'ln -s "$(command -v setsid)" {shlex.quote(cwd + "/bin_minimal_cancel/setsid")}'
+    )
+    await setup.communicate()
+    assert setup.returncode == 0
+
+    async def spawn_minimal(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(cwd + '/bin_minimal_cancel')} SHELL=/bin/sh; {command}"
+        )
+
+    project = SSHProject(Settings("local", "test", PurePosixPath(cwd), "unused"))
+    marker = tmp_path / "int_sleep_child.log"
+    cmd = (
+        "(trap '' TERM; while [ ! -e stop_int ]; do echo tick >> int_sleep_child.log; /bin/sleep 0.05; done) & "
+        "while [ ! -e stop_int ]; do /bin/sleep 0.05; done"
+    )
+    try:
+        res = await run_command(
+            project,
+            shell_connection(spawn_minimal),
+            cmd,
+            PurePosixPath(cwd),
+            timeout=1,
+        )
+        assert res["timed_out"] is True
+        assert res["process_state"] == "terminated"
+        snap = marker.read_bytes()
+        assert snap
+        await asyncio.sleep(0.3)
+        assert marker.read_bytes() == snap
+    finally:
+        (tmp_path / "stop_int").touch()
+
+
+# ---------------------------------------------------------------------------
+# P1: 3rd-tier `grep` search fallback
+# ---------------------------------------------------------------------------
+
+
+async def test_search_grep_fallback_command_shape_and_exit_codes(remote, process):
+    from ghosthand import remote_exec
+
+    assert "!" not in remote_exec._GREP_CAPABILITY_PROBE
+    assert "\n" not in remote_exec._GREP_CAPABILITY_PROBE
+    assert "xargs" not in remote_exec._GREP_CAPABILITY_PROBE
+    assert "!" not in remote_exec._SEARCH_AWK_GREP_WINDOW
+    assert "\n" not in remote_exec._SEARCH_AWK_GREP_WINDOW
+    assert "xargs" not in remote_exec._SEARCH_AWK_GREP_WINDOW
+    for is_file in (False, True):
+        for effective_hidden in (False, True):
+            branch = remote_exec._build_grep_search_branch(
+                "./a:b.txt" if is_file else ".",
+                is_file=is_file,
+                effective_hidden=effective_hidden,
+                exclude_dotgit=effective_hidden,
+                grep_mode="-F",
+                grep_icase="",
+                needle="needle",
+                regex=False,
+                ignore_case=False,
+                frame_sep="__GHSEP_test__",
+            )
+            assert "\n" not in branch
+            assert "xargs" not in branch
+            if is_file:
+                assert "!" not in branch
+
+    project, _, connection, _ = remote
+    # Without globs: grep fallback branch is emitted, no xargs.
+    connection.create_process.side_effect = [process(exit_code=1)]
+    await project.ssh_search("needle")
+    cmd = shlex.split(connection.create_process.call_args.args[0])[-1]
+    assert "elif command -v grep >/dev/null 2>&1; then " in cmd
+    assert "xargs" not in cmd
+    assert "\n" not in cmd
+
+    # With globs: grep branch exits _SEARCH_GREP_GLOBS_UNSUPPORTED (70), no xargs.
+    connection.create_process.side_effect = [process(exit_code=70)]
+    with pytest.raises(GhosthandError) as glob_err:
+        await project.ssh_search("needle", globs=["*.py"])
+    assert glob_err.value.error_code == "SEARCH_BACKEND_MISSING"
+    assert "globs" in str(glob_err.value)
+    cmd_glob = shlex.split(connection.create_process.call_args.args[0])[-1]
+    assert "elif command -v grep >/dev/null 2>&1; then exit 70;" in cmd_glob
+    assert "xargs" not in cmd_glob
+
+    # Multi-path also surfaces exit 70 as SEARCH_BACKEND_MISSING.
+    connection.create_process.side_effect = [process(exit_code=1), process(exit_code=70)]
+    with pytest.raises(GhosthandError) as mp_glob_err:
+        await project.ssh_search("needle", paths=["a", "b"], globs=["*.py"])
+    assert mp_glob_err.value.error_code == "SEARCH_BACKEND_MISSING"
+    assert "globs" in str(mp_glob_err.value)
+
+    # Exit 69 mentions ripgrep (rg), Git, or grep.
+    connection.create_process.side_effect = [process(exit_code=69)]
+    with pytest.raises(GhosthandError) as all_missing:
+        await project.ssh_search("needle")
+    assert all_missing.value.error_code == "SEARCH_BACKEND_MISSING"
+    assert "grep" in str(all_missing.value)
+
+
+@pytest.mark.parametrize("grep_flavor", ["gnu", "busybox_fake_I_no_Z"])
+async def test_search_grep_fallback_linux_shell(
+    remote, linux_shell, tmp_path, grep_flavor
+):
+    spawn, cwd = linux_shell
+    project, _, connection, sftp = remote
+
+    # Create fixtures on the native Linux filesystem (mktemp -d) so filenames containing ':'
+    # work even when running tests on Windows via WSL.
+    mk = await spawn("mktemp -d")
+    mk_out, mk_err = await mk.communicate()
+    assert mk.returncode == 0, mk_err
+    linux_root = mk_out.decode("utf-8").strip()
+    proj_posix = f"{linux_root}/proj"
+    ext_posix = f"{linux_root}/ext"
+    project.settings = Settings(
+        "local",
+        "test",
+        PurePosixPath(proj_posix),
+        "unused",
+        readonly_roots=(PurePosixPath(ext_posix),),
+    )
+
+    bin_dir = tmp_path / f"bin_{grep_flavor}"
+    bin_dir.mkdir()
+    base_tools = ["sh", "setsid", "awk", "find", "head", "tr", "wc", "dd"]
+    setup = await spawn(
+        f"for tool in {' '.join(base_tools)}; do "
+        f'ln -s "$(command -v "$tool")" {shlex.quote(cwd + f"/bin_{grep_flavor}")}/"$tool" || exit 1; done'
+    )
+    _, setup_err = await setup.communicate()
+    assert setup.returncode == 0, setup_err
+
+    if grep_flavor == "gnu":
+        ln_grep = await spawn(
+            f'ln -s "$(command -v grep)" {shlex.quote(cwd + f"/bin_{grep_flavor}/grep")}'
+        )
+        await ln_grep.communicate()
+        assert ln_grep.returncode == 0
+    else:
+        # Simulate BusyBox 1.30.1 grep: rejects -Z, silently accepts -I as a no-op and still matches text before NUL.
+        (bin_dir / "grep").write_text(
+            "#!/bin/sh\n"
+            'for a in "$@"; do\n'
+            '  case "$a" in\n'
+            "    -Z) echo 'grep: invalid option -- Z' >&2; exit 1 ;;\n"
+            "  esac\n"
+            "done\n"
+            'exec /usr/bin/python3 -I -c "'
+            "import re,sys\n"
+            "argv=sys.argv[1:]\n"
+            "num=False; fixed=False; icase=False; pat=None; files=[]; i=0\n"
+            "while i < len(argv):\n"
+            "  a=argv[i]\n"
+            "  if a=='--': files.extend(argv[i+1:]); break\n"
+            "  elif a=='-I': pass\n"
+            "  elif a=='-n': num=True\n"
+            "  elif a=='-F': fixed=True\n"
+            "  elif a=='-E': fixed=False\n"
+            "  elif a=='-i': icase=True\n"
+            "  elif a=='-e': i+=1; pat=argv[i]\n"
+            "  elif a.startswith('-'): sys.exit(2)\n"
+            "  else: files.append(a)\n"
+            "  i+=1\n"
+            "flags=re.IGNORECASE if icase else 0\n"
+            "if not fixed:\n"
+            "  try: rx=re.compile(pat, flags)\n"
+            "  except re.error as e: sys.stderr.write(str(e)+'\\n'); sys.exit(2)\n"
+            "else:\n"
+            "  rx=None\n"
+            "def match(line):\n"
+            "  cstr=line.split('\\x00',1)[0]\n"
+            "  if fixed: return (pat.lower() in cstr.lower()) if icase else (pat in cstr)\n"
+            "  return rx.search(cstr) is not None\n"
+            "matched=False\n"
+            "streams=[sys.stdin.buffer] if not files else [open(f,'rb') for f in files]\n"
+            "for st in streams:\n"
+            "  for ln, raw in enumerate(st.read().splitlines(), 1):\n"
+            "    text=raw.decode('utf-8','replace')\n"
+            "    if match(text):\n"
+            "      matched=True\n"
+            "      sys.stdout.write((f'{ln}:{text}\\n') if num else f'{text}\\n')\n"
+            "sys.exit(0 if matched else 1)\n"
+            '" "$@"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        chmod_g = await spawn(
+            f"chmod +x {shlex.quote(cwd + f'/bin_{grep_flavor}/grep')}"
+        )
+        await chmod_g.communicate()
+        assert chmod_g.returncode == 0
+
+    async def spawn_grep_only(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(cwd + f'/bin_{grep_flavor}')} SHELL=/bin/sh; {command}"
+        )
+
+    connection.create_process.side_effect = shell_connection(spawn_grep_only).create_process
+
+    dir_paths = {proj_posix, f"{proj_posix}/sub", f"{proj_posix}/.git", ext_posix}
+    file_paths = {
+        f"{proj_posix}/visible.txt",
+        f"{proj_posix}/a:b.txt",
+        f"{proj_posix}/sub/nested.py",
+        f"{proj_posix}/.hidden",
+        f"{proj_posix}/.git/config",
+        f"{proj_posix}/bin.dat",
+        f"{proj_posix}/long.txt",
+        f"{ext_posix}/service.log",
+    }
+
+    async def real_stat(path_str: str) -> asyncssh.SFTPAttrs:
+        if path_str in dir_paths:
+            return asyncssh.SFTPAttrs(type=FILEXFER_TYPE_DIRECTORY)
+        if path_str in file_paths:
+            return asyncssh.SFTPAttrs(type=FILEXFER_TYPE_REGULAR)
+        raise asyncssh.SFTPNoSuchFile(path_str)
+
+    sftp.realpath.side_effect = lambda p: p
+    sftp.stat.side_effect = real_stat
+
+    try:
+        # Populate fixture files on native Linux filesystem (including colon filename and binary match-before-NUL).
+        long_line = ("x" * 350) + "LONG_NEEDLE" + ("y" * 350)
+        seed = await spawn(
+            f"mkdir -p {shlex.quote(proj_posix + '/sub')} {shlex.quote(proj_posix + '/.git')} {shlex.quote(ext_posix)} && "
+            f"printf 'alpha Needle.*beta\\n' > {shlex.quote(proj_posix + '/visible.txt')} && "
+            f"printf 'left:needle.*:right\\n' > {shlex.quote(proj_posix + '/a:b.txt')} && "
+            f"printf \"val = 'needle.*'\\n\" > {shlex.quote(proj_posix + '/sub/nested.py')} && "
+            f"printf 'secret needle.*\\n' > {shlex.quote(proj_posix + '/.hidden')} && "
+            f"printf 'git needle.*\\n' > {shlex.quote(proj_posix + '/.git/config')} && "
+            f"printf 'needle.*\\000binary payload\\n' > {shlex.quote(proj_posix + '/bin.dat')} && "
+            f"printf '%s\\n' {shlex.quote(long_line)} > {shlex.quote(proj_posix + '/long.txt')} && "
+            f"printf 'ext:needle.*:ok\\n' > {shlex.quote(ext_posix + '/service.log')}"
+        )
+        _, seed_err = await seed.communicate()
+        assert seed.returncode == 0, seed_err
+
+        # 1. Default literal directory search: excludes hidden, .git, binary; handles colon filename accurately.
+        res = await project.ssh_search("needle.*")
+        assert res["exit_code"] == 0
+        assert sorted(res["matches"], key=lambda m: m["path"]) == [
+            {"path": "a:b.txt", "line": 1, "text": "left:needle.*:right"},
+            {"path": "sub/nested.py", "line": 1, "text": "val = 'needle.*'"},
+        ]
+
+        # 2. ignore_case=True matches `Needle.*` in visible.txt too.
+        icase_res = await project.ssh_search("needle.*", ignore_case=True)
+        assert icase_res["exit_code"] == 0
+        assert {m["path"] for m in icase_res["matches"]} == {
+            "visible.txt",
+            "a:b.txt",
+            "sub/nested.py",
+        }
+
+        # 3. include_hidden=True includes .hidden while still excluding .git and binary.
+        hid_res = await project.ssh_search("needle.*", include_hidden=True)
+        assert hid_res["exit_code"] == 0
+        assert {m["path"] for m in hid_res["matches"]} == {
+            "a:b.txt",
+            "sub/nested.py",
+            ".hidden",
+        }
+
+        # 4. Explicitly targeting .git searches inside .git.
+        git_dir_res = await project.ssh_search("needle.*", ".git")
+        assert git_dir_res["exit_code"] == 0
+        assert git_dir_res["matches"] == [
+            {"path": ".git/config", "line": 1, "text": "git needle.*"}
+        ]
+
+        # 5. Relative subdirectory search.
+        sub_res = await project.ssh_search("needle.*", "sub")
+        assert sub_res["exit_code"] == 0
+        assert sub_res["matches"] == [
+            {"path": "sub/nested.py", "line": 1, "text": "val = 'needle.*'"}
+        ]
+
+        # 6. Single-file search: colon filename matches, binary file skipped (exit 1).
+        colon_file = await project.ssh_search("needle.*", "a:b.txt")
+        assert colon_file["exit_code"] == 0
+        assert colon_file["matches"] == [
+            {"path": "a:b.txt", "line": 1, "text": "left:needle.*:right"}
+        ]
+        bin_file = await project.ssh_search("needle.*", "bin.dat")
+        assert bin_file["exit_code"] == 1
+        assert bin_file["matches"] == []
+
+        # 7. Regex search + invalid regex error (exit 2) + no match (exit 1).
+        rx_res = await project.ssh_search(r"val = 'needle\.\*'", "sub", regex=True)
+        assert rx_res["exit_code"] == 0
+        assert len(rx_res["matches"]) == 1
+
+        nomatch = await project.ssh_search("definitely_absent_token_xyz")
+        assert nomatch["exit_code"] == 1
+        assert nomatch["matches"] == []
+
+        bad_rx = await project.ssh_search("[unclosed", regex=True)
+        assert bad_rx["exit_code"] == 2
+        assert bad_rx["stderr"]
+
+        # 8. Long line truncated around match via _SEARCH_AWK_WINDOW.
+        long_res = await project.ssh_search("LONG_NEEDLE", "long.txt")
+        assert long_res["exit_code"] == 0
+        assert "LONG_NEEDLE" in long_res["matches"][0]["text"]
+        assert long_res["matches"][0]["text"].startswith(_TRUNCATED_PREFIX)
+        assert long_res["matches"][0]["text"].endswith(_TRUNCATED_SUFFIX)
+
+        # 9. Readonly absolute directory and single file search.
+        ext_dir_res = await project.ssh_search("needle.*", ext_posix)
+        assert ext_dir_res["exit_code"] == 0
+        assert ext_dir_res["matches"] == [
+            {"path": f"{ext_posix}/service.log", "line": 1, "text": "ext:needle.*:ok"}
+        ]
+        ext_file_res = await project.ssh_search("needle.*", f"{ext_posix}/service.log")
+        assert ext_file_res["exit_code"] == 0
+        assert ext_file_res["matches"] == [
+            {"path": f"{ext_posix}/service.log", "line": 1, "text": "ext:needle.*:ok"}
+        ]
+
+        # 10. Passing globs with grep-only backend raises SEARCH_BACKEND_MISSING.
+        with pytest.raises(GhosthandError) as glob_err:
+            await project.ssh_search("needle.*", globs=["*.py"])
+        assert glob_err.value.error_code == "SEARCH_BACKEND_MISSING"
+        assert "globs" in str(glob_err.value)
+    finally:
+        cleanup = await spawn(f"rm -rf {shlex.quote(linux_root)}")
+        await cleanup.communicate()
+
+
+async def test_search_real_busybox_full_toolchain_linux_shell(
+    remote, linux_shell, tmp_path
+):
+    """Real BusyBox 1.30.1 full toolchain (sh/grep/awk/find/tr/wc/setsid) end-to-end search."""
+    spawn, cwd = linux_shell
+    check_bb = await spawn("command -v busybox")
+    bb_out, _ = await check_bb.communicate()
+    if check_bb.returncode != 0:
+        pytest.skip("requires real busybox binary")
+    bb_path = bb_out.decode("utf-8").strip()
+
+    project, _, connection, sftp = remote
+    mk = await spawn("mktemp -d")
+    mk_out, mk_err = await mk.communicate()
+    assert mk.returncode == 0, mk_err
+    linux_root = mk_out.decode("utf-8").strip()
+    proj_posix = f"{linux_root}/proj"
+    project.settings = Settings("local", "test", PurePosixPath(proj_posix), "unused")
+
+    bin_dir = tmp_path / "bin_real_busybox"
+    bin_dir.mkdir()
+    bb_tools = ["sh", "grep", "awk", "find", "tr", "wc", "setsid"]
+    setup = await spawn(
+        f"for tool in {' '.join(bb_tools)}; do "
+        f'ln -s {shlex.quote(bb_path)} {shlex.quote(cwd + "/bin_real_busybox")}/"$tool" || exit 1; done'
+    )
+    _, setup_err = await setup.communicate()
+    assert setup.returncode == 0, setup_err
+
+    async def spawn_busybox(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(cwd + '/bin_real_busybox')} SHELL=/bin/sh; {command}"
+        )
+
+    connection.create_process.side_effect = shell_connection(spawn_busybox).create_process
+
+    dir_paths = {proj_posix, f"{proj_posix}/sub", f"{proj_posix}/.git"}
+    file_paths = {
+        f"{proj_posix}/visible.txt",
+        f"{proj_posix}/a:b.txt",
+        f"{proj_posix}/sub/nested.py",
+        f"{proj_posix}/.hidden",
+        f"{proj_posix}/.git/config",
+        f"{proj_posix}/late_nul.bin",
+        f"{proj_posix}/long.txt",
+        f"{proj_posix}/utf8_long.txt",
+    }
+
+    async def real_stat(path_str: str) -> asyncssh.SFTPAttrs:
+        if path_str in dir_paths:
+            return asyncssh.SFTPAttrs(type=FILEXFER_TYPE_DIRECTORY)
+        if path_str in file_paths:
+            return asyncssh.SFTPAttrs(type=FILEXFER_TYPE_REGULAR)
+        raise asyncssh.SFTPNoSuchFile(path_str)
+
+    sftp.realpath.side_effect = lambda p: p
+    sftp.stat.side_effect = real_stat
+
+    try:
+        long_ascii = ("x" * 350) + "LONG_BB_NEEDLE" + ("y" * 350)
+        long_utf8 = ("中" * 300) + "UTF8_NEEDLE" + ("文" * 300)
+        # Create late_nul.bin with NUL byte AFTER 9000 bytes (beyond 8192 bytes) via python3 in setup.
+        seed = await spawn(
+            f"mkdir -p {shlex.quote(proj_posix + '/sub')} {shlex.quote(proj_posix + '/.git')} && "
+            f"printf 'alpha needle.* beta\\n' > {shlex.quote(proj_posix + '/visible.txt')} && "
+            f"printf 'left:needle.*:right\\n' > {shlex.quote(proj_posix + '/a:b.txt')} && "
+            f"printf \"val = 'needle.*'\\n\" > {shlex.quote(proj_posix + '/sub/nested.py')} && "
+            f"printf 'secret needle.*\\n' > {shlex.quote(proj_posix + '/.hidden')} && "
+            f"printf 'git needle.*\\n' > {shlex.quote(proj_posix + '/.git/config')} && "
+            f"printf '%s\\n' {shlex.quote(long_ascii)} > {shlex.quote(proj_posix + '/long.txt')} && "
+            f"printf '%s\\n' {shlex.quote(long_utf8)} > {shlex.quote(proj_posix + '/utf8_long.txt')} && "
+            f'python3 -c "import sys; open(sys.argv[1], \'wb\').write(b\'needle.*\\n\' + b\'a\'*9000 + b\'\\x00tail\\n\')" '
+            f"{shlex.quote(proj_posix + '/late_nul.bin')}"
+        )
+        _, seed_err = await seed.communicate()
+        assert seed.returncode == 0, seed_err
+
+        # 1. Ordinary text + colon filename matches; late-NUL (>8192B) binary, .hidden, and .git are all skipped!
+        res = await project.ssh_search("needle.*")
+        assert res["exit_code"] == 0
+        assert sorted(res["matches"], key=lambda m: m["path"]) == [
+            {"path": "a:b.txt", "line": 1, "text": "left:needle.*:right"},
+            {"path": "sub/nested.py", "line": 1, "text": "val = 'needle.*'"},
+            {"path": "visible.txt", "line": 1, "text": "alpha needle.* beta"},
+        ]
+
+        # 2. Single-file search on colon filename matches; late-NUL (>8192B) binary file is skipped (exit 1).
+        colon_res = await project.ssh_search("needle.*", "a:b.txt")
+        assert colon_res["exit_code"] == 0
+        assert colon_res["matches"] == [
+            {"path": "a:b.txt", "line": 1, "text": "left:needle.*:right"}
+        ]
+        late_bin_res = await project.ssh_search("needle.*", "late_nul.bin")
+        assert late_bin_res["exit_code"] == 1
+        assert late_bin_res["matches"] == []
+
+        # 3. Long ASCII and multibyte UTF-8 lines truncated around match cleanly under real BusyBox awk!
+        long_res = await project.ssh_search("LONG_BB_NEEDLE", "long.txt")
+        assert long_res["exit_code"] == 0
+        assert "LONG_BB_NEEDLE" in long_res["matches"][0]["text"]
+        assert long_res["matches"][0]["text"].startswith(_TRUNCATED_PREFIX)
+        assert long_res["matches"][0]["text"].endswith(_TRUNCATED_SUFFIX)
+
+        utf8_res = await project.ssh_search("UTF8_NEEDLE", "utf8_long.txt")
+        assert utf8_res["exit_code"] == 0
+        assert "UTF8_NEEDLE" in utf8_res["matches"][0]["text"]
+        assert utf8_res["matches"][0]["text"].startswith(_TRUNCATED_PREFIX)
+        assert utf8_res["matches"][0]["text"].endswith(_TRUNCATED_SUFFIX)
+        assert "\ufffd" not in utf8_res["matches"][0]["text"]
+
+        # 4. Directory search on long line also truncates cleanly.
+        dir_long = await project.ssh_search("LONG_BB_NEEDLE")
+        assert dir_long["exit_code"] == 0
+        assert dir_long["matches"][0]["path"] == "long.txt"
+        assert dir_long["matches"][0]["text"].startswith(_TRUNCATED_PREFIX)
+    finally:
+        cleanup = await spawn(f"rm -rf {shlex.quote(linux_root)}")
+        await cleanup.communicate()
+
+
+async def test_search_awk_nonzero_exit_not_swallowed_linux_shell(
+    remote, linux_shell, tmp_path
+):
+    """A failing awk (draining stdin and exiting 20) must never be swallowed as exit_code 0."""
+    spawn, cwd = linux_shell
+    project, _, connection, sftp = remote
+    proj_dir = tmp_path / "awk_err_proj"
+    proj_dir.mkdir()
+    (proj_dir / "demo.txt").write_text("hello needle\n", encoding="utf-8")
+    proj_posix = f"{cwd}/awk_err_proj"
+    project.settings = Settings("local", "test", PurePosixPath(proj_posix), "unused")
+
+    async def real_stat(path_str: str) -> asyncssh.SFTPAttrs:
+        if path_str == proj_posix:
+            return asyncssh.SFTPAttrs(type=FILEXFER_TYPE_DIRECTORY)
+        return asyncssh.SFTPAttrs(type=FILEXFER_TYPE_REGULAR)
+
+    sftp.realpath.side_effect = lambda p: p
+    sftp.stat.side_effect = real_stat
+
+    # Stub awk that drains stdin and exits 20.
+    def write_failing_awk(dest_dir) -> None:
+        (dest_dir / "awk").write_text(
+            "#!/bin/sh\ncat >/dev/null\nexit 20\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+    # 1. git grep (_wrap_search_window) propagates awk exit 20.
+    bin_git = tmp_path / "bin_awk_fail_git"
+    bin_git.mkdir()
+    write_failing_awk(bin_git)
+    setup_git = await spawn(
+        f"chmod +x {shlex.quote(cwd + '/bin_awk_fail_git/awk')} && "
+        f'for t in sh setsid cat git; do ln -s "$(command -v "$t")" {shlex.quote(cwd + "/bin_awk_fail_git")}/"$t" || exit 1; done'
+    )
+    await setup_git.communicate()
+    assert setup_git.returncode == 0
+
+    async def spawn_git(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(cwd + '/bin_awk_fail_git')} SHELL=/bin/sh; {command}"
+        )
+
+    connection.create_process.side_effect = shell_connection(spawn_git).create_process
+    git_res = await project.ssh_search("needle")
+    assert git_res["exit_code"] == 20
+
+    # 2. grep fallback (both directory and single-file) propagates non-zero awk exit (never 0).
+    bin_grep = tmp_path / "bin_awk_fail_grep"
+    bin_grep.mkdir()
+    write_failing_awk(bin_grep)
+    setup_grep = await spawn(
+        f"chmod +x {shlex.quote(cwd + '/bin_awk_fail_grep/awk')} && "
+        f'for t in sh setsid cat grep find tr wc; do ln -s "$(command -v "$t")" {shlex.quote(cwd + "/bin_awk_fail_grep")}/"$t" || exit 1; done'
+    )
+    await setup_grep.communicate()
+    assert setup_grep.returncode == 0
+
+    async def spawn_grep(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(cwd + '/bin_awk_fail_grep')} SHELL=/bin/sh; {command}"
+        )
+
+    connection.create_process.side_effect = shell_connection(spawn_grep).create_process
+    grep_dir_res = await project.ssh_search("needle")
+    assert grep_dir_res["exit_code"] == 2
+
+    grep_file_res = await project.ssh_search("needle", "demo.txt")
+    assert grep_file_res["exit_code"] == 20
+
+
+async def test_cancel_group_multiline_comm_and_missing_sleep_linux_shell(
+    linux_shell, tmp_path
+):
+    """_CANCEL_GROUP detects processes whose /proc/<pid>/stat comm contains LF, and returns unknown (rc=2) when sleep is absent."""
+    spawn, cwd = linux_shell
+    check_py = await spawn("command -v python3 >/dev/null 2>&1")
+    await check_py.communicate()
+    if check_py.returncode != 0:
+        pytest.skip("requires python3 to set PR_SET_NAME with newline")
+
+    project = SSHProject(Settings("local", "test", PurePosixPath(cwd), "unused"))
+
+    # 1. Process whose comm contains embedded newline (`gh\ncomm`) and ignores SIGTERM:
+    # _CANCEL_GROUP must read full multi-line /proc/<pid>/stat, detect it as live, and SIGKILL it cleanly.
+    bin_no_ps = tmp_path / "bin_no_ps_comm"
+    bin_no_ps.mkdir()
+    setup_nops = await spawn(
+        f'for t in setsid sleep python3; do ln -s "$(command -v "$t")" {shlex.quote(cwd + "/bin_no_ps_comm")}/"$t" || exit 1; done'
+    )
+    await setup_nops.communicate()
+    assert setup_nops.returncode == 0
+
+    async def spawn_nops(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(cwd + '/bin_no_ps_comm')} SHELL=/bin/sh; {command}"
+        )
+
+    lf_marker = tmp_path / "lf_comm.log"
+    lf_py = (
+        "import ctypes, signal, time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "ctypes.CDLL('libc.so.6').prctl(15, b'gh\\ncomm\\x00', 0, 0, 0); "
+        "f = open('lf_comm.log', 'a'); "
+        "exec('while True:\\n f.write(\"x\\\\n\"); f.flush(); time.sleep(0.05)')"
+    )
+    res_lf = await run_command(
+        project,
+        shell_connection(spawn_nops),
+        f"exec python3 -c {shlex.quote(lf_py)}",
+        PurePosixPath(cwd),
+        timeout=1,
+    )
+    assert res_lf["timed_out"] is True
+    assert res_lf["process_state"] == "terminated"
+    snap_lf = lf_marker.read_bytes()
+    assert snap_lf
+    await asyncio.sleep(0.3)
+    assert lf_marker.read_bytes() == snap_lf
+
+    # 2. Missing `sleep` in PATH: wait_group must exit 2 (process_state="unknown") rather than escalating to SIGKILL without grace period.
+    bin_no_sleep = tmp_path / "bin_no_sleep"
+    bin_no_sleep.mkdir()
+    setup_ns = await spawn(
+        f'for t in setsid python3; do ln -s "$(command -v "$t")" {shlex.quote(cwd + "/bin_no_sleep")}/"$t" || exit 1; done'
+    )
+    await setup_ns.communicate()
+    assert setup_ns.returncode == 0
+
+    async def spawn_no_sleep(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(cwd + '/bin_no_sleep')} SHELL=/bin/sh; {command}"
+        )
+
+    stop_ns = tmp_path / "stop_ns"
+    ns_py = (
+        "import os, signal, time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "t0 = time.monotonic(); "
+        "exec('while not os.path.exists(\"stop_ns\") and time.monotonic() - t0 < 8:\\n time.sleep(0.05)')"
+    )
+    try:
+        res_ns = await run_command(
+            project,
+            shell_connection(spawn_no_sleep),
+            f"exec python3 -c {shlex.quote(ns_py)}",
+            PurePosixPath(cwd),
+            timeout=1,
+        )
+        assert res_ns["timed_out"] is True
+        assert res_ns["process_state"] == "unknown"
+    finally:
+        stop_ns.touch()
+
+    # 3. Multithreaded process whose main thread exits (Z via pthread_exit) while a sibling thread
+    #    ignores SIGTERM and keeps running: /proc/<pid>/task/*/stat scan must detect it and SIGKILL it.
+    from ghosthand import remote_exec
+
+    assert "/task/[0-9]*/stat" in remote_exec._CANCEL_GROUP
+    assert "!" not in remote_exec._CANCEL_GROUP
+    assert "\n" not in remote_exec._CANCEL_GROUP
+
+    mt_marker = tmp_path / "mt_zombie.log"
+    mt_script = tmp_path / "mt_zombie.py"
+    mt_script.write_text(
+        "import ctypes, signal, threading, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "f = open('mt_zombie.log', 'a')\n"
+        "def worker():\n"
+        "    while True:\n"
+        "        f.write('w\\n')\n"
+        "        f.flush()\n"
+        "        time.sleep(0.05)\n"
+        "t = threading.Thread(target=worker)\n"
+        "t.start()\n"
+        "time.sleep(0.15)\n"
+        "libc = ctypes.CDLL('libc.so.6')\n"
+        "libc.pthread_exit(ctypes.c_void_p(0))\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    res_mt = await run_command(
+        project,
+        shell_connection(spawn_nops),
+        "exec python3 mt_zombie.py",
+        PurePosixPath(cwd),
+        timeout=1,
+    )
+    assert res_mt["timed_out"] is True
+    assert res_mt["process_state"] == "terminated"
+    snap_mt = mt_marker.read_bytes()
+    assert snap_mt
+    await asyncio.sleep(0.3)
+    assert mt_marker.read_bytes() == snap_mt
+
+
+def test_parse_search_output_preserves_lf_in_filename_for_nul_and_frame_sep():
+    from ghosthand.remote_exec import _parse_search_output
+
+    root = PurePosixPath("/srv/app")
+    # 1. rg / git grep NUL framing preserves LF inside filenames without truncating to the suffix.
+    nul_out = "dir/line1\nline2.py\x007:match_nul\nnormal.py\x002:match_ok\n"
+    matches_nul: list[dict] = []
+    _parse_search_output(
+        nul_out,
+        output_truncated=False,
+        root=root,
+        resolved=root,
+        is_absolute=False,
+        kind=FILEXFER_TYPE_DIRECTORY,
+        pattern="match",
+        regex=False,
+        ignore_case=False,
+        max_results=50,
+        matches=matches_nul,
+        frame_sep="__GHSEP_UNUSED__",
+    )
+    assert matches_nul == [
+        {"path": "dir/line1\nline2.py", "line": 7, "text": "match_nul"},
+        {"path": "normal.py", "line": 2, "text": "match_ok"},
+    ]
+
+    # 2. Portable zero-NUL grep frame_sep also preserves LF inside filenames.
+    sep = "__GHSEP_TEST1234__"
+    sep_out = f"dir/line1\nline2.py{sep}9:match_sep\na:b.txt{sep}3:colon_ok\n"
+    matches_sep: list[dict] = []
+    _parse_search_output(
+        sep_out,
+        output_truncated=False,
+        root=root,
+        resolved=root,
+        is_absolute=False,
+        kind=FILEXFER_TYPE_DIRECTORY,
+        pattern="match",
+        regex=False,
+        ignore_case=False,
+        max_results=50,
+        matches=matches_sep,
+        frame_sep=sep,
+    )
+    assert matches_sep == [
+        {"path": "dir/line1\nline2.py", "line": 9, "text": "match_sep"},
+        {"path": "a:b.txt", "line": 3, "text": "colon_ok"},
+    ]
+
+
+async def test_search_busybox_missing_tr_or_failing_tr_wc_reports_error_linux_shell(
+    remote, linux_shell, tmp_path
+):
+    from dataclasses import replace
+
+    spawn, cwd = linux_shell
+    chk_bb = await spawn("command -v busybox >/dev/null 2>&1")
+    await chk_bb.communicate()
+    if chk_bb.returncode != 0:
+        pytest.skip("busybox not installed in Linux test environment")
+
+    project, _, connection, sftp = remote
+    ws = tmp_path / "ws_bb_err"
+    ws.mkdir()
+    (ws / "plain.txt").write_text("needle in plain text\n", encoding="utf-8")
+    (ws / "blob.bin").write_bytes(b"needle\x00binary\n")
+    ws_linux = f"{cwd}/ws_bb_err"
+
+    sftp.realpath.side_effect = lambda p: p
+    sftp.stat.side_effect = lambda p: asyncssh.SFTPAttrs(
+        type=FILEXFER_TYPE_DIRECTORY
+        if p == ws_linux
+        else FILEXFER_TYPE_REGULAR
+    )
+    project._root = PurePosixPath(ws_linux)
+    project.settings = replace(project.settings, root=PurePosixPath(ws_linux))
+
+    # 1. BusyBox grep (fake -I) without `tr` in PATH: must fail with exit_code=2 instead of returning binary matches as 0.
+    bin_no_tr = tmp_path / "bin_bb_notr"
+    bin_no_tr.mkdir()
+    bin_no_tr_linux = f"{cwd}/bin_bb_notr"
+    setup_notr = await spawn(
+        f'bb=$(command -v busybox); '
+        f'for t in sh grep awk find wc setsid sleep; do ln -s "$bb" {shlex.quote(bin_no_tr_linux)}/"$t" || exit 1; done'
+    )
+    await setup_notr.communicate()
+    assert setup_notr.returncode == 0
+
+    async def spawn_notr(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(bin_no_tr_linux)} SHELL=/bin/sh; {command}"
+        )
+
+    connection.create_process.side_effect = shell_connection(spawn_notr).create_process
+    res_notr_dir = await project.ssh_search("needle")
+    assert res_notr_dir["exit_code"] == 2
+    res_notr_file = await project.ssh_search("needle", "blob.bin")
+    assert res_notr_file["exit_code"] == 2
+
+    # 2. Failing `tr` on BusyBox must report error (exit_code=2), NOT misclassify plain text as binary / no-match.
+    bin_bad_tr = tmp_path / "bin_bb_badtr"
+    bin_bad_tr.mkdir()
+    bin_bad_tr_linux = f"{cwd}/bin_bb_badtr"
+    setup_badtr = await spawn(
+        f'bb=$(command -v busybox); '
+        f'for t in sh grep awk find wc setsid sleep; do ln -s "$bb" {shlex.quote(bin_bad_tr_linux)}/"$t" || exit 1; done'
+    )
+    await setup_badtr.communicate()
+    assert setup_badtr.returncode == 0
+    bad_tr = bin_bad_tr / "tr"
+    bad_tr.write_text("#!/bin/sh\nexit 17\n", encoding="utf-8", newline="\n")
+    await (await spawn(f"chmod +x {shlex.quote(bin_bad_tr_linux + '/tr')}")).communicate()
+
+    async def spawn_badtr(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(bin_bad_tr_linux)} SHELL=/bin/sh; {command}"
+        )
+
+    connection.create_process.side_effect = shell_connection(spawn_badtr).create_process
+    res_badtr_dir = await project.ssh_search("needle")
+    assert res_badtr_dir["exit_code"] == 2
+    res_badtr_file = await project.ssh_search("needle", "plain.txt")
+    assert res_badtr_file["exit_code"] == 2
+
+    # 3. Failing `wc` on BusyBox must report error (exit_code=2), NOT let binary files pass as 0==0.
+    bin_bad_wc = tmp_path / "bin_bb_badwc"
+    bin_bad_wc.mkdir()
+    bin_bad_wc_linux = f"{cwd}/bin_bb_badwc"
+    setup_badwc = await spawn(
+        f'bb=$(command -v busybox); '
+        f'for t in sh grep awk find tr setsid sleep; do ln -s "$bb" {shlex.quote(bin_bad_wc_linux)}/"$t" || exit 1; done'
+    )
+    await setup_badwc.communicate()
+    assert setup_badwc.returncode == 0
+    bad_wc = bin_bad_wc / "wc"
+    bad_wc.write_text("#!/bin/sh\nexit 19\n", encoding="utf-8", newline="\n")
+    await (await spawn(f"chmod +x {shlex.quote(bin_bad_wc_linux + '/wc')}")).communicate()
+
+    async def spawn_badwc(command: str):
+        return await spawn(
+            f"export PATH={shlex.quote(bin_bad_wc_linux)} SHELL=/bin/sh; {command}"
+        )
+
+    connection.create_process.side_effect = shell_connection(spawn_badwc).create_process
+    res_badwc_dir = await project.ssh_search("needle")
+    assert res_badwc_dir["exit_code"] == 2
+    res_badwc_file = await project.ssh_search("needle", "blob.bin")
+    assert res_badwc_file["exit_code"] == 2

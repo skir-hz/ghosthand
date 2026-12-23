@@ -28,6 +28,7 @@ from .remote_files import (
 from .settings import resolve_output_limit
 
 _SEARCH_BACKEND_UNAVAILABLE = 69  # EX_UNAVAILABLE
+_SEARCH_GREP_GLOBS_UNSUPPORTED = 70
 _CANCEL_GROUP_TIMEOUT = 8.0
 logger = logging.getLogger("ghosthand")
 _MAX_MATCH_TEXT = 500
@@ -81,6 +82,53 @@ _SEARCH_AWK_WINDOW = shlex.quote(
         )
     )
 )
+# Zero-NUL single-pass awk filter (gawk/mawk/busybox-awk compatible) for portable `grep -n` fallback.
+# Splits `line:text` on the first ':', applies the same _MAX_MATCH_TEXT match-centered UTF-8-safe
+# windowing as _SEARCH_AWK_WINDOW, and frames output with `<GH_F><GH_SEP><line>:<window>` without
+# any NUL bytes (BusyBox 1.30.1 awk truncates strings at '\0') and without '!' or `ident (...)`.
+_SEARCH_AWK_GREP_WINDOW = shlex.quote(
+    " ".join(
+        (
+            'BEGIN { icase = (ENVIRON["GHOSTHAND_ICASE"] == "1");',
+            'pat = ENVIRON["GHOSTHAND_PATTERN"]; lpat = icase ? tolower(pat) : pat; plen = length(pat);',
+            f'max = {_MAX_MATCH_TEXT}; byte_mode = (length("\\344\\270\\255") == 3);',
+            'cont_re = byte_mode ? "[\\200-\\277]" : "";',
+            'if (byte_mode) { ptmp = pat; pchars = plen - gsub(cont_re, "", ptmp) } else pchars = plen;',
+            f'pre = "{_TRUNCATED_PREFIX}"; suf = "{_TRUNCATED_SUFFIX}";',
+            'fn = ENVIRON["GH_F"]; sep = ENVIRON["GH_SEP"] }',
+            '{ pc = index($0, ":"); if (pc == 0) { next }',
+            "ln = substr($0, 1, pc - 1); txt = substr($0, pc + 1); n = length(txt);",
+            'if (n > 0 && substr(txt, n, 1) == "\\r") { txt = substr(txt, 1, n - 1); n-- }',
+            'if (n <= max) { printf "%s%s%s:%s\\n", fn, sep, ln, txt; next }',
+            "if (byte_mode) {",
+            'tmp = txt; n_cont = gsub(cont_re, "", tmp);',
+            'if (n - n_cont <= max) { printf "%s%s%s:%s\\n", fn, sep, ln, txt; next }',
+            "if (n_cont > 0) {",
+            "pos = (plen > 0) ? (icase ? index(tolower(txt), lpat) : index(txt, pat)) : 0;",
+            "if (pos == 0 || pchars >= max) {",
+            "s = pos ? pos : 1; e = s - 1; k = 0;",
+            'while (e < n && k < max) { e++; k++; while (e < n) { c = substr(txt, e + 1, 1); if (c >= "\\200" && c <= "\\277") e++; else break } }',
+            "} else {",
+            "lneed = int((max - pchars) / 2); rneed = max - pchars - lneed;",
+            's = pos; lgot = 0; while (s > 1 && lgot < lneed) { s--; c = substr(txt, s, 1); if (c < "\\200" || c > "\\277") lgot++ }',
+            "e = pos + plen - 1; rwant = rneed + (lneed - lgot); rgot = 0;",
+            'while (e < n && rgot < rwant) { e++; rgot++; while (e < n) { c = substr(txt, e + 1, 1); if (c >= "\\200" && c <= "\\277") e++; else break } }',
+            'rem = max - pchars - lgot - rgot; while (s > 1 && rem > 0) { s--; c = substr(txt, s, 1); if (c < "\\200" || c > "\\277") rem-- }',
+            "}",
+            "win = substr(txt, s, e - s + 1);",
+            'out = (s > 1 ? pre : "") win; if (e < n) out = out suf;',
+            'printf "%s%s%s:%s\\n", fn, sep, ln, out; next } }',
+            "pos = (plen > 0) ? (icase ? index(tolower(txt), lpat) : index(txt, pat)) : 0;",
+            "if (pos == 0) start = 1;",
+            "else if (plen >= max) start = pos;",
+            "else { start = pos - int((max - plen) / 2);",
+            "if (start < 1) start = 1; if (start > n - max + 1) start = n - max + 1 }",
+            "win = substr(txt, start, max);",
+            'out = (start > 1 ? pre : "") win; if (start + max - 1 < n) out = out suf;',
+            'printf "%s%s%s:%s\\n", fn, sep, ln, out }',
+        )
+    )
+)
 # POSIX awk filter (gawk/mawk compatible) that checks whether a single file is emitted
 # by `rg --files -0` while capturing its exit status without early exit (avoiding SIGPIPE).
 _SEARCH_AWK_SINGLE_FILE = shlex.quote(
@@ -91,22 +139,76 @@ _SEARCH_AWK_SINGLE_FILE = shlex.quote(
 )
 # Exit codes: 0 = group gone, 1 = still live after SIGTERM+SIGKILL, 2 = ps/probe failed.
 # Single-line without '!' or newlines so shlex.quote stays safe across sh/bash/zsh/fish/csh/tcsh login shells.
+# Prefer pure-POSIX /proc/[pid]/stat scanning on Linux to avoid procps `ps -eo` dependency, falling back to `ps`
+# when /proc is unavailable, and probe fractional `sleep 0.1` with integer `sleep 1` fallback for minimal BusyBox.
 _CANCEL_GROUP = (
     'group=$1; '
     'active() { '
+    'if [ -r /proc/self/stat ] && [ -r "/proc/$$/stat" ]; then '
+    'for sf in /proc/[0-9]*/stat; do '
+    '[ -r "$sf" ] || continue; '
+    'st=""; '
+    'while IFS= read -r sl || [ -n "$sl" ]; do st="$st $sl"; done <"$sf" 2>/dev/null; '
+    'case "$st" in *") "*) ;; *) continue ;; esac; '
+    'st=${st##*) }; set -- $st; '
+    'if [ "$3" = "$group" ]; then '
+    'case "$1" in '
+    'Z*|X*) '
+    'pd=${sf%/stat}; '
+    'for tf in "$pd"/task/[0-9]*/stat; do '
+    '[ -r "$tf" ] || continue; '
+    'ts=""; '
+    'while IFS= read -r tl || [ -n "$tl" ]; do ts="$ts $tl"; done <"$tf" 2>/dev/null; '
+    'case "$ts" in *") "*) ;; *) continue ;; esac; '
+    'ts=${ts##*) }; set -- $ts; '
+    'case "$1" in Z*|X*) ;; *) return 0 ;; esac; '
+    'done ;; '
+    '*) return 0 ;; '
+    'esac; '
+    'fi; '
+    'done; return 1; '
+    'fi; '
     'listing=$(ps -eo pgid=,stat=) || return 2; '
     'printf "%s\\n" "$listing" | awk -v group="$group" '
     '"\\$2 ~ /^Z/ { next } \\$1 == group { live = 1 } END { exit (live ? 0 : 1) }"; '
     '}; '
+    'gh_step=""; gh_tries="1 2 3 4 5"; '
     'wait_group() { '
-    'for delay in 1 2 3 4 5; do '
-    'active; case $? in 0) ;; 1) exit 0;; *) exit 2;; esac; sleep 0.1; '
+    'if [ -z "$gh_step" ]; then '
+    'if sleep 0.1 >/dev/null 2>&1; then gh_step=0.1; gh_tries="1 2 3 4 5"; '
+    'elif sleep 1 >/dev/null 2>&1; then gh_step=1; gh_tries="1 2"; '
+    'else exit 2; fi; '
+    'fi; '
+    'for delay in $gh_tries; do '
+    'active; case $? in 0) ;; 1) exit 0;; *) exit 2;; esac; '
+    'sleep "$gh_step" >/dev/null 2>&1 || exit 2; '
     'done; '
     '}; '
     'active; case $? in 0) ;; 1) exit 0;; *) exit 2;; esac; '
     'kill -TERM "-$group" 2>/dev/null; wait_group; '
     'kill -KILL "-$group" 2>/dev/null; wait_group; '
     'active; case $? in 1) exit 0;; 0) exit 1;; *) exit 2;; esac'
+)
+# Isolated Python fallback for starting a new session/process group when `setsid --wait` is unavailable.
+# Single-line without '!' or newlines so the outer prelude stays csh/tcsh-safe.
+_EXEC_PYTHON_LAUNCHER = shlex.quote(
+    "import subprocess,sys;"
+    'p=subprocess.Popen(["/bin/sh","-c",sys.argv[1],"sh",sys.argv[2]],start_new_session=True);'
+    "rc=p.wait();sys.exit(128-rc if rc<0 else rc)"
+)
+# Pure-POSIX /proc/self/stat verification before reporting $$ as the process-group ID so cancel_group
+# can never signal a shared session/process group if an unusual environment broke setsid isolation.
+_EXEC_PROC_PGID_CHECK = (
+    'gh_cmd=$1; '
+    'if [ -r /proc/self/stat ]; then '
+    'gh_st=""; '
+    'while IFS= read -r gh_sl || [ -n "$gh_sl" ]; do gh_st="$gh_st $gh_sl"; done </proc/self/stat; '
+    'case "$gh_st" in *") "*) ;; *) exit 125 ;; esac; '
+    'gh_st=${gh_st##*) }; set -- $gh_st; '
+    '[ "$3" = "$$" ] && [ "$4" = "$$" ] || exit 125; '
+    'elif [ -d /proc ]; then exit 125; '
+    'fi; '
+    'set -- "$gh_cmd"; '
 )
 
 
@@ -158,6 +260,7 @@ async def run_command(
         if stdin is None:
             ready_marker: str | None = None
             wrapper = (
+                f"{_EXEC_PROC_PGID_CHECK}"
                 'printf "%s\\n" "$$" >&2; '
                 'IFS= read -r start && [ "$start" = start ] || exit 125; '
                 f"{shell_exec}"
@@ -166,18 +269,41 @@ async def run_command(
             # Two-step stderr handshake guarantees `read -r start` finishes before any stdin bytes are sent.
             ready_marker = f"GH-STDIN-{uuid4().hex}"
             wrapper = (
+                f"{_EXEC_PROC_PGID_CHECK}"
                 'printf "%s\\n" "$$" >&2; '
                 'IFS= read -r start && [ "$start" = start ] || exit 125; '
                 f'printf "%s\\n" "{ready_marker}" >&2; '
                 f"{shell_exec}"
             )
-        # setsid --wait keeps the session leader alive so PGID stays pinned until the command exits.
-        # Run the outer launcher through explicit /bin/sh so non-POSIX login shells (fish/csh/tcsh)
-        # never parse the cd/setsid/test prelude.
+        # 3-tier isolated process-group launch with zero extra SSH round-trips:
+        #   Tier 1: util-linux `setsid --wait` (keeps session leader alive until command exits)
+        #   Tier 2: `python3 -I` with `subprocess.Popen(..., start_new_session=True)`
+        #   Tier 3: plain/BusyBox `setsid` in a foreground non-leader child (`set +m`, no tail-exec)
+        # On WSL, scope tool lookup to `clean_path` inside $(...) so Windows binaries (e.g. python3.exe)
+        # are never chosen while leaving the user's command PATH untouched.
+        # Keep `gh_run <q_wrapper> sh "$1"` at the tail so wrapper is quoted once and shlex.split(prelude)[-3] stays wrapper.
         q_cwd = shlex.quote(str(cwd))
+        clean_path = getattr(connection, "clean_path", None)
+        if clean_path:
+            q_clean = shlex.quote(clean_path)
+            find_setsid = f"$(PATH={q_clean}; command -v setsid 2>/dev/null)"
+            find_py = f"$(PATH={q_clean}; command -v python3 2>/dev/null)"
+        else:
+            find_setsid = "$(command -v setsid 2>/dev/null)"
+            find_py = "$(command -v python3 2>/dev/null)"
         prelude = (
             f'cd -P {q_cwd} && [ "$PWD" = {q_cwd} ] || exit 125; '
-            f'exec setsid --wait /bin/sh -c {shlex.quote(wrapper)} sh "$1"'
+            "gh_run() { "
+            f"gh_setsid={find_setsid}; "
+            'if [ -n "$gh_setsid" ] && "$gh_setsid" --wait /bin/sh -c : </dev/null >/dev/null 2>&1; then '
+            'exec "$gh_setsid" --wait /bin/sh -c "$1" "$2" "$3"; '
+            f'elif gh_py={find_py} && [ -n "$gh_py" ]; then '
+            f'exec "$gh_py" -I -c {_EXEC_PYTHON_LAUNCHER} "$1" "$3"; '
+            'elif [ -n "$gh_setsid" ]; then '
+            'set +m; gh_rc=0; "$gh_setsid" /bin/sh -c "$1" "$2" "$3" || gh_rc=$?; exit "$gh_rc"; '
+            "else exit 125; fi; "
+            "}; "
+            f'gh_run {shlex.quote(wrapper)} sh "$1"'
         )
         launch_cmd = f"/bin/sh -c {shlex.quote(prelude)} sh {shlex.quote(command)}"
         process = await connection.create_process(
@@ -380,13 +506,18 @@ def _wrap_search_window(
     ignore_case: bool = False,
 ) -> str:
     # Truncate long matching lines around the match on the remote host while preserving
-    # the producer's POSIX exit status (0/1/2) without bash pipefail.
+    # the producer's POSIX exit status (0/1/2) AND propagating any non-zero awk exit status
+    # without bash pipefail.
     awk_pat = "''" if regex else needle
     icase_env = "GHOSTHAND_ICASE=1 " if (not regex and ignore_case) else ""
     return (
-        f"exec 3>&1; rc=$( ({{ {producer}; echo $? >&4; }} | "
-        f"{icase_env}GHOSTHAND_PATTERN={awk_pat} awk {_SEARCH_AWK_WINDOW} >&3) 4>&1 ); "
-        'exit "$rc"'
+        f'exec 3>&1; rc=$( ( {{ {producer}; echo "P$?" >&4; }} | '
+        f"{{ {icase_env}GHOSTHAND_PATTERN={awk_pat} awk {_SEARCH_AWK_WINDOW} >&3; "
+        'arc=$?; [ "$arc" -eq 0 ] || echo "A$arc" >&4; } ) 4>&1 ); '
+        'gh_p=""; gh_a=""; '
+        'for gh_tok in $rc; do case "$gh_tok" in A*) gh_a=${gh_tok#A};; P*) gh_p=${gh_tok#P};; esac; done; '
+        'if [ -n "$gh_a" ]; then exit "$gh_a"; fi; '
+        'exit "${gh_p:-2}"'
     )
 
 
@@ -717,6 +848,143 @@ _GIT_GREP_CAPABILITY_PROBE = (
     'git_nocol=""; '
     """case "$(git grep -h 2>&1)" in *--column*|*'--[no-]column'*) git_nocol=--no-column;; esac; """
 )
+# Probe real grep -I (BusyBox 1.30.1 accepts -I as a no-op and still matches text before NUL),
+# -Z (--null filename separator), and awk NUL-byte preservation (BusyBox awk truncates at '\0')
+# with zero extra SSH round-trips.
+_GREP_CAPABILITY_PROBE = (
+    "gh_gbin=0; gh_gi=''; "
+    "if printf 'a\\n' | grep -I -F -e a >/dev/null 2>&1; then "
+    "printf 'a\\000b\\n' | grep -I -F -e a >/dev/null 2>&1; "
+    "[ $? -eq 1 ] && gh_gbin=1 && gh_gi=-I; fi; "
+    "gh_awknul=0; "
+    "printf 'a\\0001:x\\n' | "
+    """awk 'BEGIN{n="\\0"}{if(index($0,n)==2) ok=1} END{exit (ok?0:1)}' >/dev/null 2>&1 && gh_awknul=1; """
+    "gh_gz=0; "
+    'if [ "$gh_awknul" -eq 1 ] && printf \'ok\\n\' | grep -Z -n -H -F -e ok 2>/dev/null | '
+    """awk 'BEGIN{n=0} index($0,"\\0"){n=1} END{exit (n?0:1)}'; then gh_gz=1; fi; """
+    "gh_binchk=0; "
+    'if [ "$gh_gbin" -eq 0 ] && command -v tr >/dev/null 2>&1 && command -v wc >/dev/null 2>&1; then '
+    "gh_binchk=1; fi; "
+)
+
+
+def _build_grep_search_branch(
+    target: str,
+    *,
+    is_file: bool,
+    effective_hidden: bool,
+    exclude_dotgit: bool,
+    grep_mode: str,
+    grep_icase: str,
+    needle: str,
+    regex: bool,
+    ignore_case: bool,
+    frame_sep: str,
+) -> str:
+    q_target = shlex.quote(target)
+    q_sep = shlex.quote(frame_sep)
+    awk_pat = "''" if regex else needle
+    icase_val = "1" if (not regex and ignore_case) else "0"
+    icase_env = "GHOSTHAND_ICASE=1 " if (not regex and ignore_case) else ""
+    if is_file:
+        # Single-file search always runs the zero-NUL single-pass awk window+framer (gawk/mawk/busybox-awk safe).
+        return (
+            f"{_GREP_CAPABILITY_PROBE}"
+            f"( f={q_target}; "
+            'if [ "$gh_gbin" -eq 0 ] && [ -r "$f" ]; then '
+            '[ "$gh_binchk" -eq 1 ] || exit 2; '
+            'n1=$(LC_ALL=C wc -c < "$f" 2>/dev/null) || exit 2; '
+            'case "$n1" in *[0-9]*) ;; *) exit 2;; esac; '
+            'brc=$( ( { LC_ALL=C tr -d \'\\000\' < "$f" 2>/dev/null; echo "T$?" >&7; } | '
+            '{ n2=$(LC_ALL=C wc -c 2>/dev/null); wrc=$?; set -- $n2; echo "W$wrc" >&7; echo "N$1" >&7; } ) 7>&1 ); '
+            'gh_t=""; gh_w=""; gh_n2=""; '
+            'for gh_tok in $brc; do case "$gh_tok" in T*) gh_t=${gh_tok#T};; W*) gh_w=${gh_tok#W};; N*) gh_n2=${gh_tok#N};; esac; done; '
+            '[ "$gh_t" = "0" ] && [ "$gh_w" = "0" ] || exit 2; '
+            'case "$gh_n2" in *[0-9]*) ;; *) exit 2;; esac; '
+            "[ $((n1 + 0)) -eq $((gh_n2 + 0)) ] || exit 1; "
+            "fi; "
+            "exec 5>&1; "
+            f'rc=$( ( {{ grep -n ${{gh_gi:+"$gh_gi"}} {grep_mode}{grep_icase} -e {needle} -- "$f"; echo "P$?" >&6; }} | '
+            f'{{ GH_F="$f" GH_SEP={q_sep} {icase_env}GHOSTHAND_PATTERN={awk_pat} awk {_SEARCH_AWK_GREP_WINDOW} >&5; '
+            'arc=$?; [ "$arc" -eq 0 ] || echo "A$arc" >&6; } ) 6>&1 ); '
+            'gh_p=""; gh_a=""; '
+            'for gh_tok in $rc; do case "$gh_tok" in A*) gh_a=${gh_tok#A};; P*) gh_p=${gh_tok#P};; esac; done; '
+            'if [ -n "$gh_a" ]; then exit "$gh_a"; fi; '
+            'exit "${gh_p:-2}" )'
+        )
+    if not effective_hidden:
+        find_prune = "-path '*/.*' -prune -o "
+    elif exclude_dotgit:
+        find_prune = "-path '*/.git' -prune -o "
+    else:
+        find_prune = ""
+    fast_batch = shlex.quote(
+        f'grep -Z -n -H -I {grep_mode}{grep_icase} -e "$GH_PAT" -- "$@" >&5; '
+        "case $? in 0) echo M;; 1) ;; *) exit 1;; esac"
+    )
+    fast_producer = (
+        f"( GH_PAT={needle}; export GH_PAT; exec 5>&1; "
+        f"gh_sig=$( find {q_target} {find_prune}-type f -exec /bin/sh -c {fast_batch} sh {{}} + 3>&- 4>&-; "
+        "[ $? -eq 0 ] || echo E ); "
+        'case "$gh_sig" in *E*) exit 2;; *M*) exit 0;; *) exit 1;; esac )'
+    )
+    fast_cmd = _wrap_search_window(
+        fast_producer, needle, regex=regex, ignore_case=ignore_case
+    )
+    portable_batch = shlex.quote(
+        "gh_m=0; gh_e=0; "
+        'for f in "$@"; do '
+        'if [ "$GH_GBIN" -eq 0 ] && [ -r "$f" ]; then '
+        'if [ "$GH_BINCHK" -eq 0 ]; then gh_e=1; continue; fi; '
+        'n1=$(LC_ALL=C wc -c < "$f" 2>/dev/null) || { gh_e=1; continue; }; '
+        'case "$n1" in *[0-9]*) ;; *) gh_e=1; continue;; esac; '
+        'brc=$( ( { LC_ALL=C tr -d \'\\000\' < "$f" 2>/dev/null; echo "T$?" >&7; } | '
+        '{ n2=$(LC_ALL=C wc -c 2>/dev/null); wrc=$?; set -- $n2; echo "W$wrc" >&7; echo "N$1" >&7; } ) 7>&1 ); '
+        'gh_t=""; gh_w=""; gh_n2=""; '
+        'for gh_tok in $brc; do case "$gh_tok" in T*) gh_t=${gh_tok#T};; W*) gh_w=${gh_tok#W};; N*) gh_n2=${gh_tok#N};; esac; done; '
+        'if [ "$gh_t" = "0" ] && [ "$gh_w" = "0" ]; then '
+        'case "$gh_n2" in *[0-9]*) ;; *) gh_e=1; continue;; esac; '
+        'else gh_e=1; continue; fi; '
+        "[ $((n1 + 0)) -eq $((gh_n2 + 0)) ] || continue; "
+        "fi; "
+        f'rc=$( ( {{ grep -n ${{GH_GI:+"$GH_GI"}} {grep_mode}{grep_icase} -e "$GH_PAT" -- "$f"; echo "P$?" >&6; }} | '
+        f'{{ GH_F="$f" awk {_SEARCH_AWK_GREP_WINDOW} >&5; '
+        'arc=$?; [ "$arc" -eq 0 ] || echo "A$arc" >&6; } ) 6>&1 ); '
+        'gh_p=""; gh_a=""; '
+        'for gh_tok in $rc; do case "$gh_tok" in A*) gh_a=${gh_tok#A};; P*) gh_p=${gh_tok#P};; esac; done; '
+        'if [ -n "$gh_a" ]; then gh_e=1; '
+        'else case "$gh_p" in 0) gh_m=1;; 1) ;; *) gh_e=1;; esac; fi; '
+        "done; "
+        '[ "$gh_m" -eq 1 ] && echo M; exit "$gh_e"'
+    )
+    portable_cmd = (
+        f"( GH_PAT={needle}; GH_GBIN=$gh_gbin; GH_BINCHK=$gh_binchk; GH_GI=$gh_gi; "
+        f"GH_SEP={q_sep}; GHOSTHAND_PATTERN={awk_pat}; GHOSTHAND_ICASE={icase_val}; "
+        "export GH_PAT GH_GBIN GH_BINCHK GH_GI GH_SEP GHOSTHAND_PATTERN GHOSTHAND_ICASE; "
+        "exec 5>&1; "
+        f"gh_sig=$( find {q_target} {find_prune}-type f -exec /bin/sh -c {portable_batch} sh {{}} +; "
+        "[ $? -eq 0 ] || echo E ); "
+        'case "$gh_sig" in *E*) exit 2;; *M*) exit 0;; *) exit 1;; esac )'
+    )
+    return (
+        f"{_GREP_CAPABILITY_PROBE}"
+        'if [ "$gh_gbin" -eq 1 ] && [ "$gh_gz" -eq 1 ] && [ "$gh_awknul" -eq 1 ]; then '
+        f"{fast_cmd}; "
+        f"else {portable_cmd}; fi"
+    )
+
+
+def _check_search_backend_exit(exit_code: int | None) -> None:
+    if exit_code == _SEARCH_BACKEND_UNAVAILABLE:
+        raise GhosthandError(
+            "SEARCH_BACKEND_MISSING",
+            "Remote search requires ripgrep (rg), Git, or grep",
+        )
+    if exit_code == _SEARCH_GREP_GLOBS_UNSUPPORTED:
+        raise GhosthandError(
+            "SEARCH_BACKEND_MISSING",
+            "Remote search with globs requires ripgrep (rg) or Git (grep fallback does not support globs)",
+        )
 
 
 def _rg_single_file_producer(
@@ -749,6 +1017,7 @@ def _build_search_command(
     regex: bool,
     ignore_case: bool,
     active_globs: list[str],
+    frame_sep: str | None = None,
 ) -> tuple[str, PurePosixPath]:
     fixed = "" if regex else " -F"
     icase = " -i" if ignore_case else ""
@@ -782,25 +1051,26 @@ def _build_search_command(
             )
         git_rel = rel
         search_cwd = root
+        grep_target = "." if rel == PurePosixPath(".") else f"./{rel}"
+        exclude_dotgit = effective_hidden and ".git" not in rel.parts
     else:
         effective_hidden = include_hidden or any(
             part.startswith(".") and part not in (".", "..") for part in resolved.parts
         )
         hidden = " --hidden" if effective_hidden else ""
-        git_exclude = (
-            " -g '!.git/'"
-            if effective_hidden and ".git" not in resolved.parts
-            else ""
-        )
+        exclude_dotgit = effective_hidden and ".git" not in resolved.parts
+        git_exclude = " -g '!.git/'" if exclude_dotgit else ""
         rg_opts = f'${{rg_req:+"$rg_req"}}{hidden}{glob_opts}{git_exclude}'
         if kind == FILEXFER_TYPE_DIRECTORY:
             rg_producer = f"{rg} {rg_opts} -- {needle} ."
             git_rel = PurePosixPath(".")
             search_cwd = resolved
+            grep_target = "."
         else:
             target_file = shlex.quote(f"./{resolved.name}")
             git_rel = PurePosixPath(resolved.name)
             search_cwd = resolved.parent
+            grep_target = f"./{resolved.name}"
             rg_producer = _rg_single_file_producer(
                 rg, rg_opts, needle, ".", target_file
             )
@@ -823,13 +1093,29 @@ def _build_search_command(
         f"--null -n {git_mode}{git_icase} -I -e {needle} -- {git_pathspecs}"
     )
     git = _wrap_search_window(git_grep, needle, regex=regex, ignore_case=ignore_case)
-    # Prefer Linux rg/git on WSL rather than Windows binaries on DrvFs PATH.
+    if active_globs:
+        grep_branch = f"exit {_SEARCH_GREP_GLOBS_UNSUPPORTED}"
+    else:
+        grep_branch = _build_grep_search_branch(
+            grep_target,
+            is_file=(kind == FILEXFER_TYPE_REGULAR),
+            effective_hidden=effective_hidden,
+            exclude_dotgit=exclude_dotgit,
+            grep_mode=git_mode,
+            grep_icase=git_icase,
+            needle=needle,
+            regex=regex,
+            ignore_case=ignore_case,
+            frame_sep=frame_sep or f"__GHSEP_{uuid4().hex[:12]}__",
+        )
+    # Prefer Linux rg/git/grep on WSL rather than Windows binaries on DrvFs PATH.
     clean_path = getattr(connection, "clean_path", None)
     path_setup = f"export PATH={shlex.quote(clean_path)}; " if clean_path else ""
     command = (
         f"{path_setup}"
         f"if command -v rg >/dev/null 2>&1; then {_RG_CAPABILITY_PROBE}{rg_command}; "
         f"elif command -v git >/dev/null 2>&1; then {_GIT_GREP_CAPABILITY_PROBE}{git}; "
+        f"elif command -v grep >/dev/null 2>&1; then {grep_branch}; "
         f"else exit {_SEARCH_BACKEND_UNAVAILABLE}; fi"
     )
     return command, search_cwd
@@ -849,10 +1135,18 @@ def _parse_search_output(
     max_results: int,
     matches: list[dict[str, Any]],
     seen_matches: set[tuple[str, int]] | None = None,
+    frame_sep: str | None = None,
 ) -> None:
-    # Collect up to max_results+1 records to detect truncation; normalize rg (path\0line:text) and git grep (path\0line\0text).
+    # Collect up to max_results+1 records to detect truncation; normalize rg (path\0line:text),
+    # git grep (path\0line\0text), and zero-NUL portable grep (path<frame_sep>line:text).
+    # Partition by the record separator BEFORE splitting on '\n' so filenames containing LF remain intact.
+    active_sep = (
+        frame_sep
+        if (frame_sep and "\0" not in output and frame_sep in output)
+        else "\0"
+    )
     while output and len(matches) <= max_results:
-        filename, separator, record = output.partition("\0")
+        filename, separator, record = output.partition(active_sep)
         row, newline, output = record.partition("\n")
         if not separator:
             break
@@ -1023,6 +1317,7 @@ async def search(
                 resolved_targets.append((resolved, is_absolute, kind))
 
         details["path"] = str(resolved_targets[0][0])
+        frame_sep = f"__GHSEP_{uuid4().hex[:12]}__"
         if paths is None:
             resolved, is_absolute, kind = resolved_targets[0]
             command, search_cwd = _build_search_command(
@@ -1036,15 +1331,12 @@ async def search(
                 regex=regex,
                 ignore_case=ignore_case,
                 active_globs=active_globs,
+                frame_sep=frame_sep,
             )
             result = await run_command(
                 project, connection, command, search_cwd, timeout=30, search=True
             )
-            if result["exit_code"] == _SEARCH_BACKEND_UNAVAILABLE:
-                raise GhosthandError(
-                    "SEARCH_BACKEND_MISSING",
-                    "Remote search requires ripgrep (rg) or Git",
-                )
+            _check_search_backend_exit(result["exit_code"])
             output = result.pop("stdout")
             truncated = result.pop("stdout_truncated")
             matches: list[dict[str, Any]] = []
@@ -1060,6 +1352,7 @@ async def search(
                 ignore_case=ignore_case,
                 max_results=max_results,
                 matches=matches,
+                frame_sep=frame_sep,
             )
             if not matches and not truncated and result["exit_code"] == 0:
                 result["exit_code"] = 1
@@ -1092,15 +1385,12 @@ async def search(
                 regex=regex,
                 ignore_case=ignore_case,
                 active_globs=active_globs,
+                frame_sep=frame_sep,
             )
             target_result = await run_command(
                 project, connection, command, search_cwd, timeout=30, search=True
             )
-            if target_result["exit_code"] == _SEARCH_BACKEND_UNAVAILABLE:
-                raise GhosthandError(
-                    "SEARCH_BACKEND_MISSING",
-                    "Remote search requires ripgrep (rg) or Git",
-                )
+            _check_search_backend_exit(target_result["exit_code"])
             total_duration_ms += target_result["duration_ms"]
             last_process_state = target_result["process_state"]
             target_output = target_result.pop("stdout")
@@ -1127,6 +1417,7 @@ async def search(
                 max_results=max_results,
                 matches=matches,
                 seen_matches=seen_matches,
+                frame_sep=frame_sep,
             )
             if target_result["exit_code"] not in (0, 1):
                 failed_result = target_result
