@@ -15,7 +15,7 @@ CLI 与 MCP Server 默认从当前目录（或 CLI `-C <目录>`）向上查找 
   - `-C <dir>` / `--project-dir <dir>`（默认 `.`）：必须指向**已存在的本地目录**（不存在或指向普通文件时直接报 `INVALID_ARGUMENT`，不会静默向上匹配父目录）；从该目录向上查找 `.ghosthand.env`，并在项目根目录回退读取 `.env`。
   - `--env-file <path>`（与 `-C`/`--project-dir` 互斥，适用于所有项目子命令）：相对路径按调用方当前工作目录解析，**仅读取该单一 UTF-8 文件**（绝不合并 `.ghosthand.env` 或 `.env`），在 Daemon 中按文件路径独立池化会话与输出缓存（同一目录下多个配置文件互不干扰），文件修改后自动热重载，且符号链接会先解析至真实目标文件的父目录再校验 `sudo_projects`。
 
-切勿将 `.ghosthand.env`、`.env` 或自定义目标 env 文件提交到 Git。
+切勿将 `.ghosthand.env`、`.env` 或自定义目标 env 文件提交到 Git；自定义 env 文件应加入 `.gitignore` 或存放在仓库外目录。
 
 ### 环境变量一览
 
@@ -55,12 +55,92 @@ CLI 与 MCP Server 默认从当前目录（或 CLI `-C <目录>`）向上查找 
 
 ## 路径策略、文件操作与输出行为
 
-- 相对与绝对路径：相对 POSIX 路径基于 `REMOTE_PROJECT_ROOT` 解析（阻止 `..` 与符号链接越界）；默认也允许在 `stat`、`ls`、`read`、`search`、`pull`、`write`、`patch`、`push`、`sync` 与 `--cwd` 中使用不含 `..`、`\`、`\0` 的显式绝对 POSIX 路径，受远端 Linux 用户系统权限约束。当启用 `SSH_RESTRICT_TO_ROOT=1` 或配置了非空 `SSH_READONLY_ROOTS` / `SSH_WRITABLE_ROOTS` 时，仅限制文件工具路径与命令起始 `--cwd`（不限制命令内部自身的文件访问，访问边界仍由远端 Linux 用户权限决定）：项目内文件应使用相对路径，显式绝对路径必须命中该操作对应白名单的规范化根目录（即使绝对路径指向 `REMOTE_PROJECT_ROOT` 内部也需匹配白名单）。`ls` 与 `search` 在项目内返回相对路径，在查询显式绝对路径或白名单目录时返回绝对 POSIX 路径。
-- 元数据探测、安全写入、目录同步与传输进度：`stat`（`ghosthand stat <path> [--no-sha256] [--json]` / MCP `ssh_stat(rel_path, include_sha256=True)`）轻量探测远端路径存在性、类型、大小、权限、数字与解析后的属主/属组（`uid`/`gid`、`user`/`group`，CLI 展示为 `uid=995(user) gid=994(group)`，SSH 按会话缓存并与哈希合并探测，WSL 进程内解析）、修改时间及常规文件可选 `sha256`，无需将文件内容读入输出预算。`write`、`patch`、`push`、`sync` 均要求常规文件、拒绝目标符号链接、经同目录 `0o600` 临时文件原子重命名提交；新建远端文件默认权限设为 `0644`（未传 `--mode` 时 `sync` 会保留本地可执行位为 `0755`），覆盖已有常规文件时保留原 `uid`/`gid` 与原权限（`push` 与 `sync` 亦支持 `--mode 0644` 显式八进制权限）。其中 `patch` 强制要求传入目标文件当前 `sha256`（`--sha256` / `expected_sha256`）；`write` 在显式传入 `--sha256`（`expected_sha256`）或 `--create-only`（`create_only`）时启用并发/防覆盖保护；`push` 支持 `--sha256`、`--create-only` 或显式 `--force`。`pull`、`push`（SSH 大文件自动启用 6 路 SFTP 偏移滑动窗口流水线）与 `sync`（`ghosthand sync <local_dir> <remote_dir> [--delete] [--dry-run] [--exclude GLOB]... [--chown USER:GROUP] [--mode 0644] [--concurrency 4] [--progress | --no-progress]`）在 SSH 和 WSL（`wsl_fs.py`）下均支持流式传输与 SHA-256 校验（仅限 CLI/Daemon，MCP 保持纯远端操作）：`sync` 严格保证 `created -> updated -> deleted` 三阶段顺序（仅大小写碰撞旧文件在 `--delete` 下前置移除），通过 `deleted_dirs` 报告计划或实际移除的空目录（文本模式下非空时输出 `deleted_dirs=N` 与 `- <dir>/`），多文件 SSH 优先走单通道远端流式接收器（`dir_fd` 锚定、提交前 `fchown`/`fchmod`），回退有界并发 SFTP（`--concurrency 1..16`，默认 `4`），`--json` 返回 `transfer_mode`（`stream`/`sftp`/`none`），`--dry-run` 支持断连取消；进度心跳与摘要统一采用自适应 IEC 二进制单位（`B`/`KiB`/`MiB`/`GiB`）向 `stderr` 节流输出（`--progress` 显式开启；`--no-progress` 与 `--json` 保持静默）。前置校验错误在建连前以规范化 `REMOTE_PROJECT_ROOT` 或规范化绝对路径格式化 `details["path"]`，建连后更新为远端 `realpath`。`pull` 下载到本地磁盘时不保留远端 `uid`/`gid` 与权限，省略 `local_path` 或传入目录时按远端文件名保存，未传 `--force` 拒绝覆盖本地已有文件。
-- 文本读取、批量读取与补丁：`read` 默认读取 200 行窗口（`--end-line` 可选），非 LF 文件标注 `eol=crlf`/`mixed`，支持 `--max-chars N`（`>= 100`，默认 `SSH_MAX_OUTPUT_CHARS`，按次可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)` 并在钳制时通过 `max_chars_clamped_from` 与文本头显式提示），严格要求 32 MiB 以内无 NUL 的 UTF-8 文本（`FILE_TOO_LARGE`、`BINARY_FILE`、`NON_UTF8_FILE`、`IS_A_DIRECTORY`）。传入多个路径（`ghosthand read <path...> [--start-line N] [--end-line M] [-n] [--max-chars N]` / MCP `ssh_read_files(files, max_chars=None)`，支持 1–20 个含 `path` 及可选 `start_line`/`end_line` 的对象，`max_chars >= 100`，默认 `SSH_MAX_OUTPUT_CHARS`，可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)` 并在钳制时显式提示）时按请求顺序共享总字符预算，一次返回多个文件片段及各自全文件 `sha256`；非法批量参数整批报 `INVALID_ARGUMENT` / `PATH_OUTSIDE_ROOT`，而运行时单个文件读取报错仅记录在 `files[].ok=false` / `error_code` / `message` 与顶层 `failed` 中（MCP 顶层 `isError=False`；CLI 在 `stdout` 输出全部条目并在 `failed > 0` 时退出码 1），命中共享预算截断时按行边界对齐（仅首行超出预算时回退按字符切分），受影响条目置 `budget_exhausted=True` 并保留 `sha256` 元数据。尾部模式（`--tail-lines` 1–100,000、反向扫描最多 4 MiB，或 `--tail-bytes` 1–4 MiB；仅限单文件，两者互斥且不可与 `--start-line`/`--end-line`/`-n` 共用；支持 `--max-chars`）以偏移读取绕过 32 MiB 全量限制、容错 UTF-8 解码（跳过偏移边界截断续字节，仍拒绝 `BINARY_FILE`）、返回 `mode="tail"`、`file_size`、`byte_offset`、`bytes_read`、`lines_returned`、`max_chars` 与 `sha256=None`（文本输出为 `sha256=none`，不可用于 `patch`），超预算截断时优先保留最新末尾内容。`patch` 拒绝二进制/超大文件，`PATCH_MATCH_FAILED` 报告实际命中次数及行尾不匹配，`--unified` 会自动将输入 CRLF 规范为 LF 以支持单文件多 hunk unified diff（仅适用于远端 LF 文件；修改远端 `eol=crlf` 文件请使用 JSON 编辑数组或 `--old-b64`/`--new-b64`）。CLI 的 `--old`、`--new`、`--content`、`-e`/`--pattern`、`-g`/`--glob` 与 `--input` 均可直接传递以 `-` 开头的值（无需写成 `=`）。
-- 流输出、标准输入、LF 保真、截断与退出码：CLI 默认输出清爽文本，Windows 下按原始远端 LF 输出 `stdout` 与 `stderr`（不做 `\r\n` 转换，也不会产生 `\r\r\n`）；`--json` 按当前输出流编码输出结构化 JSON（流支持时保留 UTF-8 字符，仅对不可编码字符做合法 JSON 转义；`argparse` 参数语法错误仍按标准用法文本输出）。CLI 会先刷新 `stdout` 再输出 `stderr`。默认分离 stdout/stderr（`--json` 下同样分离）；向 `exec` 传 `--merge-stderr`（或 MCP `ssh_exec` 传 `merge_stderr=True`）可在 PGID 握手后于远端按时间顺序合并 `stderr` 到 `stdout`（`2>&1`）。`exec` 与 `job start` 均优先通过远端 POSIX 兼容登录 Shell（`$SHELL` 为可执行 `bash`/`zsh`/`dash`/`sh`/`ksh` 等时启用，否则回退 `/bin/sh`）执行命令。`exec` 可通过 `--input`、`--input-stdin`、`--input-stdin-b64` 或 `--input-file`（MCP 为 `stdin`）向远端命令传入独立 UTF-8 标准输入数据（`--input-stdin`/`--input-stdin-b64` 不可与 `--stdin`/`--stdin-b64` 同用），`--stdin`/`--stdin-b64` 仅用于 Shell 命令本身。Windows PowerShell 下，纯 ASCII 复杂命令/unified diff 以及 PowerShell 7（`pwsh`）可直接走 `--stdin`（CLI 自动去 BOM 并将命令与 `--unified` diff 的 CRLF 转为 LF），仅在 Windows PowerShell 5.1 传非 ASCII 内容或 `write` / `exec --input-*` 需要精确字节时再使用 `--stdin-b64` / `--from-file`。`exec` 仅在发生截断时在 `stdout` 前首行输出 `[truncated ... output_id=...]` 并在底部保留 `[exit_code=...]`（未截断且 `exit_code=0` 时保持纯原始 `stdout`；未截断但 `--max-output-chars` 被钳制时，在 `stderr` 输出一行钳制提示而不污染 `stdout`）；`output` 与 `job status` 均在正文前首行输出 `# ...` 分页/状态头并在底部保留 `[...]`（`--length` 被钳制时在头尾同步标注）。截断后的 `exec` 输出与 `output`/`job status` 分页（含 `job status --tail-lines`）均按行边界对齐（仅当单行超预算时回退字符偏移；`job status` 同时对齐独立 `\r`，除 `length=1` 直接落在 `\r\n` 上外绝不拆分 CRLF）。`output --omitted-only` 仅分页读取中间省略段（`stdout_omitted_offset..stdout_omitted_end`），不重复已显示的头尾（`--length` 默认 `min(8000, SSH_MAX_OUTPUT_CHARS)`，显式传参可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`）。报错以 `ERROR [<error_code>]: <message>`（或 `--json` 错误对象）输出到 `stderr` 并返回非零退出码；`exec`/`sudo` 透传远端退出码，脚本若需无歧义区分远端退出码与 ghosthand 自身报错应使用 `--json` 或 MCP。
+### 路径策略
+
+- 相对路径：POSIX 相对路径基于 `REMOTE_PROJECT_ROOT` 解析，阻止 `..` 与符号链接越界。
+- 绝对路径：默认允许在 `stat`、`ls`、`read`、`search`、`pull`、`write`、`patch`、`push`、`sync` 与 `--cwd` 中使用不含 `..`、`\`、`\0` 的显式绝对 POSIX 路径，受远端 Linux 用户系统权限约束。
+- 白名单限制：启用 `SSH_RESTRICT_TO_ROOT=1` 或配置非空 `SSH_READONLY_ROOTS` / `SSH_WRITABLE_ROOTS` 后，项目内文件应使用相对路径，显式绝对路径必须命中该操作对应白名单的规范化根目录（即使绝对路径指向 `REMOTE_PROJECT_ROOT` 内部也需匹配白名单）。
+- 限制范围：白名单仅限制文件工具路径与命令起始 `--cwd`，不限制命令内部自身的文件访问，访问边界仍由远端 Linux 用户权限决定。
+- 返回路径：`ls` 与 `search` 在项目内返回相对路径，在查询显式绝对路径或白名单目录时返回绝对 POSIX 路径。
+- 报错路径：前置校验错误在建连前以规范化 `REMOTE_PROJECT_ROOT` 或规范化绝对路径格式化 `details["path"]`，建连后更新为远端 `realpath`。
+
+### 读取与搜索
+
+- 元数据探测：`ghosthand stat <path> [--no-sha256] [--json]`（MCP `ssh_stat(rel_path, include_sha256=True)`）轻量探测远端路径存在性、类型、大小、权限、数字与解析后的属主/属组（`uid`/`gid`、`user`/`group`，CLI 展示为 `uid=995(user) gid=994(group)`，SSH 按会话缓存并与哈希合并探测，WSL 进程内解析）、修改时间及常规文件可选 `sha256`，无需将文件内容读入输出预算。
+- 单文件 `read`：默认读取 200 行窗口（`--end-line` 可选），非 LF 文件标注 `eol=crlf`/`mixed`；严格要求 32 MiB 以内无 NUL 的 UTF-8 文本（否则报 `FILE_TOO_LARGE`、`BINARY_FILE`、`NON_UTF8_FILE`、`IS_A_DIRECTORY`）。
+- 读取预算：单文件、批量与尾部模式均支持 `--max-chars N`（`>= 100`，默认 `SSH_MAX_OUTPUT_CHARS`），按次可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，钳制时通过 `max_chars_clamped_from` 与文本头显式提示。
+- 批量 `read`：`ghosthand read <path...> [--start-line N] [--end-line M] [-n] [--max-chars N]`（MCP `ssh_read_files(files, max_chars=None)`，支持 1–20 个含 `path` 及可选 `start_line`/`end_line` 的对象）按请求顺序共享总字符预算，一次返回多个文件片段及各自全文件 `sha256`。
+- 批量错误隔离：非法批量参数整批报 `INVALID_ARGUMENT` / `PATH_OUTSIDE_ROOT`；运行时单个文件读取报错仅记录在 `files[].ok=false` / `error_code` / `message` 与顶层 `failed` 中（MCP 顶层 `isError=False`；CLI 在 `stdout` 输出全部条目并在 `failed > 0` 时退出码 1）。
+- 批量截断：命中共享预算时按行边界对齐（仅首行超出预算时回退按字符切分），受影响条目置 `budget_exhausted=True` 并保留 `sha256` 元数据。
+- 尾部模式：`--tail-lines`（1–100,000，反向扫描最多 4 MiB）或 `--tail-bytes`（1–4 MiB）仅限单文件，两者互斥且不可与 `--start-line`/`--end-line`/`-n` 共用。以偏移读取绕过 32 MiB 全量限制，容错 UTF-8 解码（跳过偏移边界截断续字节，仍拒绝 `BINARY_FILE`），超预算截断时优先保留最新末尾内容。
+- 尾部返回字段：`mode="tail"`、`file_size`、`byte_offset`、`bytes_read`、`lines_returned`、`max_chars` 与 `sha256=None`（文本输出为 `sha256=none`，不可用于 `patch`）。
+- `search` 参数：CLI 可传多个位置路径（如 `ghosthand search "pattern" src app.py`），MCP/Daemon 使用 `paths` 列表（与非默认 `sub_path` 互斥）；以 `-` 开头的模式用 `-e`/`--pattern` 或 `--` 传入。
+- `search` 后端：优先 `rg`，回退 `git grep`，并在同一条远端命令内自动探测旧版本支持的参数（无额外 SSH 往返），二者均遵循忽略规则；两者均缺失时回退第三级 `grep`（兼容 GNU 与 BusyBox `grep`/`awk`，不遵循 `.gitignore`，传入 `-g`/`--glob`（MCP `globs`）时报 `SEARCH_BACKEND_MISSING`）。
+
+### 写入与补丁
+
+- 原子写入：`write`、`patch`、`push`、`sync` 均要求常规文件、拒绝目标符号链接，经同目录 `0o600` 临时文件原子重命名提交。
+- 权限与属主：新建远端文件默认权限为 `0644`；覆盖已有常规文件时尽量保留原 `uid`/`gid` 与原权限。`push` 与 `sync` 支持用 `--mode 0644` 显式指定八进制权限；`sync` 的可执行位规则见[传输与同步](#传输与同步)。
+- 覆盖保护：`patch` 强制要求传入目标文件当前 `sha256`（`--sha256` / `expected_sha256`）；`write` 默认允许覆盖，传入 `--sha256`（`expected_sha256`）或 `--create-only`（`create_only`）时启用并发/防覆盖保护；`push` 默认覆盖远端常规文件，支持 `--sha256`、`--create-only` 或仅用于显式标明默认行为的 `--force`（三者互斥）。
+- `patch` 匹配：拒绝二进制/超大文件，`PATCH_MATCH_FAILED` 报告实际命中次数及行尾不匹配。
+- `patch` 单处编辑：`--old`/`--old-b64` 搭配 `--new`/`--new-b64`/`--delete`，可自由组合；`*-b64` 传递精确 UTF-8 字节。
+- `patch --unified`：搭配 `--stdin`、`--stdin-b64` 或 `--edits-file` 传入单文件多 hunk unified diff，自动将输入 CRLF 规范为 LF，仅适用于远端 LF 文件；修改远端 `eol=crlf` 文件请使用 JSON 编辑数组或 `--old-b64`/`--new-b64`。
+
+```powershell
+# 纯 ASCII 或 PowerShell 7（pwsh）可直接走 --stdin（PS 5.1 非 ASCII 再用 --stdin-b64）
+@'
+@@
+ context
+-old line
++new line
+'@ | ghosthand patch src/app.py --sha256 $sha --unified --stdin
+```
+
+- 以 `-` 开头的参数值：`--old`、`--new`、`--content`、`-e`/`--pattern`、`-g`/`--glob` 与 `--input` 可直接传递普通的 `-foo` 值；若值恰好是 `--` 或与该子命令的已知选项同名（如 `search -e -i`），须写成 `=` 形式（`-e=-i`）。
+
+### 传输与同步
+
+- 适用范围：`pull`、`push`、`sync` 仅限 CLI/Daemon（MCP 保持纯远端操作），在 SSH 和 WSL（`wsl_fs.py`）下均支持任意二进制或大文件的流式传输与 SHA-256 校验。
+- 大文件加速：SSH `pull`/`push` 大文件自动启用 6 路 SFTP 偏移滑动窗口流水线，改善高延迟链路吞吐。
+- `pull`：下载到本地磁盘时不保留远端 `uid`/`gid` 与权限；省略 `local_path` 或传入目录时按远端文件名保存；未传 `--force` 拒绝覆盖本地已有文件。
+- `sync` 用法：`ghosthand sync <local_dir> <remote_dir> [--delete] [--dry-run] [--exclude GLOB]... [--chown USER:GROUP] [--mode 0644] [--concurrency 4] [--progress | --no-progress]`，单向增量同步本地目录到远端。
+- `sync` 扫描范围：不遵循 `.gitignore`，会包含隐藏文件，也不会自动排除 `.ghosthand.env` 等敏感文件（用 `--exclude` 排除）；本地符号链接与目录联接会跳过并计入 `skipped_symlinks`。
+- `sync` 预览：执行前先用 `--dry-run --json` 核对完整清单（文本输出最多列出 20 条变更），`--dry-run` 支持断连取消；`--delete` 会删除本地不存在的远端文件，命中 `--exclude` 的远端内容保留。
+- `sync` 可执行位：未传 `--mode` 时，Linux/macOS 端新建文件保留本地可执行位为 `0755`；Windows 端无法识别可执行位，新建文件一律为 `0644`，需可执行时传 `--mode 0755`。
+- `sync` 阶段顺序：严格保证 `created -> updated -> deleted` 三阶段（仅大小写碰撞旧文件在 `--delete` 下前置移除），并通过 `deleted_dirs` 报告计划或实际移除的空目录（文本模式下非空时输出 `deleted_dirs=N` 与 `- <dir>/`）。
+- `sync` 传输方式：多文件 SSH 优先走单通道远端流式接收器（`dir_fd` 锚定、提交前 `fchown`/`fchmod`），回退有界并发 SFTP（`--concurrency 1..16`，默认 `4`）；`--json` 返回 `transfer_mode`（`stream`/`sftp`/`none`）。
+- 传输进度：进度心跳与摘要统一采用自适应 IEC 二进制单位（`B`/`KiB`/`MiB`/`GiB`）向 `stderr` 节流输出，默认在耗时达到 2 秒或大小达到 5 MiB 时显示；`--progress` 强制显示，`--no-progress` 与 `--json` 保持静默。
+
+### 命令执行与标准输入
+
+- 执行 Shell：`exec` 与 `job start` 均优先通过远端 POSIX 兼容登录 Shell（`$SHELL` 为可执行 `bash`/`zsh`/`dash`/`sh`/`ksh` 等时启用，否则回退 `/bin/sh`）执行命令。
+- 命令来源：`--stdin`/`--stdin-b64`/`--command-b64`/`--from-file` 仅用于传入 Shell 命令本身。
+- 标准输入数据：`exec` 可通过 `--input`、`--input-stdin`、`--input-stdin-b64` 或 `--input-file`（MCP 为 `stdin`）向远端命令传入独立 UTF-8 数据；`--input-stdin`/`--input-stdin-b64` 不可与 `--stdin`/`--stdin-b64` 同用。
+- PowerShell 直接管道：纯 ASCII 复杂命令（含 `$`、`{{...}}`、混合引号、`awk`/`jq` 或管道 `|`）与 unified diff，以及 PowerShell 7（`pwsh`，默认 UTF-8 无 BOM）的内容，可直接用 here-string 走 `--stdin`，无需 Base64；CLI 自动去 BOM 并将命令与 `--unified` diff 的 CRLF 转为 LF。
+- PowerShell 精确字节：仅在 Windows PowerShell 5.1（`powershell.exe`）传非 ASCII 内容，或 `write` / `exec --input-*` 需要精确字节时，使用 `--stdin-b64`、`--command-b64`、`--input-stdin-b64`，或 `--from-file`、`--input-file`。
+- 合并输出：默认分离 stdout/stderr（`--json` 下同样分离）；向 `exec` 传 `--merge-stderr`（或 MCP `ssh_exec` 传 `merge_stderr=True`）可在 PGID 握手后于远端按时间顺序合并 `stderr` 到 `stdout`（`2>&1`）。
+
+### 输出、分页与退出码
+
+- 文本输出：CLI 默认输出清爽文本，先刷新 `stdout` 再输出 `stderr`；Windows 下两者均按原始远端 LF 输出（不做 `\r\n` 转换，也不会产生 `\r\r\n`）。
+- JSON 输出：`--json` 按当前输出流编码输出结构化 JSON（流支持时保留 UTF-8 字符，仅对不可编码字符做合法 JSON 转义）；`argparse` 参数语法错误仍按标准用法文本输出。
+- `exec` 截断标记：仅在发生截断时于 `stdout` 前首行输出 `[truncated ... output_id=...]` 并在底部保留 `[exit_code=...]`；未截断且 `exit_code=0` 时保持纯原始 `stdout`；未截断但 `--max-output-chars` 被钳制时，在 `stderr` 输出一行钳制提示而不污染 `stdout`。
+- 分页头：`output` 与 `job status` 均在正文前首行输出 `# ...` 分页/状态头并在底部保留 `[...]`（`--length` 被钳制时在头尾同步标注），避免外层终端尾部截断丢失 `output_id`、`next_offset` 或 `state`。
+- 行边界对齐：截断后的 `exec` 输出与 `output`/`job status` 分页（含 `job status --tail-lines`）均按行边界对齐，仅当单行超预算时回退字符偏移；`job status` 同时对齐独立 `\r`，除 `length=1` 直接落在 `\r\n` 上外绝不拆分 CRLF。
+- 续读省略段：`output --omitted-only` 仅分页读取中间省略段（`stdout_omitted_offset..stdout_omitted_end`），不重复已显示的头尾。
+- 按次预算：`exec --max-output-chars` 默认 `SSH_MAX_OUTPUT_CHARS`，`output --length` 与 `job status --length` 默认 `min(8000, SSH_MAX_OUTPUT_CHARS)`；显式传参均可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限时钳制并显式提示。
+- 输出缓存（`output_id`）：`exec` / `ssh_exec` 单流（`stdout`、`stderr`）最多缓存 200,000 个已完成去 ANSI、CR 折叠与凭据脱敏的字符，统一执行 8 条 FIFO 上限与 1 小时（3600 秒）TTL；`stdio` MCP 模式下为服务进程生命周期内的内存缓存。
+- 缓存落盘：Daemon 模式下，缓存按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离存放于 `state_dir()/outputs/<project_hash>/<output_id>.json`（16 位十六进制 SHA-256 作用域哈希、POSIX `0o700` 目录、`0o600` 临时文件原子 `os.replace` 写入、通过 `lstat`/`O_NOFOLLOW` 拒绝符号链接，并自动清理过期条目与陈旧 `.tmp` 文件；磁盘写入失败时平稳降级为内存缓存）。
+- 缓存可用性：`ghosthand output <output_id>` 在 Daemon 重启、`daemon reload`、空闲退出或 Windows Job Object 终止后依然可用；无后台 Daemon 运行时直接在当前进程读取本机磁盘缓存，无需拉起后台 Daemon 或重开 SSH/WSL 会话。
 - 去噪与脱敏：`ssh_exec`、`ssh_sudo_exec`、`ssh_job_status` 与 `ssh_job_list` 自动移除 ANSI CSI/OSC 控制序列、折叠 CR 进度重绘（前台工具），并遮盖标准 PEM 私钥块及常见凭据赋值（`PASSWORD`、`SECRET`、`*_API_KEY`、`GITHUB_TOKEN`、`Bearer `）。
-- 输出分页缓存（`output_id`）：`exec` / `ssh_exec` 单流（`stdout`、`stderr`）最多缓存 200,000 个已完成去 ANSI、CR 折叠与凭据脱敏的字符，统一执行 8 条 FIFO 上限与 1 小时（3600 秒）TTL。Daemon 模式下，缓存按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离落盘于 `state_dir()/outputs/<project_hash>/<output_id>.json`（16 位十六进制 SHA-256 作用域哈希、POSIX `0o700` 目录、`0o600` 临时文件原子 `os.replace` 写入、通过 `lstat`/`O_NOFOLLOW` 拒绝符号链接，并自动清理过期条目与陈旧 `.tmp` 文件；磁盘写入失败时平稳降级为内存缓存）。因此 `ghosthand output <output_id>` 在 Daemon 重启、`daemon reload`、空闲退出或 Windows Job Object 终止后依然可用，且无后台 Daemon 运行时直接在当前进程读取本机磁盘缓存（无需拉起后台 Daemon 或重开 SSH/WSL 会话；`stdio` MCP 模式下保持服务进程生命周期内的内存缓存）。
+- 报错与退出码：报错以 `ERROR [<error_code>]: <message>`（或 `--json` 错误对象）输出到 `stderr` 并返回非零退出码；`exec`/`sudo` 透传远端退出码，脚本若需无歧义区分远端退出码与 ghosthand 自身报错应使用 `--json` 或 MCP。
+
+### 后台任务
+
+- 运行条件：`job start`（`ssh_job_start`）要求远端 Python 3.9+，直接读 `/proc` 而不依赖 `procps`；缺失或版本过低报 `JOB_UNAVAILABLE`。
+- 记录与日志：存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`），保留前 256 KiB 合并日志。远端保存的是原始输出，仅在返回时脱敏，请勿让后台任务打印密钥。
+- 日志查看：`job status` 支持按 `--offset`/`--length` 分页，或用 `--tail-lines` 只看末尾（两种方式互斥）；`--tail-lines` 单次最多返回 `min(SSH_MAX_OUTPUT_CHARS, 16000)` 字符。
+- 清理：`job prune` 默认保留最新 20 条已结束记录，绝不删除运行中任务。
 
 ## 本地 Daemon、安装、Skill 与升级机制
 
@@ -85,10 +165,24 @@ CLI 与 MCP Server 默认从当前目录（或 CLI `-C <目录>`）向上查找 
 
 - 首次调用 CLI（或幂等执行 `ghosthand daemon start [--json]`）时后台拉起 `python -m ghosthand.daemon`（Windows 下优先使用 `pythonw.exe`，不弹控制台窗口且保留交互式桌面以显示 sudo 审批弹窗）。Windows 后台启动会优先尝试附加 `CREATE_BREAKAWAY_FROM_JOB`，使 Daemon 可跨 Agent 单次工具调用保持常驻；若外层 Job Object 禁止脱离（`WinError 5`）则自动干净回退。在阻止 Job 脱离且每次命令结束即回收子进程的严格沙箱中，用户可在外部终端预启动持久 Daemon（`ghosthand daemon start` 或前台 `ghosthand daemon run`）以保持 SSH/WSL 会话常热。
 - 监听 `127.0.0.1` 随机端口，状态目录 `%LOCALAPPDATA%\ghosthand\`（POSIX `state_dir()`：`$XDG_RUNTIME_DIR/ghosthand/` 或 `~/.cache/ghosthand/`；可用 `GHOSTHAND_STATE_DIR` 覆盖）存放 `daemon.json`（端口与随机 token）、单实例锁 `daemon.lock` 以及按项目隔离的 `outputs/<project_hash>/` 输出缓存。
-- 会话按 `(project_root, env_file)` 独立缓存，`.ghosthand.env`/`.env`、显式 `--env-file`、`config.toml` 或 `~/.ssh/config` 变化时自动重建。
-- Daemon 生命周期子命令（`ghosthand daemon <action> [--json]`）：`start` 幂等确保后台 Daemon 运行并返回状态；`status` 显示运行时长、空闲时长、版本、各会话连接状态（`--env-file` 会话同时展示 `env_file`）、`config.toml` 解析/校验报错，并在运行中 Daemon 与已安装代码版本/commit 不一致时提示重启；`reload` 先校验 `config.toml` 再关闭会话池（保留磁盘上的 `output_id` 缓存）；`stop` 关闭后台 Daemon；`run` 在前台运行 Daemon。
+- 会话按 `(project_root, env_file)` 独立缓存，`.ghosthand.env`/`.env`、显式 `--env-file`、`config.toml` 或 `~/.ssh/config` 变化时自动重建。配置变化或执行 `daemon reload` 后，新请求立即使用新会话，旧会话等其在途请求结束后再关闭；`daemon stop` 仍会强制收尾。
+- Daemon 生命周期子命令（`ghosthand daemon <action> [--json]`）：`start` 幂等确保后台 Daemon 运行并返回状态；`status` 显示运行时长、空闲时长、版本、各会话连接状态（`--env-file` 会话同时展示 `env_file`）、`config.toml` 解析/校验报错，并在运行中 Daemon 与已安装代码版本/commit 不一致时提示重启；`reload` 先校验 `config.toml` 再重置会话池（保留磁盘上的 `output_id` 缓存）；`stop` 关闭后台 Daemon；`run` 在前台运行 Daemon。
 - Daemon 空闲超过 `idle_timeout_seconds`（默认 1200 秒 / 20 分钟）后自动退出，请求进行中绝不退出。手动升级后执行 `ghosthand daemon stop`，下次调用即加载新代码。
-- 用户级策略文件：`%APPDATA%\ghosthand\config.toml`（POSIX：`$XDG_CONFIG_HOME/ghosthand/config.toml` 或 `~/.config/ghosthand/config.toml`）。可通过 `ghosthand config path [--json]` 只读查看解析后的真实落盘路径（含 Windows Store Python MSIX 虚拟化路径），或运行 `ghosthand config open [--json]` 在文件缺失时生成默认模板并用外部编辑器打开（优先 `VISUAL`/`EDITOR`，未设置时 Windows 使用默认关联并回退 `notepad.exe`，macOS 使用 `open -t`，Linux 使用 `xdg-open`）。仅当 `enable_sudo = true` 或项目规范化路径命中 `sudo_projects` 时才启用 CLI sudo；CLI 参数、调用方环境变量（含 `SSH_MCP_ENABLE_SUDO`）与项目 `.ghosthand.env` 均无法开启。未知键或非法取值统一报 `CONFIG_INVALID`。
+- 用户级策略文件：`%APPDATA%\ghosthand\config.toml`（POSIX：`$XDG_CONFIG_HOME/ghosthand/config.toml` 或 `~/.config/ghosthand/config.toml`），未知键或非法取值统一报 `CONFIG_INVALID`。
+- 查看与编辑：`ghosthand config path [--json]` 只读查看按当前环境解析后的真实落盘路径（含 Windows Store Python MSIX 虚拟化路径）；`ghosthand config open [--json]` 在文件缺失时生成默认模板并用外部编辑器打开（优先 `VISUAL`/`EDITOR`，未设置时 Windows 使用默认关联并回退 `notepad.exe`，macOS 使用 `open -t`，Linux 使用 `xdg-open`）。运行中 Daemon 实际使用的路径以 `ghosthand daemon status` 显示的 `config` 为准。
+
+```toml
+enable_sudo = false                      # 默认全局关闭；设为 true 为所有项目启用 `ghosthand sudo`
+# sudo_projects = ["D:/work/my-app"]     # 或仅对指定项目根目录启用
+idle_timeout_seconds = 1200              # Daemon 空闲自动退出秒数
+```
+
+CLI sudo 的启用策略：
+
+- 仅当 `enable_sudo = true` 或项目规范化路径命中 `sudo_projects` 时启用。
+- ghosthand 不提供任何用于开启 CLI sudo 的命令行参数、环境变量开关或项目配置项（`SSH_MCP_ENABLE_SUDO` 只对 MCP 生效），策略只从用户级 `config.toml` 读取。
+- `config.toml` 的位置遵循启动 Daemon 时的 `APPDATA`（POSIX 为 `XDG_CONFIG_HOME`）。能以同一用户身份运行的程序可以修改该文件，或换一个位置启动 Daemon，因此这项策略不能防御同一用户下的恶意程序。
+- 无论如何启用，每次提权仍需在桌面窗口审批。
 
 ### 版本诊断与原地更新
 
@@ -116,7 +210,8 @@ CLI 与 MCP Server 默认从当前目录（或 CLI `-C <目录>`）向上查找 
 ## 提权与桌面审批（`sudo`）细节
 
 - 固定无人值守操作：由管理员在目标机为固定封装脚本配置精确 `NOPASSWD` sudoers 规则，通过 `exec` / `ssh_exec` 调用 `sudo -n`。
-- 临时 root 命令（`ghosthand sudo` / `ssh_sudo_exec`）：要求带 `tkinter` 的交互式 Windows 桌面，通过 `config.toml`（CLI）或 MCP 客户端进程环境 `SSH_MCP_ENABLE_SUDO=1`（MCP）启用。Agent 提交绝对路径 `argv` 数组，本机弹窗（跟随 Windows 深/浅色主题，默认置顶显示并定时保持置顶而不抢占键盘焦点，未激活时闪烁任务栏图标）显示真实目标（`user@host:port` 或 `wsl:<user>@<distro>`）、`cwd`、`argv` 与超时供人工核对。
+- 临时 root 命令（`ghosthand sudo` / `ssh_sudo_exec`）：要求带 `tkinter` 的交互式 Windows 桌面，通过 `config.toml`（CLI）或 MCP 客户端进程环境 `SSH_MCP_ENABLE_SUDO=1`（MCP）启用。Agent 提交绝对路径 `argv` 数组，本机弹窗（跟随 Windows 深/浅色主题，默认置顶显示并定时保持置顶而不抢占键盘焦点，未激活时闪烁任务栏图标）显示真实目标（`user@host:port` 或 `wsl:<user>@<distro>`）、`cwd`、`argv` 与超时供人工核对。CLI 的启用策略与边界见[本地 Daemon 与 `config.toml`](#本地-daemon-与-configtoml)。
+- CLI 审批提示：默认文本模式下，弹窗打开后向 `stderr` 输出 `[ghosthand] waiting for Windows sudo approval (timeout 120s)...`，批准后输出 `[ghosthand] sudo approved; running remote command...`；`--json` 模式不输出这些提示，`stderr` 保持纯 JSON。
 - 普通用户：使用 `/usr/bin/sudo -k -S` 随机提示令牌与 `/bin/sh` 放行门控（已在 Ubuntu 22.04、`!use_pty`、单密码 `pam_unix`、无首次 lecture 下验证；不支持 MFA/PTY 交互）。
 - WSL 默认 `root`（`uid=0`）：仍需在 Windows 窗口人工点击批准（隐藏密码框、初始焦点在 Cancel、禁用回车误批准），随后经 `/bin/sh` 门控直接执行。
 - 状态不确定处理：返回 `process_state=unknown`、超时或取消后，请先通过只读命令核查目标状态再决定是否重试。
@@ -125,11 +220,21 @@ CLI 与 MCP Server 默认从当前目录（或 CLI `-C <目录>`）向上查找 
 
 SSH 与 WSL 模式共用全部 `ssh_*` 工具名（远端 CLI 命令与 MCP 工具对应：`info`、`stat` -> `ssh_stat`、`ls`、`search`、`read` -> `ssh_read_file` / `ssh_read_files`、`write`、`patch`、`exec`、`output`、`job start|status|kill|list|prune`、`sudo`；`pull`/`push`/`sync` 仅限 CLI/Daemon）。常规响应默认在 `structuredContent` 返回完整结构，并在 `content` 同步输出完整 JSON（设为 `SSH_MCP_COMPAT_FULL_CONTENT=0` 可将常规响应的 `content` 精简为单行摘要），同时回显 `request_id` 与 `target`。参数校验失败与结构化工具错误（包括 `ssh_sudo_exec` 在常规负载中携带 `error_code` 时）均标记 `isError=True`，且校验/异常错误始终在 `content` 中保留完整 JSON 文本。
 
+### 客户端配置
+
+在支持以项目目录作为 `cwd` 启动服务的 MCP 客户端中全局配置一次即可：服务在首次调用 `ssh_*` 工具时才从 `cwd` 向上查找 `.ghosthand.env`（并回退 `.env`），普通本地项目不受影响。若只固定连接单一目标，也可以在客户端配置块中写静态 `env`。标准 `mcpServers` JSON 见 [README](../README.zh-CN.md#mcp-server兼容模式)，Codex CLI（`~/.codex/config.toml`）写法如下：
+
+```toml
+[mcp_servers.ghosthand]
+command = "D:/ghosthand/.venv/Scripts/python.exe"
+args = ["D:/ghosthand/server.py"]
+```
+
 ### 工具一览
 
 | 工具 | 签名 | 用途 |
 | --- | --- | --- |
-| `ssh_info` | `()` | 单次只读往返概览 `target`、`transport`、`mode`（`remote-workspace` / `ops-target`）、`mode_explicit`（及可选 `hint`）、解析后 `root`/`configured_root`、`root_exists`、`root_writable`、路径策略、`sudo_enabled`、`output_limit`、`hostname`、`user`、`uid`、`gid`、`is_root`、`os`、`kernel`、`shell`、`tools`（`rg`、`git`、`grep`、`python3`、`sudo`）及 `wsl_distro`（WSL 模式） |
+| `ssh_info` | `()` | 单次只读往返概览 `target`、`transport`、`mode`（`remote-workspace` / `ops-target`）、`mode_explicit`（未显式配置模式且本地疑似源码仓库时，另以 `hint` 提示可改用 `ops-target`）、解析后 `root`/`configured_root`、`root_exists`、`root_writable`、路径策略、`sudo_enabled`、`output_limit`、`hostname`、`user`、`uid`、`gid`、`is_root`、`os`、`kernel`、`shell`、`tools`（`rg`、`git`、`grep`、`python3`、`sudo`）及 `wsl_distro`（WSL 模式） |
 | `ssh_stat` | `(rel_path, include_sha256=True)` | 探测远端路径是否存在、类型、字节大小、权限、`uid`/`gid` 与解析后的 `user`/`group`、修改时间及常规文件可选 `sha256`，无需将文件内容读入输出预算 |
 | `ssh_exec` | `(command, cwd=".", timeout=30, max_output_chars=None, merge_stderr=False, stdin=None)` | 通过远端登录 Shell（`$SHELL`，回退 `/bin/sh`）在独立进程组（优先 util-linux `setsid --wait`，回退 `python3 -I` 或 BusyBox `setsid`）执行非交互命令并支持可选 UTF-8 `stdin`，超时/取消优先通过 `/proc`（回退 `ps`）与自适应 `sleep` 发 `TERM`/`KILL` 清理（`max_output_chars >= 100`，默认 `SSH_MAX_OUTPUT_CHARS`，可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)` 并返回 `output_limit` / `output_limit_clamped_from`；`merge_stderr=True` 经 `2>&1` 合并远端 `stderr` 到 `stdout`） |
 | `ssh_output` | `(output_id, stream="stdout", offset=0, length=None, omitted_only=False)` | 按行边界对齐分页读取截断后的 `ssh_exec` 缓存（单流前 200k 字符，8 条 FIFO、1 小时 TTL，Daemon 模式按项目落盘、MCP 模式驻留内存；`omitted_only=True` 仅读中间省略段；默认 `length` 为 `min(8000, SSH_MAX_OUTPUT_CHARS)`，显式 `length >= 1` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)` 并返回 `page_limit` / `length_clamped_from`） |

@@ -8,7 +8,7 @@
 ## 项目结构与架构边界
 - 技术栈为 Python >= 3.10（AsyncSSH + MCP），核心代码在 `ghosthand/`，服务入口为 `server.py`，测试在 `tests/`，辅助脚本在 `scripts/`。
 - CLI 热路径零重依赖：`cli.py` 与 `ipc.py` 顶层仅允许依赖标准库（及 `cli -> .ipc`、`ipc -> ._version`），重型依赖与子命令模块一律延迟导入，`-V/--version` 保持零子进程与零 Daemon 启动（由 `tests/test_cli.py` 校验）。
-- 多入口共享契约与安全边界：远端操作变更须同步核对 `SSHProject`、`daemon.py`（`_PROJECT_ACTIONS` 与 `_CANCELLABLE_ACTIONS`，严禁将写操作或非幂等变更纳入可取消集合）、`mcp_server.py`（`extra="forbid"`、`_summarize_result`，`pull`/`push`/`sync` 仅 CLI 专属）与 `cli.py`；CLI `sudo` 策略仅来自用户级 `config.toml`，绝不通过 CLI 参数、环境变量或 `.ghosthand.env` 放开。
+- 多入口共享契约与安全边界：远端操作变更须同步核对 `SSHProject`、`daemon.py`（`_PROJECT_ACTIONS` 与 `_CANCELLABLE_ACTIONS`，严禁将写操作或非幂等变更纳入可取消集合）、`mcp_server.py`（`extra="forbid"`、`_summarize_result`，`pull`/`push`/`sync` 仅 CLI 专属）与 `cli.py`；CLI `sudo` 策略仅从用户级 `config.toml` 读取（位置遵循启动 Daemon 时的 `APPDATA` / `XDG_CONFIG_HOME`，不防御同一用户下的恶意程序），绝不新增通过 CLI 参数、环境变量或 `.ghosthand.env` 放开的开关，且每次提权必须经桌面审批。
 - 远端 Python 辅助模块：发送到远端 Linux / WSL 执行的非平凡脚本（含协议帧、原子文件/权限逻辑、安全边界或需单测覆盖），须作为 `ghosthand/` 下独立 `.py` 模块维护（对齐 `wsl_fs.py`、`linux_job.py`、`linux_sync.py`），并保持仅标准库 + Python 3.9+ 兼容（避免运行时 `X | Y`、`match/case` 与 3.10+ 标准库 API）；新增较大子系统时沿传输协议与编排边界拆分，不在无关小修中顺手重构存量大文件。
 - CLI 与功能克制：新增 CLI 能力优先复用既有正交输入入口（`--stdin`/`--stdin-b64`/`--from-file`、`--force` 等），不轻易叠加同义别名或低价值内联变体；`sync` 保持单向部署定位（不向全能 `rsync` 膨胀），`update`/`init`/`install` 同样维持精简边界。
 - 敏感文件保护：`.ghosthand.env`、SSH 私钥与主机配置仅在明确需要时读取必要信息，禁止在回复、日志、测试夹具或提交中泄露凭据与主机隐私；多主机本地测试配置统一放在已忽略的 `.local-targets/` 或仓库外目录，避免在仓库根目录遗留未被 `.gitignore` 命中的变体配置（如 `.ghosthand-*.env`，不确定时用 `git check-ignore` 核验）。

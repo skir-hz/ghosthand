@@ -117,7 +117,7 @@
 ## 7. 审批提权（`sudo`）、CLI 与 MCP 差异及 Daemon 运维
 
 ### `sudo` 审批提权边界
-- **启用方式**：CLI 仅受用户级 `config.toml` 控制（`enable_sudo = true` 或规范化项目目录命中 `sudo_projects`，用 `ghosthand config path|open` 查看/编辑）；MCP 仅受可信宿主进程环境变量 `SSH_MCP_ENABLE_SUDO=1` 控制。项目 `.ghosthand.env` 与 CLI 参数均无法开启提权。
+- **启用方式**：CLI 仅受用户级 `config.toml` 控制（`enable_sudo = true` 或规范化项目目录命中 `sudo_projects`，用 `ghosthand config path|open` 查看/编辑）；MCP 仅受可信宿主进程环境变量 `SSH_MCP_ENABLE_SUDO=1` 控制。ghosthand 不提供开启 CLI 提权的参数、环境变量开关或项目配置项；`config.toml` 位置遵循启动 Daemon 时的 `APPDATA`（POSIX 为 `XDG_CONFIG_HOME`），不能防御同一用户下的恶意程序，每次提权仍需桌面审批。
 - **调用与审批**：`ghosthand sudo [--cwd DIR] [--timeout SEC] -- /abs/path/to/bin [args...]`，首参必须为绝对路径。SSH 与 WSL 非 root 用户走 `/usr/bin/sudo -k -S` 需输入密码；WSL `uid=0`（含默认 `root` 或显式 `WSL_USER=root`）仍弹 Windows 审批窗但为**无密码点击确认**。文本模式下弹窗期间向 `stderr` 输出 `[ghosthand] waiting for Windows sudo approval (timeout 120s)...` 与 `[ghosthand] sudo approved; running remote command...`；`--json` 模式下不输出进度提示（成功时 `stderr` 为空）。
 
 ### CLI 与 MCP 模式差异
@@ -129,5 +129,5 @@
 | 批量 `read` | 整批共用 `--start-line`/`--end-line` | `ssh_read_files` 支持逐文件独立 `start_line`/`end_line` |
 
 ### Daemon、初始化与托管 Skill 维护
-- **配置热感知与 Job 脱离**：修改 `.ghosthand.env`/`.env`、显式 `--env-file`、`config.toml` 或 `~/.ssh/config` 后下次请求自动重建会话；`daemon reload` 重置连接池并保留磁盘 `output_id` 缓存（默认空闲 1200s 退出）。Windows 后台自启动优先尝试 `CREATE_BREAKAWAY_FROM_JOB` 脱离宿主 Job Object；严格沙箱拒绝脱离（`WinError 5`）并在每步后终止子进程时，在外部独立终端预跑 `ghosthand daemon start`（或前台 `daemon run`）即可保持热会话。
+- **配置热感知与 Job 脱离**：修改 `.ghosthand.env`/`.env`、显式 `--env-file`、`config.toml` 或 `~/.ssh/config` 后下次请求自动重建会话；`daemon reload` 重置连接池并保留磁盘 `output_id` 缓存（默认空闲 1200s 退出）。两种情况下新请求都立即使用新会话，旧会话等在途请求结束后关闭；`daemon stop` 仍强制收尾。Windows 后台自启动优先尝试 `CREATE_BREAKAWAY_FROM_JOB` 脱离宿主 Job Object；严格沙箱拒绝脱离（`WinError 5`）并在每步后终止子进程时，在外部独立终端预跑 `ghosthand daemon start`（或前台 `daemon run`）即可保持热会话。
 - **常用诊断与托管命令**：`ghosthand version` / `ghosthand daemon status` 检查版本、活跃会话、配置错误及 Daemon 代码漂移；`ghosthand init <ssh|wsl> [dir] [--workspace-mode ops-target] [--skip-existing] [--with-skill]` 生成对应 `AGENTS.md`（`--skip-existing` 保留已有文件并补全缺失文件）；`ghosthand skill status|install` 同时校验并保护托管的 `SKILL.md` 与 `REFERENCE.md`（本地修改默认拒绝覆盖，除非 `--force`）。

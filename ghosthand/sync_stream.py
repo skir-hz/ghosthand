@@ -12,7 +12,7 @@ import struct
 import zlib
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
@@ -63,6 +63,56 @@ class SyncLocalEntry:
     size: int
     sha256: str
     is_executable: bool
+
+
+async def open_local_source(loc: SyncLocalEntry) -> anyio.AsyncFile[bytes]:
+    """Open a scanned local file for upload, mapping OS errors to Ghosthand error codes."""
+    try:
+        return await anyio.open_file(loc.local_path, "rb")
+    except FileNotFoundError as exc:
+        raise GhosthandError(
+            "PATH_NOT_FOUND",
+            f"Local source file disappeared during sync: {loc.local_path}",
+        ) from exc
+    except PermissionError as exc:
+        raise GhosthandError(
+            "PERMISSION_DENIED",
+            f"Local file access denied: {loc.local_path}",
+        ) from exc
+    except OSError as exc:
+        raise GhosthandError(
+            "IO_ERROR",
+            f"Cannot open local file {loc.local_path}: {exc}",
+        ) from exc
+
+
+class TransferProgress:
+    """Byte/file counters of one sync upload plus its throttled `transfer_progress` events."""
+
+    def __init__(self, *, total_bytes: int, files_total: int, started: float) -> None:
+        self.bytes_transferred = 0
+        self.files_done = 0
+        self._total_bytes = total_bytes
+        self._files_total = files_total
+        self._started = started
+        self._last_emit = started
+
+    async def maybe_emit(self, current_file: str, interval: float) -> None:
+        now = monotonic()
+        if now - self._last_emit >= interval:
+            self._last_emit = now
+            await events.emit_event(
+                {
+                    "event": "transfer_progress",
+                    "op": "sync",
+                    "bytes_transferred": self.bytes_transferred,
+                    "total_bytes": self._total_bytes,
+                    "elapsed_ms": round((now - self._started) * 1000),
+                    "files_done": self.files_done,
+                    "files_total": self._files_total,
+                    "current_file": current_file,
+                }
+            )
 
 
 @functools.lru_cache(maxsize=1)
@@ -117,6 +167,302 @@ def _parse_bundle_err(payload_text: str) -> GhosthandError:
         message = msg if isinstance(msg, str) and msg else "Remote sync failed"
         return GhosthandError(code, message)
     return GhosthandError("IO_ERROR", f"Remote sync failed: {payload_text}")
+
+
+@dataclass(kw_only=True)
+class _BundleTransfer:
+    """State shared by the writer, ACK reader and idle watchdog after a successful handshake."""
+
+    proc: Any
+    readline_fn: Callable[[], Awaitable[Any]]
+    write_fn: Callable[[bytes], Any]
+    stdin_stream: Any
+    stderr_chunks: bytearray
+    target_exists: bool
+    missing_dirs: list[str]
+    ordered_uploads: list[tuple[str, bool]]
+    local_files: Mapping[str, SyncLocalEntry]
+    progress: TransferProgress
+    idle_timeout: float
+    progress_chunk_interval: float
+    progress_file_interval: float
+    last_activity: float
+    # File count reported by the receiver's DONE line; None until it arrives.
+    done_files: int | None = None
+    abort_writing: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def _touch_activity(self) -> None:
+        self.last_activity = monotonic()
+
+    async def _read_stdout(self) -> None:
+        while True:
+            raw_line = await self.readline_fn()
+            self._touch_activity()
+            if not raw_line:
+                if self.done_files is None:
+                    raise GhosthandError(
+                        "IO_ERROR",
+                        "Remote sync receiver exited before completing transfer",
+                    )
+                return
+            if not isinstance(raw_line, bytes):
+                raise GhosthandError(
+                    "IO_ERROR", "Remote sync receiver returned non-binary output"
+                )
+            line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+            if line.startswith("OK "):
+                try:
+                    ack = json.loads(line[3:])
+                except ValueError as exc:
+                    raise GhosthandError(
+                        "IO_ERROR", f"Malformed remote sync ACK: {line}"
+                    ) from exc
+                raw_ack_rel = ack.get("rel") if isinstance(ack, dict) else None
+                ack_rel = raw_ack_rel if isinstance(raw_ack_rel, str) else ""
+                self.progress.files_done += 1
+                await self.progress.maybe_emit(ack_rel, self.progress_file_interval)
+            elif line.startswith("DONE "):
+                try:
+                    summary = json.loads(line[5:])
+                except ValueError as exc:
+                    raise GhosthandError(
+                        "IO_ERROR", f"Malformed remote sync DONE line: {line}"
+                    ) from exc
+                if isinstance(summary, dict) and isinstance(
+                    summary.get("files"), int
+                ):
+                    self.done_files = summary["files"]
+                else:
+                    self.done_files = self.progress.files_done
+                return
+            elif line.startswith("ERR "):
+                self.abort_writing.set()
+                raise _parse_bundle_err(line[4:])
+            else:
+                self.abort_writing.set()
+                raise GhosthandError(
+                    "IO_ERROR",
+                    f"Unexpected output from remote sync receiver: {line}",
+                )
+
+    async def _send_header(self, header_obj: dict[str, Any]) -> None:
+        encoded = json.dumps(
+            header_obj, ensure_ascii=True, separators=(",", ":")
+        ).encode("utf-8")
+        self.write_fn(struct.pack(">I", len(encoded)) + encoded)
+        await drain_stream(self.stdin_stream)
+        self._touch_activity()
+
+    async def _write_frames(self) -> None:
+        if not self.target_exists or self.missing_dirs:
+            if not self.missing_dirs:
+                await self._send_header({"op": "dirs", "dirs": []})
+            else:
+                for idx in range(0, len(self.missing_dirs), _BUNDLE_DIRS_BATCH):
+                    if self.abort_writing.is_set():
+                        return
+                    await self._send_header(
+                        {
+                            "op": "dirs",
+                            "dirs": self.missing_dirs[idx : idx + _BUNDLE_DIRS_BATCH],
+                        }
+                    )
+
+        for rel, is_new in self.ordered_uploads:
+            if self.abort_writing.is_set():
+                return
+            await self._send_file(rel, is_new=is_new)
+
+        if self.abort_writing.is_set():
+            return
+        self.write_fn(struct.pack(">I", 0))
+        await drain_stream(self.stdin_stream)
+        write_eof = getattr(self.stdin_stream, "write_eof", None)
+        if callable(write_eof):
+            write_eof()
+
+    async def _send_file(self, rel: str, *, is_new: bool) -> None:
+        """Send one file header and its content; returns early once writing is aborted."""
+        loc = self.local_files[rel]
+        local_fh = await open_local_source(loc)
+        try:
+            expected_size = loc.size
+            header_obj = {
+                "rel": rel,
+                "size": expected_size,
+                "is_new": is_new,
+                "is_exec": loc.is_executable,
+            }
+            if expected_size == 0:
+                try:
+                    probe = await local_fh.read(1)
+                except OSError as exc:
+                    raise GhosthandError(
+                        "IO_ERROR",
+                        f"Failed reading local file {loc.local_path}: {exc}",
+                    ) from exc
+                if probe:
+                    raise GhosthandError(
+                        "IO_ERROR",
+                        f"Local file changed size during sync: {loc.local_path}",
+                    )
+                if loc.sha256 != _EMPTY_SHA256:
+                    raise GhosthandError(
+                        "IO_ERROR",
+                        f"Local file changed content during sync: {loc.local_path}",
+                    )
+                await self._send_header(header_obj)
+            else:
+                try:
+                    cur_size = loc.local_path.stat().st_size
+                except FileNotFoundError as exc:
+                    raise GhosthandError(
+                        "PATH_NOT_FOUND",
+                        f"Local source file disappeared during sync: {loc.local_path}",
+                    ) from exc
+                except OSError as exc:
+                    raise GhosthandError(
+                        "IO_ERROR",
+                        f"Cannot stat local file {loc.local_path}: {exc}",
+                    ) from exc
+                if cur_size != expected_size:
+                    raise GhosthandError(
+                        "IO_ERROR",
+                        f"Local file changed size during sync: {loc.local_path}",
+                    )
+                await self._send_header(header_obj)
+                remaining = expected_size
+                hasher = sha256()
+                while remaining > 0:
+                    if self.abort_writing.is_set():
+                        return
+                    # Read remaining + 1 on the final chunk so file growth is caught before writing it.
+                    to_read = (
+                        remaining + 1
+                        if remaining <= _SFTP_READ_SIZE
+                        else _SFTP_READ_SIZE
+                    )
+                    try:
+                        chunk = await local_fh.read(to_read)
+                    except OSError as exc:
+                        raise GhosthandError(
+                            "IO_ERROR",
+                            f"Failed reading local file {loc.local_path}: {exc}",
+                        ) from exc
+                    if not chunk or len(chunk) > remaining:
+                        raise GhosthandError(
+                            "IO_ERROR",
+                            f"Local file changed size during sync: {loc.local_path}",
+                        )
+                    hasher.update(chunk)
+                    if (
+                        remaining == len(chunk)
+                        and hasher.hexdigest() != loc.sha256
+                    ):
+                        raise GhosthandError(
+                            "IO_ERROR",
+                            f"Local file changed content during sync: {loc.local_path}",
+                        )
+                    self.write_fn(chunk)
+                    await drain_stream(self.stdin_stream)
+                    self._touch_activity()
+                    remaining -= len(chunk)
+                    self.progress.bytes_transferred += len(chunk)
+                    await self.progress.maybe_emit(rel, self.progress_chunk_interval)
+        finally:
+            with anyio.move_on_after(3, shield=True), suppress(OSError):
+                await local_fh.aclose()
+
+    async def _idle_watchdog(self) -> None:
+        while True:
+            remaining_idle = self.idle_timeout - (monotonic() - self.last_activity)
+            if remaining_idle <= 0:
+                raise GhosthandError(
+                    "TIMEOUT",
+                    "Remote sync receiver stalled with no transfer progress",
+                )
+            await asyncio.sleep(min(remaining_idle, 1.0))
+
+    async def run(self) -> None:
+        """Run writer, ACK reader and idle watchdog until the receiver reports DONE or one fails."""
+        stdout_task: asyncio.Task[None] = asyncio.create_task(self._read_stdout())
+        writer_task: asyncio.Task[None] = asyncio.create_task(self._write_frames())
+        watchdog_task: asyncio.Task[None] = asyncio.create_task(self._idle_watchdog())
+        try:
+            done, _ = await asyncio.wait(
+                (writer_task, stdout_task, watchdog_task),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if watchdog_task in done:
+                watchdog_exc = watchdog_task.exception()
+                if watchdog_exc is not None:
+                    raise watchdog_exc
+            if stdout_task in done:
+                stdout_exc = stdout_task.exception()
+                if stdout_exc is not None:
+                    if not writer_task.done():
+                        writer_task.cancel()
+                    with suppress(BaseException):
+                        await writer_task
+                    raise stdout_exc
+                # Wait for writer to finish cleanly under the idle watchdog.
+                done_w, _ = await asyncio.wait(
+                    (writer_task, watchdog_task),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if watchdog_task in done_w:
+                    wd_exc = watchdog_task.exception()
+                    if wd_exc is not None:
+                        raise wd_exc
+                await writer_task
+            else:
+                writer_exc = writer_task.exception()
+                if writer_exc is not None:
+                    if _is_pipe_error(writer_exc) or isinstance(
+                        writer_exc, asyncssh.Error
+                    ):
+                        # Receiver may have emitted an explicit ERR line right before closing stdin.
+                        try:
+                            await asyncio.wait_for(stdout_task, timeout=5.0)
+                        except (GhosthandError, *RECONNECT_ERRORS):
+                            raise
+                        except Exception:  # noqa: BLE001, S110
+                            pass
+                        if isinstance(writer_exc, RECONNECT_ERRORS):
+                            raise writer_exc
+                        stderr_note = self.stderr_chunks.decode(
+                            "utf-8", errors="replace"
+                        ).strip()
+                        suffix = f": {stderr_note}" if stderr_note else ""
+                        raise GhosthandError(
+                            "IO_ERROR",
+                            f"Remote sync stream aborted ({type(writer_exc).__name__}){suffix}",
+                        ) from writer_exc
+                    # Local failure (e.g. file vanished/changed size): send EOF first so the remote receiver
+                    # sees EOFError, cleans up its staged .tmp file, and exits cleanly before hard close.
+                    await close_process(self.proc, graceful_eof=True)
+                    if not stdout_task.done():
+                        stdout_task.cancel()
+                    with suppress(BaseException):
+                        await stdout_task
+                    raise writer_exc
+                # Writer finished EOF frame; wait for receiver DONE/ERR under the idle watchdog.
+                done_s, _ = await asyncio.wait(
+                    (stdout_task, watchdog_task),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if watchdog_task in done_s:
+                    wd_exc = watchdog_task.exception()
+                    if wd_exc is not None:
+                        raise wd_exc
+                await stdout_task
+        finally:
+            for task in (watchdog_task, writer_task, stdout_task):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(
+                watchdog_task, writer_task, stdout_task, return_exceptions=True
+            )
 
 
 async def stream_upload_bundle(
@@ -233,317 +579,28 @@ async def stream_upload_bundle(
             *((rel, False) for rel in updated),
         ]
         files_total = len(ordered_uploads)
-        files_done = 0
-        bytes_transferred = 0
-        last_progress = started
-        last_activity = monotonic()
-        done_files: int | None = None
-        abort_writing = asyncio.Event()
-
-        def _touch_activity() -> None:
-            nonlocal last_activity
-            last_activity = monotonic()
-
-        async def _maybe_emit_progress(current_file: str, interval: float) -> None:
-            nonlocal last_progress
-            now = monotonic()
-            if now - last_progress >= interval:
-                last_progress = now
-                await events.emit_event(
-                    {
-                        "event": "transfer_progress",
-                        "op": "sync",
-                        "bytes_transferred": bytes_transferred,
-                        "total_bytes": total_transfer_bytes,
-                        "elapsed_ms": round((now - started) * 1000),
-                        "files_done": files_done,
-                        "files_total": files_total,
-                        "current_file": current_file,
-                    }
-                )
-
-        async def _read_stdout() -> None:
-            nonlocal files_done, done_files
-            while True:
-                raw_line = await readline_fn()
-                _touch_activity()
-                if not raw_line:
-                    if done_files is None:
-                        raise GhosthandError(
-                            "IO_ERROR",
-                            "Remote sync receiver exited before completing transfer",
-                        )
-                    return
-                if not isinstance(raw_line, bytes):
-                    raise GhosthandError(
-                        "IO_ERROR", "Remote sync receiver returned non-binary output"
-                    )
-                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
-                if line.startswith("OK "):
-                    try:
-                        ack = json.loads(line[3:])
-                    except ValueError as exc:
-                        raise GhosthandError(
-                            "IO_ERROR", f"Malformed remote sync ACK: {line}"
-                        ) from exc
-                    raw_ack_rel = ack.get("rel") if isinstance(ack, dict) else None
-                    ack_rel = raw_ack_rel if isinstance(raw_ack_rel, str) else ""
-                    files_done += 1
-                    await _maybe_emit_progress(ack_rel, progress_file_interval)
-                elif line.startswith("DONE "):
-                    try:
-                        summary = json.loads(line[5:])
-                    except ValueError as exc:
-                        raise GhosthandError(
-                            "IO_ERROR", f"Malformed remote sync DONE line: {line}"
-                        ) from exc
-                    if isinstance(summary, dict) and isinstance(
-                        summary.get("files"), int
-                    ):
-                        done_files = summary["files"]
-                    else:
-                        done_files = files_done
-                    return
-                elif line.startswith("ERR "):
-                    abort_writing.set()
-                    raise _parse_bundle_err(line[4:])
-                else:
-                    abort_writing.set()
-                    raise GhosthandError(
-                        "IO_ERROR",
-                        f"Unexpected output from remote sync receiver: {line}",
-                    )
-
-        async def _send_header(header_obj: dict[str, Any]) -> None:
-            encoded = json.dumps(
-                header_obj, ensure_ascii=True, separators=(",", ":")
-            ).encode("utf-8")
-            write_fn(struct.pack(">I", len(encoded)) + encoded)
-            await drain_stream(stdin_stream)
-            _touch_activity()
-
-        async def _write_frames() -> None:
-            nonlocal bytes_transferred
-            if not target_exists or missing_dirs:
-                if not missing_dirs:
-                    await _send_header({"op": "dirs", "dirs": []})
-                else:
-                    for idx in range(0, len(missing_dirs), _BUNDLE_DIRS_BATCH):
-                        if abort_writing.is_set():
-                            return
-                        await _send_header(
-                            {
-                                "op": "dirs",
-                                "dirs": missing_dirs[idx : idx + _BUNDLE_DIRS_BATCH],
-                            }
-                        )
-
-            for rel, is_new in ordered_uploads:
-                if abort_writing.is_set():
-                    return
-                loc = local_files[rel]
-                try:
-                    local_fh = await anyio.open_file(loc.local_path, "rb")
-                except FileNotFoundError as exc:
-                    raise GhosthandError(
-                        "PATH_NOT_FOUND",
-                        f"Local source file disappeared during sync: {loc.local_path}",
-                    ) from exc
-                except PermissionError as exc:
-                    raise GhosthandError(
-                        "PERMISSION_DENIED",
-                        f"Local file access denied: {loc.local_path}",
-                    ) from exc
-                except OSError as exc:
-                    raise GhosthandError(
-                        "IO_ERROR",
-                        f"Cannot open local file {loc.local_path}: {exc}",
-                    ) from exc
-
-                try:
-                    expected_size = loc.size
-                    header_obj = {
-                        "rel": rel,
-                        "size": expected_size,
-                        "is_new": is_new,
-                        "is_exec": loc.is_executable,
-                    }
-                    if expected_size == 0:
-                        try:
-                            probe = await local_fh.read(1)
-                        except OSError as exc:
-                            raise GhosthandError(
-                                "IO_ERROR",
-                                f"Failed reading local file {loc.local_path}: {exc}",
-                            ) from exc
-                        if probe:
-                            raise GhosthandError(
-                                "IO_ERROR",
-                                f"Local file changed size during sync: {loc.local_path}",
-                            )
-                        if loc.sha256 != _EMPTY_SHA256:
-                            raise GhosthandError(
-                                "IO_ERROR",
-                                f"Local file changed content during sync: {loc.local_path}",
-                            )
-                        await _send_header(header_obj)
-                    else:
-                        try:
-                            cur_size = loc.local_path.stat().st_size
-                        except FileNotFoundError as exc:
-                            raise GhosthandError(
-                                "PATH_NOT_FOUND",
-                                f"Local source file disappeared during sync: {loc.local_path}",
-                            ) from exc
-                        except OSError as exc:
-                            raise GhosthandError(
-                                "IO_ERROR",
-                                f"Cannot stat local file {loc.local_path}: {exc}",
-                            ) from exc
-                        if cur_size != expected_size:
-                            raise GhosthandError(
-                                "IO_ERROR",
-                                f"Local file changed size during sync: {loc.local_path}",
-                            )
-                        await _send_header(header_obj)
-                        remaining = expected_size
-                        hasher = sha256()
-                        while remaining > 0:
-                            if abort_writing.is_set():
-                                return
-                            # Read remaining + 1 on the final chunk so file growth is caught before writing it.
-                            to_read = (
-                                remaining + 1
-                                if remaining <= _SFTP_READ_SIZE
-                                else _SFTP_READ_SIZE
-                            )
-                            try:
-                                chunk = await local_fh.read(to_read)
-                            except OSError as exc:
-                                raise GhosthandError(
-                                    "IO_ERROR",
-                                    f"Failed reading local file {loc.local_path}: {exc}",
-                                ) from exc
-                            if not chunk or len(chunk) > remaining:
-                                raise GhosthandError(
-                                    "IO_ERROR",
-                                    f"Local file changed size during sync: {loc.local_path}",
-                                )
-                            hasher.update(chunk)
-                            if (
-                                remaining == len(chunk)
-                                and hasher.hexdigest() != loc.sha256
-                            ):
-                                raise GhosthandError(
-                                    "IO_ERROR",
-                                    f"Local file changed content during sync: {loc.local_path}",
-                                )
-                            write_fn(chunk)
-                            await drain_stream(stdin_stream)
-                            _touch_activity()
-                            remaining -= len(chunk)
-                            bytes_transferred += len(chunk)
-                            await _maybe_emit_progress(rel, progress_chunk_interval)
-                finally:
-                    with anyio.move_on_after(3, shield=True), suppress(OSError):
-                        await local_fh.aclose()
-
-            if abort_writing.is_set():
-                return
-            write_fn(struct.pack(">I", 0))
-            await drain_stream(stdin_stream)
-            write_eof = getattr(stdin_stream, "write_eof", None)
-            if callable(write_eof):
-                write_eof()
-
-        async def _idle_watchdog() -> None:
-            while True:
-                remaining_idle = idle_timeout - (monotonic() - last_activity)
-                if remaining_idle <= 0:
-                    raise GhosthandError(
-                        "TIMEOUT",
-                        "Remote sync receiver stalled with no transfer progress",
-                    )
-                await asyncio.sleep(min(remaining_idle, 1.0))
-
-        stdout_task: asyncio.Task[None] = asyncio.create_task(_read_stdout())
-        writer_task: asyncio.Task[None] = asyncio.create_task(_write_frames())
-        watchdog_task: asyncio.Task[None] = asyncio.create_task(_idle_watchdog())
-        try:
-            done, _ = await asyncio.wait(
-                (writer_task, stdout_task, watchdog_task),
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            if watchdog_task in done:
-                watchdog_exc = watchdog_task.exception()
-                if watchdog_exc is not None:
-                    raise watchdog_exc
-            if stdout_task in done:
-                stdout_exc = stdout_task.exception()
-                if stdout_exc is not None:
-                    if not writer_task.done():
-                        writer_task.cancel()
-                    with suppress(BaseException):
-                        await writer_task
-                    raise stdout_exc
-                # Wait for writer to finish cleanly under the idle watchdog.
-                done_w, _ = await asyncio.wait(
-                    (writer_task, watchdog_task),
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if watchdog_task in done_w:
-                    wd_exc = watchdog_task.exception()
-                    if wd_exc is not None:
-                        raise wd_exc
-                await writer_task
-            else:
-                writer_exc = writer_task.exception()
-                if writer_exc is not None:
-                    if _is_pipe_error(writer_exc) or isinstance(
-                        writer_exc, asyncssh.Error
-                    ):
-                        # Receiver may have emitted an explicit ERR line right before closing stdin.
-                        try:
-                            await asyncio.wait_for(stdout_task, timeout=5.0)
-                        except (GhosthandError, *RECONNECT_ERRORS):
-                            raise
-                        except Exception:  # noqa: BLE001, S110
-                            pass
-                        if isinstance(writer_exc, RECONNECT_ERRORS):
-                            raise writer_exc
-                        stderr_note = stderr_chunks.decode(
-                            "utf-8", errors="replace"
-                        ).strip()
-                        suffix = f": {stderr_note}" if stderr_note else ""
-                        raise GhosthandError(
-                            "IO_ERROR",
-                            f"Remote sync stream aborted ({type(writer_exc).__name__}){suffix}",
-                        ) from writer_exc
-                    # Local failure (e.g. file vanished/changed size): send EOF first so the remote receiver
-                    # sees EOFError, cleans up its staged .tmp file, and exits cleanly before hard close.
-                    await close_process(proc, graceful_eof=True)
-                    if not stdout_task.done():
-                        stdout_task.cancel()
-                    with suppress(BaseException):
-                        await stdout_task
-                    raise writer_exc
-                # Writer finished EOF frame; wait for receiver DONE/ERR under the idle watchdog.
-                done_s, _ = await asyncio.wait(
-                    (stdout_task, watchdog_task),
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if watchdog_task in done_s:
-                    wd_exc = watchdog_task.exception()
-                    if wd_exc is not None:
-                        raise wd_exc
-                await stdout_task
-        finally:
-            for task in (watchdog_task, writer_task, stdout_task):
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(
-                watchdog_task, writer_task, stdout_task, return_exceptions=True
-            )
+        progress = TransferProgress(
+            total_bytes=total_transfer_bytes, files_total=files_total, started=started
+        )
+        transfer = _BundleTransfer(
+            proc=proc,
+            readline_fn=readline_fn,
+            write_fn=write_fn,
+            stdin_stream=stdin_stream,
+            stderr_chunks=stderr_chunks,
+            target_exists=target_exists,
+            missing_dirs=missing_dirs,
+            ordered_uploads=ordered_uploads,
+            local_files=local_files,
+            progress=progress,
+            idle_timeout=idle_timeout,
+            progress_chunk_interval=progress_chunk_interval,
+            progress_file_interval=progress_file_interval,
+            last_activity=monotonic(),
+        )
+        await transfer.run()
+        done_files = transfer.done_files
+        files_done = progress.files_done
 
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(stderr_task, timeout=close_timeout)
@@ -572,7 +629,7 @@ async def stream_upload_bundle(
                 "IO_ERROR",
                 f"Remote sync receiver failed (exit={returncode}, files={files_done}/{files_total}){detail}",
             )
-        return True, bytes_transferred, files_done
+        return True, progress.bytes_transferred, files_done
     finally:
         if not stderr_task.done():
             stderr_task.cancel()

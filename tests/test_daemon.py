@@ -889,6 +889,201 @@ async def test_slow_session_teardown_does_not_block_other_projects(daemon_env, t
         assert first.closed
 
 
+def track_session_use(monkeypatch):
+    """Gate each ssh_write_file call by rel_path and count FakeProject.close() calls per instance."""
+    started: dict[str, asyncio.Event] = {}
+    release: dict[str, asyncio.Event] = {}
+    closes: list[FakeProject] = []
+
+    async def gated_write(**kwargs):
+        name = kwargs["rel_path"]
+        started.setdefault(name, asyncio.Event()).set()
+        await release.setdefault(name, asyncio.Event()).wait()
+        return {"written": name}
+
+    async def counting_close(self):
+        closes.append(self)
+        self.closed = True
+
+    FakeProject.behavior["ssh_write_file"] = gated_write
+    monkeypatch.setattr(FakeProject, "close", counting_close)
+
+    async def start_write(state, project, name):
+        task = asyncio.create_task(
+            send(state, project_request(project, "write", rel_path=name, content="x"))
+        )
+        await asyncio.wait_for(started.setdefault(name, asyncio.Event()).wait(), 2)
+        return task
+
+    def finish(name):
+        release.setdefault(name, asyncio.Event()).set()
+
+    return start_write, finish, closes
+
+
+def edit_env_host(project, host):
+    (project / ".ghosthand.env").write_text(
+        ENV_TEXT.replace("file.example", host), encoding="utf-8"
+    )
+
+
+async def test_env_edit_keeps_busy_session_open_until_its_write_finishes(
+    daemon_env, monkeypatch
+):
+    project, _ = daemon_env
+    start_write, finish, closes = track_session_use(monkeypatch)
+    async with running_daemon() as (daemon, state, _task):
+        writing = await start_write(state, project, "a")
+        (old,) = FakeProject.instances
+        edit_env_host(project, "edited.example")
+
+        # The new request runs on a fresh session without waiting for the in-flight write.
+        reply = await asyncio.wait_for(send(state, project_request(project, "ls")), 2)
+        assert reply["ok"] is True
+        new = FakeProject.instances[-1]
+        assert new is not old and new.settings.host == "edited.example"
+        assert [name for name, _ in new.calls] == ["ssh_ls"]
+        assert closes == [] and not writing.done()
+
+        finish("a")
+        assert (await asyncio.wait_for(writing, 2))["result"] == {"written": "a"}
+        assert closes == [old]
+        assert daemon._retired == set()
+    assert closes == [old, new]
+
+
+async def test_reload_keeps_busy_session_open_until_its_write_finishes(
+    daemon_env, monkeypatch
+):
+    project, _ = daemon_env
+    start_write, finish, closes = track_session_use(monkeypatch)
+    async with running_daemon() as (_, state, _task):
+        writing = await start_write(state, project, "a")
+        (old,) = FakeProject.instances
+
+        reload = await asyncio.wait_for(send(state, {"action": "daemon.reload"}), 2)
+        assert reload["result"] == {"closed_sessions": 1, "idle_timeout_seconds": 1200}
+        assert closes == [] and not writing.done()
+        assert (await send(state, project_request(project, "ls")))["ok"] is True
+        assert len(FakeProject.instances) == 2
+
+        finish("a")
+        assert (await asyncio.wait_for(writing, 2))["ok"] is True
+        assert closes == [old]
+
+
+async def test_retired_session_closes_only_after_last_shared_request(daemon_env, monkeypatch):
+    project, _ = daemon_env
+    start_write, finish, closes = track_session_use(monkeypatch)
+    # A failing request must release its lease just like a successful one.
+    FakeProject.behavior["ssh_patch_file"] = RuntimeError("boom")
+    async with running_daemon() as (_, state, _task):
+        failed = await send(
+            state, project_request(project, "patch", rel_path="p", expected_sha256="0" * 64, edits=[])
+        )
+        assert failed["error"]["error_code"] == "INTERNAL_ERROR"
+        first = await start_write(state, project, "a")
+        second = await start_write(state, project, "b")
+        (old,) = FakeProject.instances
+        edit_env_host(project, "edited.example")
+        assert (await send(state, project_request(project, "ls")))["ok"] is True
+
+        finish("a")
+        assert (await asyncio.wait_for(first, 2))["ok"] is True
+        assert closes == []
+        finish("b")
+        assert (await asyncio.wait_for(second, 2))["ok"] is True
+        assert closes == [old]
+
+
+async def test_stop_closes_retired_session_still_in_use(daemon_env, monkeypatch):
+    project, _ = daemon_env
+    monkeypatch.setattr(daemon_module, "_SHUTDOWN_DRAIN_TIMEOUT", 0.1)
+    _, _, closes = track_session_use(monkeypatch)
+    started = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def cancel_resistant_write(**_kwargs):
+        started.set()
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            await release.wait()
+            raise
+        finally:
+            finished.set()
+
+    FakeProject.behavior["ssh_write_file"] = cancel_resistant_write
+    async with running_daemon() as (daemon, state, task):
+        _reader, writer = await asyncio.open_connection("127.0.0.1", state["port"])
+        request = project_request(project, "write", rel_path="a", content="x")
+        writer.write(json.dumps({"token": state["token"], **request}).encode() + b"\n")
+        await writer.drain()
+        await asyncio.wait_for(started.wait(), 2)
+        edit_env_host(project, "edited.example")
+        assert (await send(state, project_request(project, "ls")))["ok"] is True
+        old, new = FakeProject.instances
+        assert closes == []
+
+        assert (await send(state, {"action": "daemon.stop"}))["ok"] is True
+        await asyncio.wait_for(task, 3)
+        # The lease never drained, yet shutdown closed both the retired and the pooled session.
+        assert not finished.is_set()
+        assert sorted(map(id, closes)) == sorted(map(id, (old, new)))
+
+        # The late release must not close the session a second time.
+        handlers = list(daemon._client_tasks)
+        release.set()
+        await asyncio.wait_for(asyncio.gather(*handlers, return_exceptions=True), 3)
+        assert finished.is_set() and len(closes) == 2
+        writer.close()
+
+
+async def test_cancelled_last_release_still_closes_retired_session_once(daemon_env):
+    project, _ = daemon_env
+    daemon = Daemon()
+    entered = asyncio.Event()
+    leave = asyncio.Event()
+    close_started = asyncio.Event()
+    allow_close = asyncio.Event()
+    closed = asyncio.Event()
+    close_calls = 0
+
+    async def slow_close():
+        nonlocal close_calls
+        close_calls += 1
+        close_started.set()
+        await allow_close.wait()
+        closed.set()
+
+    async def hold_lease():
+        async with daemon._lease_project(project):
+            entered.set()
+            await leave.wait()
+
+    holder = asyncio.create_task(hold_lease())
+    await asyncio.wait_for(entered.wait(), 2)
+    FakeProject.instances[0].close = slow_close
+    assert await daemon._close_sessions() == 1
+    assert close_calls == 0
+
+    # Cancel the last holder in its action, then again while its release is waiting for the close.
+    holder.cancel()
+    await asyncio.wait_for(close_started.wait(), 2)
+    holder.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(holder, 2)
+    assert not closed.is_set()
+
+    # Shutdown joins the close already in progress instead of starting another one.
+    shutdown = asyncio.create_task(daemon._close_sessions(force=True))
+    allow_close.set()
+    assert await asyncio.wait_for(shutdown, 2) == 0
+    assert closed.is_set() and close_calls == 1
+    assert daemon._retired == set()
+
+
 async def test_stop_unlinks_state_before_closing_sessions(daemon_env):
     project, _ = daemon_env
     close_started = asyncio.Event()

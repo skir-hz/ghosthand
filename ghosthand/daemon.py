@@ -1,7 +1,8 @@
 """Local session daemon: authenticated NDJSON over 127.0.0.1, pooling one SSHProject per project root.
 
 Started in the background by the ghosthand CLI (or `python -m ghosthand.daemon`). Sudo policy comes
-only from the user-level config.toml, never from CLI flags, caller env vars, or project dotenv files.
+only from the user-level config.toml: no CLI flag, environment variable, or project dotenv setting can
+enable sudo. The location of config.toml follows APPDATA / XDG_CONFIG_HOME as seen when the daemon starts.
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ import os
 import secrets
 import sys
 import time
-from contextlib import suppress
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -446,12 +448,17 @@ def _ssh_config_fingerprint() -> tuple[int, int] | None:
     return file_fingerprint(Path.home() / ".ssh" / "config")
 
 
-@dataclass
+@dataclass(eq=False)
 class ManagedSession:
+    """Pooled project plus in-flight lease count; once retired it takes no new leases and closes when unused."""
+
     project: SSHProject
     env_fingerprint: tuple[tuple[int, int] | None, ...]
     config_fingerprint: tuple[int, int] | None
     ssh_config_fingerprint: tuple[int, int] | None = None
+    leases: int = 0
+    retired: bool = False
+    close_task: asyncio.Task[None] | None = None
 
 
 def _write_state(state: dict[str, Any]) -> None:
@@ -497,6 +504,8 @@ class Daemon:
         self.version = __version__
         self.git_commit = read_git_commit()
         self.sessions: dict[tuple[Path, Path | None], ManagedSession] = {}
+        # Sessions removed from the pool whose close has not finished; shutdown closes whatever is left here.
+        self._retired: set[ManagedSession] = set()
         self._config = UserConfig()
         self._config_fingerprint: tuple[int, int] | None = None
         self._pool_lock = asyncio.Lock()
@@ -520,9 +529,28 @@ class Daemon:
             with suppress(FileNotFoundError):
                 (state_dir() / STATE_FILE).unlink()
 
-    async def _project(
+    def _retire(self, session_key: tuple[Path, Path | None]) -> ManagedSession:
+        # Accepted trade-off: a retired session may briefly coexist with its replacement, and the two do not
+        # share _write_lock / _sudo_slot, so in-flight work finishes undisturbed and new requests never wait for it.
+        session = self.sessions.pop(session_key)
+        session.retired = True
+        self._retired.add(session)
+        return session
+
+    async def _close_session(self, session: ManagedSession) -> None:
+        """Close a retired session exactly once; concurrent callers share one task that outlives their cancellation."""
+        if session.close_task is None:
+            session.close_task = asyncio.create_task(session.project.close())
+            session.close_task.add_done_callback(
+                lambda _: self._retired.discard(session)
+            )
+        await asyncio.shield(session.close_task)
+
+    @asynccontextmanager
+    async def _lease_project(
         self, start: Path | None, *, env_file: Path | None = None
-    ) -> SSHProject:
+    ) -> AsyncIterator[SSHProject]:
+        """Yield the pooled project, keeping its session open until the last concurrent lease is released."""
         config = self._user_config()
         resolved_env: Path | None = None
         if env_file is not None:
@@ -561,59 +589,79 @@ class Daemon:
                 ) from exc
         session_key: tuple[Path, Path | None] = (root, resolved_env)
         old_session: ManagedSession | None = None
+        leased: ManagedSession | None = None
         try:
-            async with self._pool_lock:
-                try:
-                    env_fingerprint = config_fingerprint(root, env_file=resolved_env)
-                except (OSError, ValueError, RuntimeError) as exc:
-                    if resolved_env is not None:
+            try:
+                async with self._pool_lock:
+                    try:
+                        env_fingerprint = config_fingerprint(root, env_file=resolved_env)
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        if resolved_env is not None:
+                            raise GhosthandError(
+                                "CONFIG_INVALID", f"Invalid env file path: {resolved_env}"
+                            ) from exc
                         raise GhosthandError(
-                            "CONFIG_INVALID", f"Invalid env file path: {resolved_env}"
+                            "INVALID_ARGUMENT", f"Invalid project_dir path: {root}"
                         ) from exc
-                    raise GhosthandError(
-                        "INVALID_ARGUMENT", f"Invalid project_dir path: {root}"
-                    ) from exc
-                session = self.sessions.get(session_key)
-                if session is not None:
-                    ssh_fp = (
-                        None
-                        if session.project.settings.is_wsl
-                        else _ssh_config_fingerprint()
-                    )
-                    if (
-                        session.env_fingerprint == env_fingerprint
-                        and session.config_fingerprint == self._config_fingerprint
-                        and session.ssh_config_fingerprint == ssh_fp
-                    ):
-                        return session.project
-                    # Project dotenv, user config, or ~/.ssh/config changed: pop old session before rebuilding.
-                    old_session = self.sessions.pop(session_key)
-                settings = Settings.from_env(
-                    root, process_env=False, env_file=resolved_env
-                )
-                ssh_fp = None if settings.is_wsl else _ssh_config_fingerprint()
-                project = SSHProject(
-                    settings,
-                    sudo_enabled=config.sudo_allowed(root),
-                    output_cache_dir=output_cache_dir(root, env_file=resolved_env),
-                )
-                self.sessions[session_key] = ManagedSession(
-                    project,
-                    env_fingerprint,
-                    self._config_fingerprint,
-                    ssh_fp,
-                )
-                return project
+                    session = self.sessions.get(session_key)
+                    if session is not None:
+                        ssh_fp = (
+                            None
+                            if session.project.settings.is_wsl
+                            else _ssh_config_fingerprint()
+                        )
+                        if (
+                            session.env_fingerprint != env_fingerprint
+                            or session.config_fingerprint != self._config_fingerprint
+                            or session.ssh_config_fingerprint != ssh_fp
+                        ):
+                            # Project dotenv, user config, or ~/.ssh/config changed: retire before rebuilding.
+                            old_session = self._retire(session_key)
+                            session = None
+                    if session is None:
+                        settings = Settings.from_env(
+                            root, process_env=False, env_file=resolved_env
+                        )
+                        ssh_fp = None if settings.is_wsl else _ssh_config_fingerprint()
+                        project = SSHProject(
+                            settings,
+                            sudo_enabled=config.sudo_allowed(root),
+                            output_cache_dir=output_cache_dir(
+                                root, env_file=resolved_env
+                            ),
+                        )
+                        session = ManagedSession(
+                            project,
+                            env_fingerprint,
+                            self._config_fingerprint,
+                            ssh_fp,
+                        )
+                        self.sessions[session_key] = session
+                    # Count the lease in the same critical section so no reload can see the session as idle.
+                    session.leases += 1
+                    leased = session
+            finally:
+                # Close outside _pool_lock; a busy old session is closed by its last lease instead.
+                if old_session is not None and old_session.leases == 0:
+                    await self._close_session(old_session)
+            yield leased.project
         finally:
-            if old_session is not None:
-                await old_session.project.close()
+            if leased is not None:
+                leased.leases -= 1
+                if leased.retired and leased.leases == 0:
+                    await self._close_session(leased)
 
-    async def _close_sessions(self) -> int:
+    async def _close_sessions(self, *, force: bool = False) -> int:
+        """Retire every pooled session and return how many; busy ones close on last release unless forced."""
         async with self._pool_lock:
-            sessions = list(self.sessions.values())
-            self.sessions.clear()
-        for session in sessions:
-            await session.project.close()
+            sessions = [self._retire(key) for key in list(self.sessions)]
+        # Forced shutdown also covers sessions retired earlier that are still busy or closing.
+        closing = (
+            list(self._retired)
+            if force
+            else [session for session in sessions if session.leases == 0]
+        )
+        await asyncio.gather(*(self._close_session(session) for session in closing))
         return len(sessions)
 
     def _status(self) -> dict[str, Any]:
@@ -676,7 +724,7 @@ class Daemon:
             self._unlink_state()
             return {"stopped": True}
         if action == "daemon.reload":
-            # Validate config.toml before closing healthy sessions.
+            # Validate config.toml before retiring healthy sessions.
             config = self._user_config(force=True)
             closed = await self._close_sessions()
             return {
@@ -716,37 +764,39 @@ class Daemon:
             env_file_path = None
             project_dir_path = Path(project_dir)
         arguments = _arguments(action, request.get("params", {}))
-        project = await self._project(project_dir_path, env_file=env_file_path)
-        try:
-            return await getattr(project, _PROJECT_ACTIONS[action][0])(**arguments)
-        except GhosthandError as exc:
-            if action == "sudo" and exc.error_code == "SUDO_DISABLED":
-                if env_file_path is not None:
-                    resolved_env = env_file_path.resolve()
-                    project_root = resolved_env.parent
-                    extra_details: dict[str, Any] = {
-                        "config_path": str(self.config_path),
-                        "project_dir": str(project_root),
-                        "env_file": str(resolved_env),
-                    }
-                else:
-                    assert project_dir_path is not None
-                    project_root = find_project_dir(project_dir_path)
-                    extra_details = {
-                        "config_path": str(self.config_path),
-                        "project_dir": str(project_root),
-                    }
-                raise GhosthandError(
-                    "SUDO_DISABLED",
-                    f"Desktop sudo approval is disabled for this project. Enable it in "
-                    f"{self.config_path} by setting enable_sudo = true or adding "
-                    f"{json.dumps(str(project_root))} to sudo_projects.",
-                    **{
-                        **exc.details,
-                        **extra_details,
-                    },
-                ) from exc
-            raise
+        async with self._lease_project(
+            project_dir_path, env_file=env_file_path
+        ) as project:
+            try:
+                return await getattr(project, _PROJECT_ACTIONS[action][0])(**arguments)
+            except GhosthandError as exc:
+                if action == "sudo" and exc.error_code == "SUDO_DISABLED":
+                    if env_file_path is not None:
+                        resolved_env = env_file_path.resolve()
+                        project_root = resolved_env.parent
+                        extra_details: dict[str, Any] = {
+                            "config_path": str(self.config_path),
+                            "project_dir": str(project_root),
+                            "env_file": str(resolved_env),
+                        }
+                    else:
+                        assert project_dir_path is not None
+                        project_root = find_project_dir(project_dir_path)
+                        extra_details = {
+                            "config_path": str(self.config_path),
+                            "project_dir": str(project_root),
+                        }
+                    raise GhosthandError(
+                        "SUDO_DISABLED",
+                        f"Desktop sudo approval is disabled for this project. Enable it in "
+                        f"{self.config_path} by setting enable_sudo = true or adding "
+                        f"{json.dumps(str(project_root))} to sudo_projects.",
+                        **{
+                            **exc.details,
+                            **extra_details,
+                        },
+                    ) from exc
+                raise
 
     async def _respond(
         self,
@@ -983,7 +1033,7 @@ class Daemon:
                 await asyncio.wait_for(
                     server.wait_closed(), timeout=_SHUTDOWN_DRAIN_TIMEOUT
                 )
-            await self._close_sessions()
+            await self._close_sessions(force=True)
             self._unlink_state()
 
 

@@ -60,13 +60,15 @@ from .sync_stream import (
     _BUNDLE_CLOSE_TIMEOUT,
     _BUNDLE_HANDSHAKE_TIMEOUT,
     _BUNDLE_IDLE_TIMEOUT,
+    _PROGRESS_CHUNK_INTERVAL,
+    _PROGRESS_FILE_INTERVAL,
+    TransferProgress,
+    open_local_source,
 )
 from .sync_stream import SyncLocalEntry as _LocalEntry
 from .sync_stream import close_process as _close_process
 from .sync_stream import stream_upload_bundle as _stream_upload_bundle
 
-_PROGRESS_CHUNK_INTERVAL = 1.5
-_PROGRESS_FILE_INTERVAL = 1.0
 _DEFAULT_SYNC_CONCURRENCY = 4
 _MAX_SYNC_CONCURRENCY = 16
 _CHOWN_RE = re.compile(r"^(?:[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]*)?|:[A-Za-z0-9_.-]+)$")
@@ -162,6 +164,17 @@ class _RemoteEntry:
     type: str
     size: int | None
     sha256: str | None
+
+
+@dataclass(frozen=True)
+class _SyncPlan:
+    """Relative paths to create, update, delete and prune, shared by dry-run and real sync."""
+
+    created: list[str]
+    updated: list[str]
+    deleted: list[str]
+    unchanged_count: int
+    prunable_dirs: list[str]
 
 
 def _glob_match_parts(path_parts: list[str], pat_parts: list[str]) -> bool:
@@ -816,28 +829,15 @@ async def _run_bounded(
         raise
 
 
-async def sync_directory(
-    project: ProjectContext,
-    details: dict[str, Any],
+def _validate_sync_inputs(
     local_dir: str,
-    rel_path: str,
     *,
-    delete: bool = False,
-    dry_run: bool = False,
-    excludes: list[str] | None = None,
-    chown: str | None = None,
-    mode: int | None = None,
-    concurrency: int = _DEFAULT_SYNC_CONCURRENCY,
-) -> dict[str, Any]:
-    """Incrementally sync a local directory to a remote directory with SHA-256 comparison."""
-    started = monotonic()
-    restrict = project.settings.effective_restrict_to_root
-    writable_roots = project.settings.writable_roots
-    parsed = parse_write_path(rel_path, writable_roots, restrict=restrict)
-    details["path"] = str(
-        parsed if parsed.is_absolute() else project.settings.root / parsed
-    )
-
+    excludes: list[str] | None,
+    chown: str | None,
+    mode: int | None,
+    concurrency: int,
+) -> tuple[Path, list[str]]:
+    """Validate sync options and the local source; return (resolved source root, excludes)."""
     if (
         isinstance(concurrency, bool)
         or not isinstance(concurrency, int)
@@ -896,7 +896,365 @@ async def sync_directory(
         raise GhosthandError(
             "INVALID_ARGUMENT", f"Local source must be a directory: {raw_src}"
         )
-    src_root = raw_src.resolve()
+    return raw_src.resolve(), normalized_excludes
+
+
+def _plan_sync(
+    local_files: dict[str, _LocalEntry],
+    local_dirs: set[str],
+    remote_files: dict[str, _RemoteEntry],
+    remote_dirs: set[str],
+    *,
+    delete: bool,
+    excludes: list[str],
+) -> _SyncPlan:
+    """Diff local and remote manifests, rejecting any file/directory type conflict."""
+    for local_dir_rel in sorted(local_dirs):
+        if local_dir_rel in remote_files:
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                f"Remote non-directory conflicts with local directory: {local_dir_rel}",
+            )
+    created: list[str] = []
+    updated: list[str] = []
+    unchanged_count = 0
+    for rel in sorted(local_files):
+        if rel in remote_dirs:
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                f"Remote directory conflicts with local file: {rel}",
+            )
+        rem = remote_files.get(rel)
+        if rem is None:
+            created.append(rel)
+        elif rem.type != "file":
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                f"Remote {rem.type} conflicts with local file: {rel}",
+            )
+        elif rem.size == local_files[rel].size and rem.sha256 == local_files[rel].sha256:
+            unchanged_count += 1
+        else:
+            updated.append(rel)
+
+    deleted: list[str] = []
+    prunable_dirs: list[str] = []
+    if delete:
+        deleted_set: set[str] = set()
+        for rel in sorted(remote_files):
+            if (
+                rel not in local_files
+                and not _matches_exclude(rel, False, excludes)
+                and remote_files[rel].type in ("file", "symlink")
+            ):
+                deleted.append(rel)
+                deleted_set.add(rel)
+        # Determine which non-local directories will have no remaining non-deleted entries beneath them.
+        kept_entries = set(local_files) | (set(remote_files) - deleted_set)
+        kept_excluded_dirs = {
+            d
+            for d in remote_dirs
+            if _matches_exclude(d, True, excludes)
+        }
+        for d in sorted(
+            remote_dirs, key=lambda item: (-item.count("/"), item)
+        ):
+            if d in local_dirs or d in kept_excluded_dirs:
+                continue
+            prefix = d + "/"
+            if any(
+                entry.startswith(prefix) for entry in kept_entries
+            ) or any(
+                ex_dir.startswith(prefix) for ex_dir in kept_excluded_dirs
+            ):
+                continue
+            prunable_dirs.append(d)
+    return _SyncPlan(
+        created=created,
+        updated=updated,
+        deleted=deleted,
+        unchanged_count=unchanged_count,
+        prunable_dirs=prunable_dirs,
+    )
+
+
+async def _upload_file_via_sftp(
+    sftp: RemoteFileSystem,
+    target_dir: PurePosixPath,
+    loc: _LocalEntry,
+    *,
+    is_new: bool,
+    mode: int | None,
+    progress: TransferProgress,
+) -> str:
+    """Upload one file through a staged temp file and atomic commit; return its absolute remote path."""
+    rel = loc.rel_path
+    dest_path = target_dir / rel
+    dest_str = str(dest_path)
+    existing = None
+    if not is_new:
+        with suppress(*MISSING_PATH):
+            existing = await sftp.lstat(dest_str)
+        if existing is not None and existing.type != FILEXFER_TYPE_REGULAR:
+            raise GhosthandError(
+                "INVALID_ARGUMENT",
+                f"Existing remote destination must be a regular file: {rel}",
+            )
+
+    local_fh = await open_local_source(loc)
+
+    temporary = str(dest_path.parent / f".ssh-mcp-{uuid4().hex}.tmp")
+    temp_may_exist = False
+    file_bytes = 0
+    stream_digest = sha256()
+    try:
+        try:
+            # Mark temp_may_exist before awaiting OPEN so cancellation mid-OPEN still cleans up
+            # our unique uuid4 temp path if the server already created it before the cancel arrived.
+            temp_may_exist = True
+            async with sftp.open(
+                temporary, "xb", attrs=asyncssh.SFTPAttrs(permissions=0o600)
+            ) as remote_file:
+                while True:
+                    try:
+                        chunk = await local_fh.read(_SFTP_READ_SIZE)
+                    except OSError as exc:
+                        raise GhosthandError(
+                            "IO_ERROR",
+                            f"Failed reading local file {loc.local_path}: {exc}",
+                        ) from exc
+                    if not chunk:
+                        break
+                    if file_bytes + len(chunk) > loc.size:
+                        raise GhosthandError(
+                            "IO_ERROR",
+                            f"Local file changed size during sync: {loc.local_path}",
+                        )
+                    if await remote_file.write(chunk) != len(chunk):
+                        raise GhosthandError(
+                            "IO_ERROR", "Incomplete SFTP write"
+                        )
+                    stream_digest.update(chunk)
+                    file_bytes += len(chunk)
+                    progress.bytes_transferred += len(chunk)
+                    await progress.maybe_emit(rel, _PROGRESS_CHUNK_INTERVAL)
+                if (
+                    file_bytes != loc.size
+                    or stream_digest.hexdigest() != loc.sha256
+                ):
+                    raise GhosthandError(
+                        "IO_ERROR",
+                        f"Local file changed during sync: {loc.local_path}",
+                    )
+                default_mode = 0o755 if loc.is_executable else 0o644
+                await _apply_staged_metadata(
+                    sftp,
+                    remote_file,
+                    temporary,
+                    existing,
+                    default_mode=default_mode,
+                    mode=mode,
+                )
+        finally:
+            with anyio.move_on_after(3, shield=True), suppress(OSError):
+                await local_fh.aclose()
+        atomic_method = await _commit_staged_file(
+            sftp,
+            temporary,
+            dest_str,
+            existing=existing,
+            create_only=False,
+        )
+        temp_may_exist = atomic_method == "hardlink"
+    finally:
+        if temp_may_exist:
+            with anyio.move_on_after(3, shield=True), suppress(*FS_ERRORS):
+                await sftp.remove(temporary)
+
+    progress.files_done += 1
+    await progress.maybe_emit(rel, _PROGRESS_FILE_INTERVAL)
+    return dest_str
+
+
+async def _upload_via_sftp(
+    sftp: RemoteFileSystem,
+    target_dir: PurePosixPath,
+    target_exists: bool,
+    local_dirs: set[str],
+    created: list[str],
+    updated: list[str],
+    local_files: dict[str, _LocalEntry],
+    *,
+    mode: int | None,
+    concurrency: int,
+    total_transfer_bytes: int,
+    started: float,
+) -> tuple[int, int, list[str], list[str]]:
+    """Create directories, then upload created and updated files, over SFTP.
+
+    Returns (bytes_transferred, files_done, created_dirs, uploaded_abs_paths).
+    """
+    # Phase 1 setup: ensure target root and verify/create ALL local subdirectories by depth level
+    # without symlink traversal (checking existing remote_dirs as well prevents post-manifest substitution).
+    created_dirs: list[str] = []
+    if not target_exists:
+        await _ensure_target_root(sftp, target_dir, created_dirs)
+    if local_dirs:
+        dirs_by_depth: dict[int, list[str]] = {}
+        for rel_subdir in sorted(local_dirs):
+            dirs_by_depth.setdefault(rel_subdir.count("/"), []).append(
+                rel_subdir
+            )
+
+        async def _ensure_one_dir(rel_subdir: str) -> list[str]:
+            local_created: list[str] = []
+            await _ensure_dir_no_symlinks(
+                sftp, target_dir, rel_subdir, local_created
+            )
+            return local_created
+
+        seen_created_dirs: set[str] = set(created_dirs)
+        for depth in sorted(dirs_by_depth):
+            depth_results = await _run_bounded(
+                dirs_by_depth[depth], concurrency, _ensure_one_dir
+            )
+            for batch in depth_results:
+                for dir_path in batch:
+                    if dir_path not in seen_created_dirs:
+                        seen_created_dirs.add(dir_path)
+                        created_dirs.append(dir_path)
+
+    progress = TransferProgress(
+        total_bytes=total_transfer_bytes,
+        files_total=len(created) + len(updated),
+        started=started,
+    )
+
+    async def _upload_one(rel: str, *, is_new: bool) -> str:
+        return await _upload_file_via_sftp(
+            sftp,
+            target_dir,
+            local_files[rel],
+            is_new=is_new,
+            mode=mode,
+            progress=progress,
+        )
+
+    uploaded_abs_paths: list[str] = []
+    # Phase 1: commit ALL newly created files before overwriting any existing files.
+    uploaded_abs_paths.extend(
+        await _run_bounded(
+            created, concurrency, lambda rel: _upload_one(rel, is_new=True)
+        )
+    )
+    # Phase 2: commit ALL updated files before deleting obsolete files.
+    uploaded_abs_paths.extend(
+        await _run_bounded(
+            updated, concurrency, lambda rel: _upload_one(rel, is_new=False)
+        )
+    )
+    return (
+        progress.bytes_transferred,
+        progress.files_done,
+        created_dirs,
+        uploaded_abs_paths,
+    )
+
+
+async def _delete_obsolete(
+    sftp: RemoteFileSystem,
+    target_dir: PurePosixPath,
+    obsolete: list[str],
+    prunable_dirs: list[str],
+    *,
+    concurrency: int,
+) -> list[str]:
+    """Delete obsolete files, then prune empty directories bottom-up; return the removed directories.
+
+    Every parent segment is re-verified before any deletion, rejecting symlinked segments.
+    """
+    delete_parents: set[str] = set()
+    for rel in obsolete:
+        parts = rel.split("/")
+        for depth in range(1, len(parts)):
+            delete_parents.add("/".join(parts[:depth]))
+    if delete_parents:
+        async def _verify_delete_parent(rel_dir: str) -> None:
+            cur = target_dir
+            for part in rel_dir.split("/"):
+                cur = cur / part
+                try:
+                    attrs = await sftp.lstat(str(cur))
+                except MISSING_PATH:
+                    return
+                if attrs.type == FILEXFER_TYPE_SYMLINK:
+                    raise GhosthandError(
+                        "INVALID_ARGUMENT",
+                        f"Remote path segment is a symlink, not a directory: {cur}",
+                    )
+                if attrs.type != FILEXFER_TYPE_DIRECTORY:
+                    raise GhosthandError(
+                        "INVALID_ARGUMENT",
+                        f"Remote path segment is not a directory: {cur}",
+                    )
+
+        await _run_bounded(
+            sorted(delete_parents), concurrency, _verify_delete_parent
+        )
+
+    async def _remove_one(rel: str) -> None:
+        with suppress(*MISSING_PATH):
+            await sftp.remove(str(target_dir / rel))
+
+    await _run_bounded(obsolete, concurrency, _remove_one)
+    removed_dirs: list[str] = []
+    rmdir_fn: Any = getattr(sftp, "rmdir", None)
+    if rmdir_fn is not None:
+        dir_not_empty_exc = getattr(
+            asyncssh, "SFTPDirNotEmpty", asyncssh.SFTPFailure
+        )
+        for rel_dir in prunable_dirs:
+            try:
+                await rmdir_fn(str(target_dir / rel_dir))
+                removed_dirs.append(rel_dir)
+            except RECONNECT_ERRORS:
+                raise
+            except MISSING_PATH + UNSUPPORTED_ERRORS + (
+                asyncssh.SFTPFailure,
+                dir_not_empty_exc,
+            ):
+                pass
+            except OSError as exc:
+                if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
+                    raise
+    return removed_dirs
+
+
+async def sync_directory(
+    project: ProjectContext,
+    details: dict[str, Any],
+    local_dir: str,
+    rel_path: str,
+    *,
+    delete: bool = False,
+    dry_run: bool = False,
+    excludes: list[str] | None = None,
+    chown: str | None = None,
+    mode: int | None = None,
+    concurrency: int = _DEFAULT_SYNC_CONCURRENCY,
+) -> dict[str, Any]:
+    """Incrementally sync a local directory to a remote directory with SHA-256 comparison."""
+    started = monotonic()
+    restrict = project.settings.effective_restrict_to_root
+    writable_roots = project.settings.writable_roots
+    parsed = parse_write_path(rel_path, writable_roots, restrict=restrict)
+    details["path"] = str(
+        parsed if parsed.is_absolute() else project.settings.root / parsed
+    )
+
+    src_root, normalized_excludes = _validate_sync_inputs(
+        local_dir, excludes=excludes, chown=chown, mode=mode, concurrency=concurrency
+    )
 
     cancel_scan = threading.Event()
     try:
@@ -912,72 +1270,6 @@ async def sync_directory(
         parts = rel.split("/")
         for depth in range(1, len(parts)):
             local_dirs.add("/".join(parts[:depth]))
-
-    def _plan(
-        remote_files: dict[str, _RemoteEntry],
-        remote_dirs: set[str],
-    ) -> tuple[list[str], list[str], list[str], int, list[str]]:
-        for local_dir_rel in sorted(local_dirs):
-            if local_dir_rel in remote_files:
-                raise GhosthandError(
-                    "INVALID_ARGUMENT",
-                    f"Remote non-directory conflicts with local directory: {local_dir_rel}",
-                )
-        created: list[str] = []
-        updated: list[str] = []
-        unchanged_count = 0
-        for rel in sorted(local_files):
-            if rel in remote_dirs:
-                raise GhosthandError(
-                    "INVALID_ARGUMENT",
-                    f"Remote directory conflicts with local file: {rel}",
-                )
-            rem = remote_files.get(rel)
-            if rem is None:
-                created.append(rel)
-            elif rem.type != "file":
-                raise GhosthandError(
-                    "INVALID_ARGUMENT",
-                    f"Remote {rem.type} conflicts with local file: {rel}",
-                )
-            elif rem.size == local_files[rel].size and rem.sha256 == local_files[rel].sha256:
-                unchanged_count += 1
-            else:
-                updated.append(rel)
-
-        deleted: list[str] = []
-        prunable_dirs: list[str] = []
-        if delete:
-            deleted_set: set[str] = set()
-            for rel in sorted(remote_files):
-                if (
-                    rel not in local_files
-                    and not _matches_exclude(rel, False, normalized_excludes)
-                    and remote_files[rel].type in ("file", "symlink")
-                ):
-                    deleted.append(rel)
-                    deleted_set.add(rel)
-            # Determine which non-local directories will have no remaining non-deleted entries beneath them.
-            kept_entries = set(local_files) | (set(remote_files) - deleted_set)
-            kept_excluded_dirs = {
-                d
-                for d in remote_dirs
-                if _matches_exclude(d, True, normalized_excludes)
-            }
-            for d in sorted(
-                remote_dirs, key=lambda item: (-item.count("/"), item)
-            ):
-                if d in local_dirs or d in kept_excluded_dirs:
-                    continue
-                prefix = d + "/"
-                if any(
-                    entry.startswith(prefix) for entry in kept_entries
-                ) or any(
-                    ex_dir.startswith(prefix) for ex_dir in kept_excluded_dirs
-                ):
-                    continue
-                prunable_dirs.append(d)
-        return created, updated, deleted, unchanged_count, prunable_dirs
 
     if dry_run:
         async def _dry_op(
@@ -996,8 +1288,13 @@ async def sync_directory(
                 )
             else:
                 remote_files, remote_dirs = {}, set()
-            created, updated, deleted, unchanged_count, prunable_dirs = _plan(
-                remote_files, remote_dirs
+            plan = _plan_sync(
+                local_files,
+                local_dirs,
+                remote_files,
+                remote_dirs,
+                delete=delete,
+                excludes=normalized_excludes,
             )
             return {
                 **details,
@@ -1005,11 +1302,11 @@ async def sync_directory(
                 "local_dir": str(src_root),
                 "dry_run": True,
                 "delete": delete,
-                "created": created,
-                "updated": updated,
-                "deleted": deleted,
-                "deleted_dirs": prunable_dirs,
-                "unchanged_count": unchanged_count,
+                "created": plan.created,
+                "updated": plan.updated,
+                "deleted": plan.deleted,
+                "deleted_dirs": plan.prunable_dirs,
+                "unchanged_count": plan.unchanged_count,
                 "skipped_symlinks": skipped_symlinks,
                 "bytes_transferred": 0,
                 "files_transferred": 0,
@@ -1033,27 +1330,31 @@ async def sync_directory(
         else:
             remote_files, remote_dirs = {}, set()
 
-        created, updated, deleted, unchanged_count, prunable_dirs = _plan(
-            remote_files, remote_dirs
+        plan = _plan_sync(
+            local_files,
+            local_dirs,
+            remote_files,
+            remote_dirs,
+            delete=delete,
+            excludes=normalized_excludes,
         )
 
         # On case-insensitive filesystems (e.g. WSL DrvFs), delete case-colliding obsolete remote files
         # before uploading their differently-cased replacements so post-upload deletion cannot remove the new file.
-        all_uploads = [*created, *updated]
+        all_uploads = [*plan.created, *plan.updated]
         pre_delete: list[str] = []
-        post_delete: list[str] = list(deleted)
-        if delete and deleted and all_uploads:
+        post_delete: list[str] = list(plan.deleted)
+        if delete and plan.deleted and all_uploads:
             upload_folded = {rel.casefold() for rel in all_uploads}
-            pre_delete = [rel for rel in deleted if rel.casefold() in upload_folded]
+            pre_delete = [rel for rel in plan.deleted if rel.casefold() in upload_folded]
             if pre_delete:
                 pre_set = set(pre_delete)
-                post_delete = [rel for rel in deleted if rel not in pre_set]
+                post_delete = [rel for rel in plan.deleted if rel not in pre_set]
                 for rel in pre_delete:
                     with suppress(*MISSING_PATH):
                         await sftp.remove(str(target_dir / rel))
 
         missing_dirs = sorted(local_dirs - remote_dirs)
-        all_local_dirs = sorted(local_dirs)
         # WSLFileClient shares a single local stdio RPC pipe; serialize fallback ops on WSL so
         # sibling cancellation can never tear down an in-flight RPC on the shared pipe.
         effective_concurrency = 1 if project.settings.is_wsl else concurrency
@@ -1061,7 +1362,6 @@ async def sync_directory(
         files_total = len(all_uploads)
         files_done = 0
         bytes_transferred = 0
-        last_progress = started
         created_dirs: list[str] = []
         uploaded_abs_paths: list[str] = []
         used_stream = False
@@ -1077,8 +1377,8 @@ async def sync_directory(
                 target_str,
                 target_exists,
                 missing_dirs,
-                created,
-                updated,
+                plan.created,
+                plan.updated,
                 local_files,
                 chown=chown,
                 mode=mode,
@@ -1092,179 +1392,23 @@ async def sync_directory(
             )
 
         if not used_stream:
-            # Phase 1 setup: ensure target root and verify/create ALL local subdirectories by depth level
-            # without symlink traversal (checking existing remote_dirs as well prevents post-manifest substitution).
-            if not target_exists:
-                await _ensure_target_root(sftp, target_dir, created_dirs)
-            if all_local_dirs:
-                dirs_by_depth: dict[int, list[str]] = {}
-                for rel_subdir in all_local_dirs:
-                    dirs_by_depth.setdefault(rel_subdir.count("/"), []).append(
-                        rel_subdir
-                    )
-
-                async def _ensure_one_dir(rel_subdir: str) -> list[str]:
-                    local_created: list[str] = []
-                    await _ensure_dir_no_symlinks(
-                        sftp, target_dir, rel_subdir, local_created
-                    )
-                    return local_created
-
-                seen_created_dirs: set[str] = set(created_dirs)
-                for depth in sorted(dirs_by_depth):
-                    depth_results = await _run_bounded(
-                        dirs_by_depth[depth], effective_concurrency, _ensure_one_dir
-                    )
-                    for batch in depth_results:
-                        for dir_path in batch:
-                            if dir_path not in seen_created_dirs:
-                                seen_created_dirs.add(dir_path)
-                                created_dirs.append(dir_path)
-
-            async def _upload_one(rel: str, *, is_new: bool) -> str:
-                nonlocal bytes_transferred, files_done, last_progress
-                loc = local_files[rel]
-                dest_path = target_dir / rel
-                dest_str = str(dest_path)
-                existing = None
-                if not is_new:
-                    with suppress(*MISSING_PATH):
-                        existing = await sftp.lstat(dest_str)
-                    if existing is not None and existing.type != FILEXFER_TYPE_REGULAR:
-                        raise GhosthandError(
-                            "INVALID_ARGUMENT",
-                            f"Existing remote destination must be a regular file: {rel}",
-                        )
-
-                try:
-                    local_fh = await anyio.open_file(loc.local_path, "rb")
-                except FileNotFoundError as exc:
-                    raise GhosthandError(
-                        "PATH_NOT_FOUND",
-                        f"Local source file disappeared during sync: {loc.local_path}",
-                    ) from exc
-                except PermissionError as exc:
-                    raise GhosthandError(
-                        "PERMISSION_DENIED",
-                        f"Local file access denied: {loc.local_path}",
-                    ) from exc
-                except OSError as exc:
-                    raise GhosthandError(
-                        "IO_ERROR",
-                        f"Cannot open local file {loc.local_path}: {exc}",
-                    ) from exc
-
-                temporary = str(dest_path.parent / f".ssh-mcp-{uuid4().hex}.tmp")
-                temp_may_exist = False
-                file_bytes = 0
-                stream_digest = sha256()
-                try:
-                    try:
-                        # Mark temp_may_exist before awaiting OPEN so cancellation mid-OPEN still cleans up
-                        # our unique uuid4 temp path if the server already created it before the cancel arrived.
-                        temp_may_exist = True
-                        async with sftp.open(
-                            temporary, "xb", attrs=asyncssh.SFTPAttrs(permissions=0o600)
-                        ) as remote_file:
-                            while True:
-                                try:
-                                    chunk = await local_fh.read(_SFTP_READ_SIZE)
-                                except OSError as exc:
-                                    raise GhosthandError(
-                                        "IO_ERROR",
-                                        f"Failed reading local file {loc.local_path}: {exc}",
-                                    ) from exc
-                                if not chunk:
-                                    break
-                                if file_bytes + len(chunk) > loc.size:
-                                    raise GhosthandError(
-                                        "IO_ERROR",
-                                        f"Local file changed size during sync: {loc.local_path}",
-                                    )
-                                if await remote_file.write(chunk) != len(chunk):
-                                    raise GhosthandError(
-                                        "IO_ERROR", "Incomplete SFTP write"
-                                    )
-                                stream_digest.update(chunk)
-                                file_bytes += len(chunk)
-                                bytes_transferred += len(chunk)
-                                now = monotonic()
-                                if now - last_progress >= _PROGRESS_CHUNK_INTERVAL:
-                                    last_progress = now
-                                    await events.emit_event(
-                                        {
-                                            "event": "transfer_progress",
-                                            "op": "sync",
-                                            "bytes_transferred": bytes_transferred,
-                                            "total_bytes": total_transfer_bytes,
-                                            "elapsed_ms": round((now - started) * 1000),
-                                            "files_done": files_done,
-                                            "files_total": files_total,
-                                            "current_file": rel,
-                                        }
-                                    )
-                            if (
-                                file_bytes != loc.size
-                                or stream_digest.hexdigest() != loc.sha256
-                            ):
-                                raise GhosthandError(
-                                    "IO_ERROR",
-                                    f"Local file changed during sync: {loc.local_path}",
-                                )
-                            default_mode = 0o755 if loc.is_executable else 0o644
-                            await _apply_staged_metadata(
-                                sftp,
-                                remote_file,
-                                temporary,
-                                existing,
-                                default_mode=default_mode,
-                                mode=mode,
-                            )
-                    finally:
-                        with anyio.move_on_after(3, shield=True), suppress(OSError):
-                            await local_fh.aclose()
-                    atomic_method = await _commit_staged_file(
-                        sftp,
-                        temporary,
-                        dest_str,
-                        existing=existing,
-                        create_only=False,
-                    )
-                    temp_may_exist = atomic_method == "hardlink"
-                finally:
-                    if temp_may_exist:
-                        with anyio.move_on_after(3, shield=True), suppress(*FS_ERRORS):
-                            await sftp.remove(temporary)
-
-                files_done += 1
-                now = monotonic()
-                if now - last_progress >= _PROGRESS_FILE_INTERVAL:
-                    last_progress = now
-                    await events.emit_event(
-                        {
-                            "event": "transfer_progress",
-                            "op": "sync",
-                            "bytes_transferred": bytes_transferred,
-                            "total_bytes": total_transfer_bytes,
-                            "elapsed_ms": round((now - started) * 1000),
-                            "files_done": files_done,
-                            "files_total": files_total,
-                            "current_file": rel,
-                        }
-                    )
-                return dest_str
-
-            # Phase 1: commit ALL newly created files before overwriting any existing files.
-            uploaded_abs_paths.extend(
-                await _run_bounded(
-                    created, effective_concurrency, lambda rel: _upload_one(rel, is_new=True)
-                )
-            )
-            # Phase 2: commit ALL updated files before deleting obsolete files.
-            uploaded_abs_paths.extend(
-                await _run_bounded(
-                    updated, effective_concurrency, lambda rel: _upload_one(rel, is_new=False)
-                )
+            (
+                bytes_transferred,
+                files_done,
+                created_dirs,
+                uploaded_abs_paths,
+            ) = await _upload_via_sftp(
+                sftp,
+                target_dir,
+                target_exists,
+                local_dirs,
+                plan.created,
+                plan.updated,
+                local_files,
+                mode=mode,
+                concurrency=effective_concurrency,
+                total_transfer_bytes=total_transfer_bytes,
+                started=started,
             )
 
         if files_total > 0:
@@ -1284,59 +1428,13 @@ async def sync_directory(
         # Phase 3: delete obsolete files (bounded-concurrent) and prune empty directories bottom-up.
         removed_dirs: list[str] = []
         if delete:
-            delete_parents: set[str] = set()
-            for rel in post_delete:
-                parts = rel.split("/")
-                for depth in range(1, len(parts)):
-                    delete_parents.add("/".join(parts[:depth]))
-            if delete_parents:
-                async def _verify_delete_parent(rel_dir: str) -> None:
-                    cur = target_dir
-                    for part in rel_dir.split("/"):
-                        cur = cur / part
-                        try:
-                            attrs = await sftp.lstat(str(cur))
-                        except MISSING_PATH:
-                            return
-                        if attrs.type == FILEXFER_TYPE_SYMLINK:
-                            raise GhosthandError(
-                                "INVALID_ARGUMENT",
-                                f"Remote path segment is a symlink, not a directory: {cur}",
-                            )
-                        if attrs.type != FILEXFER_TYPE_DIRECTORY:
-                            raise GhosthandError(
-                                "INVALID_ARGUMENT",
-                                f"Remote path segment is not a directory: {cur}",
-                            )
-
-                await _run_bounded(
-                    sorted(delete_parents), effective_concurrency, _verify_delete_parent
-                )
-
-            async def _remove_one(rel: str) -> None:
-                with suppress(*MISSING_PATH):
-                    await sftp.remove(str(target_dir / rel))
-
-            await _run_bounded(post_delete, effective_concurrency, _remove_one)
-            rmdir_fn: Any = getattr(sftp, "rmdir", None)
-            if rmdir_fn is not None:
-                dir_not_empty_exc = getattr(
-                    asyncssh, "SFTPDirNotEmpty", asyncssh.SFTPFailure
-                )
-                for rel_dir in prunable_dirs:
-                    try:
-                        await rmdir_fn(str(target_dir / rel_dir))
-                        removed_dirs.append(rel_dir)
-                    except RECONNECT_ERRORS:
-                        raise
-                    except MISSING_PATH + UNSUPPORTED_ERRORS + (
-                        asyncssh.SFTPFailure,
-                        dir_not_empty_exc,
-                    ):
-                        pass
-                    except OSError as exc:
-                        if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
-                            raise
+            removed_dirs = await _delete_obsolete(
+                sftp,
+                target_dir,
+                post_delete,
+                plan.prunable_dirs,
+                concurrency=effective_concurrency,
+            )
 
         if chown is not None and not used_stream:
             touched: list[str] = []
@@ -1356,11 +1454,11 @@ async def sync_directory(
         "local_dir": str(src_root),
         "dry_run": False,
         "delete": delete,
-        "created": created,
-        "updated": updated,
-        "deleted": deleted,
+        "created": plan.created,
+        "updated": plan.updated,
+        "deleted": plan.deleted,
         "deleted_dirs": removed_dirs,
-        "unchanged_count": unchanged_count,
+        "unchanged_count": plan.unchanged_count,
         "skipped_symlinks": skipped_symlinks,
         "bytes_transferred": bytes_transferred,
         "files_transferred": files_done,
