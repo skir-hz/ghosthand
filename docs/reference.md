@@ -47,6 +47,8 @@ Always keep `.ghosthand.env`, `.env`, and any custom target env files out of Git
 
 ### SSH Alias & ProxyJump Support
 
+AsyncSSH 2.25.0 disables RSA/SHA-1 signatures (`ssh-rsa`) by default for host keys and user authentication. If a jump host or target only supports SHA-1, upgrade its SSH server to support RSA/SHA-2 or Ed25519. Existing RSA keys work with RSA/SHA-2.
+
 Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `~/.ssh/config`:
 
 - Supported directives: `Host`, `HostName`, `Port`, `User`, `IdentityFile`, `Include`, and comma-separated `ProxyJump` on the target host.

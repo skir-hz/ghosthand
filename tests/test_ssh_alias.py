@@ -200,6 +200,8 @@ async def test_cancelled_setup_closes_chain_and_isolates_credentials(
     with pytest.raises(asyncio.CancelledError):
         await task
     first, target = (call.kwargs for call in connect.await_args_list)
+    assert first["x509_trusted_certs"] is None
+    assert target["x509_trusted_certs"] is None
     assert "passphrase" not in first and "password" not in first
     assert first["client_keys"] == [str(alias_config.parents[1] / "jump_key")]
     assert target["tunnel"] is jump

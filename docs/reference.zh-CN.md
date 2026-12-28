@@ -47,6 +47,8 @@ CLI 与 MCP Server 默认从当前目录（或 CLI `-C <目录>`）向上查找 
 
 ### SSH 别名与 ProxyJump 支持
 
+AsyncSSH 2.25.0 默认禁用主机密钥验证和用户认证中的 RSA/SHA-1 签名（`ssh-rsa`）。如果跳板机或目标机仅支持 SHA-1，请升级其 SSH 服务以支持 RSA/SHA-2 或 Ed25519。使用 RSA/SHA-2 时可继续使用原有 RSA 密钥。
+
 使用 `SSH_HOST_ALIAS=<alias>` 替代 `SSH_HOST` 时，会读取受信任的本机 `~/.ssh/config`：
 
 - 支持指令：`Host`、`HostName`、`Port`、`User`、`IdentityFile`、`Include` 以及目标主机上的逗号分隔 `ProxyJump`。
