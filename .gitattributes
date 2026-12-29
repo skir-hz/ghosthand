@@ -1,1 +1,6 @@
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+internal/embedassets/** text eol=lf
 tests/fixtures/*.sh text eol=lf
+**/testdata/** -text

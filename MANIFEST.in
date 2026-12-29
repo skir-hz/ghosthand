@@ -1,5 +1,0 @@
-include tests/conftest.py
-include tests/fixtures/linux_jobs.py
-include tests/fixtures/sudo_sshd.sh
-include ghosthand/templates/*/*
-include ghosthand/templates/*/.*

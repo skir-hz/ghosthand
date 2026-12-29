@@ -6,21 +6,25 @@
 /.winc/
 /AGENTS.override.md
 
-# Python 环境、缓存与构建产物
+# Go 构建产物与测试缓存
+/bin/
+/dist/
+/build/
+/ghosthand
+/ghosthand.exe
+*.exe
+*.test
+*.out
+coverage.txt
+
+# 远端 Python 助手脚本测试环境与缓存
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.mypy_cache/
 .ruff_cache/
-.coverage
-.coverage.*
-htmlcov/
-/build/
-/dist/
-*.egg-info/
 
-# 本机环境变量与 MCP 客户端配置
+# 本机环境变量与客户端配置
 .env
 .env.*
 .ghosthand.env
@@ -28,7 +32,7 @@ htmlcov/
 !.env.example
 !.env.*.example
 !.ghosthand.env.example
-!.ghosthand.*.env.example
+!.ghosthand.*.example
 /.local-targets/
 /.mcp.json
 /.codex/config.toml
