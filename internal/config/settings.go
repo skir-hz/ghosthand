@@ -14,6 +14,7 @@ import (
 
 	"github.com/skir-hz/ghosthand/internal/errs"
 	"github.com/skir-hz/ghosthand/internal/pytext"
+	"github.com/skir-hz/ghosthand/internal/sshcfg"
 )
 
 // ProjectEnvFiles lists project dotenv files in precedence order; only the first marks a project root.
@@ -27,17 +28,12 @@ const (
 	ModeOpsTarget       Mode = "ops-target"
 )
 
-// Endpoint is one resolved SSH hop. Keys is nil when no IdentityFile was configured.
-type Endpoint struct {
-	Host string
-	User string
-	Port int
-	Keys []string
-}
+// Endpoint is one resolved SSH hop.
+type Endpoint = sshcfg.Endpoint
 
-// AliasResolver resolves an ~/.ssh/config alias to its endpoint and ProxyJump hops. An empty user or
-// nil port means "not set in the project config", so the alias stanza applies.
-type AliasResolver func(alias, user string, port *int) (target Endpoint, jumps []Endpoint, err error)
+// AliasResolver resolves an ~/.ssh/config alias. An empty user or nil port means "not set in the
+// project config", so the alias stanza applies.
+type AliasResolver func(alias, user string, port *int) (*sshcfg.Resolution, error)
 
 // LoadOptions selects where LoadSettings reads from.
 type LoadOptions struct {
@@ -47,7 +43,8 @@ type LoadOptions struct {
 	EnvFile string
 	// ProcessEnv lets non-empty process variables override the files. The daemon must keep it false:
 	// it is shared by all projects, so the environment it started with must never leak into them.
-	ProcessEnv    bool
+	ProcessEnv bool
+	// AliasResolver replaces sshcfg.ResolveAlias in tests.
 	AliasResolver AliasResolver
 }
 
@@ -66,8 +63,10 @@ type Settings struct {
 	OutputLimit       int
 	TargetName        string
 	Jumps             []Endpoint
-	// IdentityFiles comes from the SSH alias; nil means the alias configured none.
-	IdentityFiles    []string
+	// IdentityFiles comes from the SSH alias and keeps the nil/empty distinction of Endpoint.Keys.
+	IdentityFiles []string
+	// SSHConfigFiles lists the OpenSSH config files read to resolve the alias, for change detection.
+	SSHConfigFiles   []string
 	CommandBlacklist []*regexp.Regexp
 	ReadonlyRoots    []string
 	WritableRoots    []string
@@ -472,19 +471,20 @@ func (s *Settings) loadSSH(src *envSource, alias string, resolve AliasResolver) 
 
 	if alias != "" {
 		if resolve == nil {
-			return errs.New(errs.NotImplemented, "SSH_HOST_ALIAS is not supported by this build yet")
+			resolve = sshcfg.ResolveAlias
 		}
 		// Pass a nil port when SSH_PORT is unset so the alias Port is not masked by the default 22.
 		var port *int
 		if s.Port != 0 {
 			port = &s.Port
 		}
-		target, jumps, err := resolve(alias, s.User, port)
+		resolved, err := resolve(alias, s.User, port)
 		if err != nil {
 			return err
 		}
+		target := resolved.Target
 		s.Host, s.User, s.Port = target.Host, target.User, target.Port
-		s.IdentityFiles, s.Jumps = target.Keys, jumps
+		s.IdentityFiles, s.Jumps, s.SSHConfigFiles = target.Keys, resolved.Jumps, resolved.ConfigFiles
 	}
 	if s.Port == 0 {
 		s.Port = 22

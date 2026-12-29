@@ -435,6 +435,61 @@ func TestSessionRebuildsOnConfigurationEdits(t *testing.T) {
 	}
 }
 
+func TestSessionTracksIncludedSSHConfig(t *testing.T) {
+	h := newHarness(t, nil)
+	ssh := filepath.Join(filepath.Dir(h.project), ".ssh")
+	included := filepath.Join(ssh, "conf.d", "prod")
+	writeFile(t, filepath.Join(ssh, "config"), "Include conf.d/*\n")
+	writeFile(t, included, "Host prod\n HostName first.example\n")
+	writeFile(t, filepath.Join(h.project, ".ghosthand.env"), "SSH_HOST_ALIAS=prod\nREMOTE_PROJECT_ROOT=/srv\n")
+	h.request("info", nil, nil)
+	h.request("info", nil, nil)
+	if h.sessionCount() != 1 || h.session(0).options.Settings.Host != "first.example" {
+		t.Fatalf("got %d sessions, want one reused session", h.sessionCount())
+	}
+	writeFile(t, included, "Host prod\n HostName second.example\n")
+	h.request("info", nil, nil)
+	if h.sessionCount() != 2 || h.session(1).options.Settings.Host != "second.example" || h.session(0).closes.Load() != 1 {
+		t.Fatal("editing an included file must retire the session and resolve the alias again")
+	}
+	if err := os.Remove(included); err != nil {
+		t.Fatal(err)
+	}
+	h.request("info", nil, nil)
+	if h.sessionCount() != 3 || h.session(2).options.Settings.Host != "prod" {
+		t.Error("removing an included file must rebuild the session")
+	}
+	writeFile(t, filepath.Join(ssh, "config"), "Match all\n")
+	if got := h.request("info", nil, nil); got.code() != errs.ConfigInvalid || h.session(2).closes.Load() != 1 {
+		t.Errorf("a forbidden directive must retire the session: %q", got.code())
+	}
+}
+
+func TestLoadStable(t *testing.T) {
+	calls := 0
+	load := func(changes int) func() (*config.Settings, error) {
+		calls = 0
+		return func() (*config.Settings, error) {
+			calls++
+			return &config.Settings{SSHConfigFiles: []string{fmt.Sprintf("missing-%d", min(calls, changes))}}, nil
+		}
+	}
+	settings, includes, err := loadStable(load(3))
+	if err != nil || calls != 4 || !slices.Equal(settings.SSHConfigFiles, []string{"missing-3"}) || len(includes) != 1 {
+		t.Errorf("%v after %d calls, %v", err, calls, includes)
+	}
+	// Files that never stop changing must not keep the pool locked.
+	_, _, err = loadStable(load(1000))
+	var failure *errs.Error
+	if !errors.As(err, &failure) || failure.ErrorCode != errs.ConfigInvalid || calls != maxLoadAttempts {
+		t.Errorf("%v after %d calls", err, calls)
+	}
+	_, includes, err = loadStable(func() (*config.Settings, error) { return &config.Settings{}, nil })
+	if err != nil || includes != nil || !(&pooledSession{sshIncludes: includes}).includesUnchanged() {
+		t.Errorf("without config files: %v, %v", includes, err)
+	}
+}
+
 func TestInvalidPolicyIsReportedOnEveryRequest(t *testing.T) {
 	h := newHarness(t, nil)
 	writeFile(t, h.configPath, "enable_sudo = true\n")

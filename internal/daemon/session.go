@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,6 +71,8 @@ type pooledSession struct {
 	env         config.EnvFingerprint
 	policy      config.Fingerprint
 	sshConfig   config.Fingerprint
+	// sshIncludes covers every OpenSSH config file read for the alias; it is nil if there are none.
+	sshIncludes map[string]config.Fingerprint
 	isWSL       bool
 
 	leases    int // Guarded by pool.mu, like retired.
@@ -129,7 +132,8 @@ func (p *pool) acquire(key sessionKey, policy userPolicy) (session, outdated *po
 	index := slices.IndexFunc(p.active, func(s *pooledSession) bool { return s.key == key })
 	if index >= 0 {
 		current := p.active[index]
-		if current.env == env && current.policy == policy.fingerprint && (current.isWSL || sshErr == nil && current.sshConfig == sshConfig) {
+		if current.env == env && current.policy == policy.fingerprint &&
+			(current.isWSL || sshErr == nil && current.sshConfig == sshConfig && current.includesUnchanged()) {
 			current.leases++
 			return current, nil, nil
 		}
@@ -147,8 +151,64 @@ func (p *pool) acquire(key sessionKey, policy userPolicy) (session, outdated *po
 	return session, outdated, nil
 }
 
+// includesUnchanged checks the files behind the alias; one that can no longer be read counts as changed.
+func (s *pooledSession) includesUnchanged() bool {
+	if len(s.sshIncludes) == 0 {
+		return true
+	}
+	current, err := fingerprintFiles(slices.Collect(maps.Keys(s.sshIncludes)))
+	return err == nil && maps.Equal(current, s.sshIncludes)
+}
+
+func fingerprintFiles(paths []string) (map[string]config.Fingerprint, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]config.Fingerprint, len(paths))
+	for _, path := range paths {
+		fingerprint, err := config.FileFingerprint(path, false)
+		if err != nil {
+			return nil, err
+		}
+		out[path] = fingerprint
+	}
+	return out, nil
+}
+
+// maxLoadAttempts bounds loadStable, which runs under the pool lock and would otherwise block every
+// project for as long as something keeps changing the Include files.
+const maxLoadAttempts = 8
+
+func loadProject(key sessionKey) (*config.Settings, map[string]config.Fingerprint, error) {
+	return loadStable(func() (*config.Settings, error) {
+		return config.LoadSettings(config.LoadOptions{CWD: key.root, EnvFile: key.envFile, ProcessEnv: false})
+	})
+}
+
+// loadStable returns the settings together with fingerprints of the OpenSSH config files behind them.
+// The Include files are only known after parsing, so the settings are read again once they have been
+// fingerprinted: an edit in between then triggers a rebuild instead of going unnoticed.
+func loadStable(load func() (*config.Settings, error)) (*config.Settings, map[string]config.Fingerprint, error) {
+	var files []string
+	for range maxLoadAttempts {
+		includes, err := fingerprintFiles(files)
+		if err != nil {
+			break
+		}
+		settings, err := load()
+		if err != nil {
+			return nil, nil, err
+		}
+		if slices.Equal(files, settings.SSHConfigFiles) {
+			return settings, includes, nil
+		}
+		files = settings.SSHConfigFiles
+	}
+	return nil, nil, errs.New(errs.ConfigInvalid, "Cannot read OpenSSH client configuration")
+}
+
 func (p *pool) build(key sessionKey, policy userPolicy, sshErr error) (*pooledSession, error) {
-	settings, err := config.LoadSettings(config.LoadOptions{CWD: key.root, EnvFile: key.envFile, ProcessEnv: false})
+	settings, includes, err := loadProject(key)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +226,7 @@ func (p *pool) build(key sessionKey, policy userPolicy, sshErr error) (*pooledSe
 	}
 	return &pooledSession{
 		Session: session, key: key, sudoEnabled: options.SudoEnabled, isWSL: settings.IsWSL(),
-		closed: make(chan struct{}),
+		sshIncludes: includes, closed: make(chan struct{}),
 	}, nil
 }
 

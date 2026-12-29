@@ -1,6 +1,6 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：M0b 已完成并验收通过，待进入 M1a
+状态：M1a 已完成并验收通过，待进入 M1b
 分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
 参考基线提交：`573afd5`（Python `v0.9.2`）
 目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
@@ -136,7 +136,7 @@
 | **准备阶段** | 已完成 | 独立工作树与 `rewrite/go` 分支、骨架修正（`.gitignore`/`.gitattributes`/`go 1.26`/`ReadBuildInfo`）、计划与 `AGENTS.md` 定稿 | 三平台零 CGO 编译通过、嵌入文件零 `\r`、入口源码未被忽略、用户最终确认 |
 | **M0a** | 已完成 | 抽取全部内联远端脚本至 `internal/embedassets/scripts/`；迁入 3 个远端脚本独立 Python 单测（放独立测试目录，不混入 `scripts/`）；从基线 `573afd5` 导出黄金数据到 `testdata/`（脱敏、分页、glob、unified diff、dotenv、远端命令字符串） | 干净检出可构建；嵌入文件清单白名单与零 `\r` 断言全绿；远端脚本单测在 WSL 通过 |
 | **M0b** | 已完成 | `internal/errs`/`events`/`config`/`ipc`/`daemon` 空壳；**完整 `pflag` CLI 参数解析树**（所有 14 业务命令 + 维护命令，支持假 Daemon 联调） | 假 Daemon 双 CLI 契约对照全绿；`ghosthand -V` < 25ms、`daemon status` < 30ms；Windows PS 5.1/7 × 代码页 936/65001 中文管道实测完成 |
-| **M1a** | 待开始 | `internal/sshcfg`、`internal/backend` 接口、`internal/backend/ssh`（连接、多跳、算法推导、合并公钥回调、keepalive、`pkg/sftp` 封装），同步以最小 WSL 读写原型校验 `backend` 抽象无 SSH 偏向 | Go 进程内真实 `sshd`/SFTP 测试覆盖单跳/多跳/非 22 端口拒绝/握手超时/凭证隔离/断线重连；隔离连接 `<target-a>`、`<target-b>` 只读探测通过 |
+| **M1a** | 已完成 | `internal/sshcfg`、`internal/backend` 接口、`internal/backend/ssh`（连接、多跳、算法推导、合并公钥回调、keepalive、`pkg/sftp` 封装），同步以最小 WSL 读写原型校验 `backend` 抽象无 SSH 偏向 | Go 进程内真实 `sshd`/SFTP 测试覆盖单跳/多跳/非 22 端口拒绝/握手超时/凭证隔离/断线重连；隔离连接 `<target-a>`、`<target-b>` 只读探测通过 |
 | **M1b** | 待开始 | `exec` 内核（`run_command`、三级进程组隔离与取消、并发收流、增量 UTF-8 码点解码、流式脱敏状态机、黑名单正则）；Win32 `sudo` 弹窗可行性原型（独立窗口消息循环 + 管道通信） | 流式脱敏“逐字节任意切块等价整块”测试全绿；取消后远端无残留进程组；Win32 原型可在交互桌面正常启停并回传退出码 |
 | **M2a** | 待开始 | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
 | **M2b** | 待开始 | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
@@ -167,7 +167,7 @@
 | D-01 | `SSH_COMMAND_BLACKLIST` | Python `re` 语法（支持后行断言、反向引用、`{,n}`、Unicode `\d`/`\w`/`\s`/`\b`，`$` 匹配末尾 `\n`） | Go `regexp`（RE2，ASCII `\d`/`\w`/`\s`/`\b`、不支持 `{,n}`）；不支持的规则加载时报 `CONFIG_INVALID` 并指明规则；匹配前去末尾换行复验一次 | Go 标准库 RE2 保证线性时间无 ReDoS；须同步更新配置文档 |
 | D-02 | Windows 管道输出编码 | 非 TTY 管道按系统 ANSI 代码页（如 936/GBK）输出 | 管道输出固定为 UTF-8（代码页 936 下在 PowerShell 捕获变量须先设 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`） | 消除 Windows 936/65001 乱码割裂，对齐 PowerShell UTF-8 与 Agent 消费；M0b 双壳实测并写入 `SKILL.md`/文档 |
 | D-03 | Windows `sudo` 弹窗首版视图 | 首版含 Parsed / Raw 双视图切换与深浅色主题 | M4b 首版提供一个可完整滚动查看目标/`cwd`/全部转义参数的原生视图，安全校验与防欺骗 100% 等价；Raw 切换与深浅主题打磨列为二期 | 降低首次交付风险，保障安全与功能优先闭环 |
-| D-04 | SSH Agent 范围 | 经 `pywin32` 附带支持 PuTTY Pageant | 仅支持 Windows 原生 OpenSSH Agent 命名管道、Unix `SSH_AUTH_SOCK` 与显式私钥/口令 | 去掉冷门 Win32 共享内存依赖，保持极简 |
+| D-04 | SSH Agent 与密钥范围 | 经 `pywin32` 附带支持 PuTTY Pageant；AsyncSSH 额外支持 PKCS#8 加密私钥与自动加载 `-cert.pub` 用户证书 | 仅支持 Windows 原生 OpenSSH Agent 命名管道、Unix `SSH_AUTH_SOCK` 与标准 OpenSSH/PEM 私钥及口令（暂不自动加载 `-cert.pub` 或 PKCS#8 加密私钥） | 去掉冷门 Win32 共享内存依赖，紧贴 `x/crypto/ssh` 极简能力集 |
 | D-05 | 发行形态与 MCP | 同时提供 stdio MCP Server 与 Python 7 种安装态自更新，含 `SSH_MCP_COMPAT_FULL_CONTENT` | 纯 CLI + Skill 单静态二进制，移除 `SSH_MCP_COMPAT_FULL_CONTENT`；`update` 仅支持 GitHub Releases 下载与 SHA-256 完整性校验（文档明确其为防损坏校验而非来源认证） | 聚焦最终产品形态，大幅削减非业务维护成本 |
 | D-06 | `pflag` 与 dotenv 解析细节 | `argparse` 允许缩写长选项、`search a -g` 将 `a` 当作 glob；`python-dotenv` 允许单引号键跨行 | `pflag` 拒绝缩写长选项、允许位置参数间插选项、`search a -g` 漏值报退出码 `2`；单引号 dotenv 键拒绝跨行；多参数同时非法时报错首字段顺序可不同 | 消除 `argparse` 隐式歧义与未闭合引号吞行风险，保持明确报错 |
 | D-07 | IPC 元数据与 `version` 展示 | `daemon.json` 与请求信封无 `protocol`/构建指纹字段；`version` 展示 Python 解释器信息 | 顶层新增可选 `protocol` 与可执行文件构建指纹（向后兼容旧 Python `daemon.json` 与 NDJSON v1）；`version` 展示 Go 构建信息 | 避免 `0.10.0-dev` 重编译误连旧进程并支持双版过渡共存 |

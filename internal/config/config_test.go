@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/skir-hz/ghosthand/internal/errs"
+	"github.com/skir-hz/ghosthand/internal/sshcfg"
 )
 
 const sshEnv = "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n"
@@ -63,20 +64,50 @@ func TestIntegerSyntaxMatchesPython(t *testing.T) {
 func TestAliasResolver(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, ".ghosthand.env"), "SSH_HOST_ALIAS=prod\nREMOTE_PROJECT_ROOT=/srv\n")
-	if _, err := LoadSettings(LoadOptions{CWD: dir}); !errs.IsCode(err, errs.NotImplemented) {
-		t.Fatalf("missing resolver: got %v", err)
-	}
-	s, err := LoadSettings(LoadOptions{CWD: dir, AliasResolver: func(alias, user string, port *int) (Endpoint, []Endpoint, error) {
+	s, err := LoadSettings(LoadOptions{CWD: dir, AliasResolver: func(alias, user string, port *int) (*sshcfg.Resolution, error) {
 		if alias != "prod" || user != "" || port != nil {
 			t.Errorf("resolver got %q %q %v", alias, user, port)
 		}
-		return Endpoint{Host: "h", User: "u", Port: 2200, Keys: []string{"k"}}, []Endpoint{{Host: "jump"}}, nil
+		return &sshcfg.Resolution{
+			Target:      Endpoint{Host: "h", User: "u", Port: 2200, Keys: []string{"k"}},
+			Jumps:       []Endpoint{{Host: "jump"}},
+			ConfigFiles: []string{"c"},
+		}, nil
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Target() != "u@h:2200" || len(s.Jumps) != 1 || len(s.IdentityFiles) != 1 {
+	if s.Target() != "u@h:2200" || len(s.Jumps) != 1 || len(s.IdentityFiles) != 1 || len(s.SSHConfigFiles) != 1 {
 		t.Errorf("unexpected settings %+v", s)
+	}
+}
+
+func TestAliasFromSSHConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeFile(t, filepath.Join(home, ".ssh", "config"), "Include hosts\n")
+	writeFile(t, filepath.Join(home, ".ssh", "hosts"),
+		"Host prod\n HostName h.example\n User stanza\n Port 2200\n IdentityFile none\n ProxyJump gate\n")
+	load := func(extra string) *Settings {
+		t.Helper()
+		s, err := loadText(t, "SSH_HOST_ALIAS=prod\nREMOTE_PROJECT_ROOT=/srv\n"+extra)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := load("")
+	if s.Target() != "stanza@h.example:2200" || s.IdentityFiles == nil || len(s.IdentityFiles) != 0 ||
+		len(s.Jumps) != 1 || s.Jumps[0].Host != "gate" || len(s.SSHConfigFiles) != 2 {
+		t.Errorf("unexpected settings %+v", s)
+	}
+	s = load("SSH_USER=me\nSSH_PORT=22\nSSH_KEY_PATH=~/key\n")
+	if s.Target() != "me@h.example:22" || s.Key != filepath.Join(home, "key") {
+		t.Errorf("project settings must win: %s, key %s", s.Target(), s.Key)
+	}
+	if _, err := loadText(t, sshEnv+"SSH_HOST_ALIAS=prod\n"); !errs.IsCode(err, errs.ConfigInvalid) {
+		t.Errorf("SSH_HOST and SSH_HOST_ALIAS: %v", err)
 	}
 }
 
