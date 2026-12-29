@@ -1,0 +1,1 @@
+command -v python3 >/dev/null 2>&1 || exit 127; exec python3 -c "import base64,sys,zlib; exec(zlib.decompress(base64.b64decode(sys.argv[1])))" "$1" "$2" "$3" "$4"

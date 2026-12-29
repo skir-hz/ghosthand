@@ -1,0 +1,1 @@
+BEGIN { RS = "\0"; scope = ENVIRON["GHOSTHAND_SCOPE"]; found = 0; rc = 2; seen = 0 } $0 == scope { found = 1 } $0 ~ /^__RC__=[0-9]+$/ { rc = substr($0, 8) + 0; seen = 1 } END { print found, (seen ? rc : 2) }

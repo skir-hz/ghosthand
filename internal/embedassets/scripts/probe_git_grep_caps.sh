@@ -1,0 +1,1 @@
+git_nocol=""; case "$(git grep -h 2>&1)" in *--column*|*'--[no-]column'*) git_nocol=--no-column;; esac; 

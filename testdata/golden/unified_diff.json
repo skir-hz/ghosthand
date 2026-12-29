@@ -1,0 +1,646 @@
+{
+  "source_commit": "573afd5",
+  "generator": "scripts/export_golden.py",
+  "cases": {
+    "parse_unified_diff": [
+      {
+        "name": "git_diff_multi_hunk_cjk_trailing_blank_lines",
+        "input": "\ndiff --git a/a.py b/a.py\nold mode 100644\nnew mode 100755\nindex 1111111..2222222 100755\n--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,3 @@ def first():\n def first():\n-    return 1\n+    return 2\n \n@@ -10,3 +10,4 @@ def second():\n def second():\n     x = '中文'\n+    y = '新增'\n     return x\n\n",
+        "edits": [
+          {
+            "old_text": "def first():\n    return 1\n\n",
+            "new_text": "def first():\n    return 2\n\n"
+          },
+          {
+            "old_text": "def second():\n    x = '中文'\n    return x\n",
+            "new_text": "def second():\n    x = '中文'\n    y = '新增'\n    return x\n"
+          }
+        ]
+      },
+      {
+        "name": "bare_hunks_crlf_without_final_newline",
+        "input": "@@\r\n alpha\r\n-beta\r\n+gamma\r\n@@ section @@\r\n keep\r\n-drop",
+        "edits": [
+          {
+            "old_text": "alpha\nbeta\n",
+            "new_text": "alpha\ngamma\n"
+          },
+          {
+            "old_text": "keep\ndrop\n",
+            "new_text": "keep\n"
+          }
+        ]
+      },
+      {
+        "name": "crlf_diff_u_headers",
+        "input": "--- a.py\t2026-01-01\r\n+++ a.py\t2026-01-02\r\n@@ -1,2 +1,4 @@\r\n header\r\n+inserted1\r\n+\r\n footer\r\n",
+        "edits": [
+          {
+            "old_text": "header\nfooter\n",
+            "new_text": "header\ninserted1\n\nfooter\n"
+          }
+        ]
+      },
+      {
+        "name": "body_lines_look_like_headers",
+        "input": "@@ -1,6 +1,5 @@\n ---\n +++\n @@ -1,2 +1,2 @@\n--- old banner\n+++ new banner\n-@@ old marker\n+@@ new marker\n-removed line\n",
+        "edits": [
+          {
+            "old_text": "---\n+++\n@@ -1,2 +1,2 @@\n-- old banner\n@@ old marker\nremoved line\n",
+            "new_text": "---\n+++\n@@ -1,2 +1,2 @@\n++ new banner\n@@ new marker\n"
+          }
+        ]
+      },
+      {
+        "name": "single_line_counts",
+        "input": "@@ -5 +5 @@\n-old\n+new\n",
+        "edits": [
+          {
+            "old_text": "old\n",
+            "new_text": "new\n"
+          }
+        ]
+      },
+      {
+        "name": "pure_deletion",
+        "input": "@@ -1,2 +1 @@\n keep\n-drop\n",
+        "edits": [
+          {
+            "old_text": "keep\ndrop\n",
+            "new_text": "keep\n"
+          }
+        ]
+      },
+      {
+        "name": "no_newline_on_removed",
+        "input": "@@ -1,2 +1,2 @@\n line1\n-old_end\n\\ No newline at end of file\n+new_end\n",
+        "edits": [
+          {
+            "old_text": "line1\nold_end",
+            "new_text": "line1\nnew_end\n"
+          }
+        ]
+      },
+      {
+        "name": "no_newline_on_added",
+        "input": "@@ -1,2 +1,2 @@\n line1\n-old_end\n+new_end\n\\ No newline at end of file\n",
+        "edits": [
+          {
+            "old_text": "line1\nold_end\n",
+            "new_text": "line1\nnew_end"
+          }
+        ]
+      },
+      {
+        "name": "no_newline_on_both",
+        "input": "@@ -1,2 +1,2 @@\n line1\n-old_end\n\\ No newline at end of file\n+new_end\n\\ No newline at end of file\n",
+        "edits": [
+          {
+            "old_text": "line1\nold_end",
+            "new_text": "line1\nnew_end"
+          }
+        ]
+      },
+      {
+        "name": "no_newline_on_context",
+        "input": "@@ -1,2 +1,2 @@\n-old1\n+new1\n tail\n\\ No newline at end of file\n",
+        "edits": [
+          {
+            "old_text": "old1\ntail",
+            "new_text": "new1\ntail"
+          }
+        ]
+      },
+      {
+        "name": "reject_empty",
+        "input": "",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff contains no @@ hunks",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_only_blank_lines",
+        "input": "\n\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff contains no @@ hunks",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_headers_without_hunk",
+        "input": "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff contains no @@ hunks",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_pure_insertion",
+        "input": "@@ -0,0 +1,2 @@\n+added1\n+added2\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff hunk 1 has no context or removed lines (old_text cannot be empty)",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_second_hunk_only_added",
+        "input": "@@\n a\n-b\n+c\n@@\n+only_added\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff hunk 2 has no context or removed lines (old_text cannot be empty)",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_two_git_files",
+        "input": "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -1 +1 @@\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff must target a single file",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_two_git_headers_in_preamble",
+        "input": "diff --git a/a.py b/a.py\nold mode 100644\ndiff --git a/b.py b/b.py\n@@ -1 +1 @@\n-c\n+d\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff must target a single file",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_two_plain_files",
+        "input": "--- a/f1.py\n+++ b/f1.py\n@@ -1 +1 @@\n-a\n+b\n--- a/f2.py\n+++ b/f2.py\n@@ -1 +1 @@\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff must target a single file",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_duplicate_old_header",
+        "input": "--- a/f1.py\n--- a/f2.py\n+++ b/f2.py\n@@ -1 +1 @@\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff must target a single file",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_duplicate_new_header",
+        "input": "--- a/f1.py\n+++ b/f1.py\n+++ b/f2.py\n@@ -1 +1 @@\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff must target a single file",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_text_before_hunk",
+        "input": "random text\n@@\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unexpected line before first @@ hunk: 'random text'",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_empty_context_line",
+        "input": "@@\n a\n\n-b\n+c\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unexpected empty line in unified diff hunk 1 (empty context lines must start with a space)",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_unknown_tag",
+        "input": "@@\n a\ngarbage\n-b\n+c\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Invalid line in unified diff hunk 1: 'garbage'",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_marker_first",
+        "input": "@@\n\\ No newline at end of file\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unexpected no-newline marker in unified diff hunk 1",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_duplicate_marker",
+        "input": "@@\n-a\n\\ No newline at end of file\n\\ No newline at end of file\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unexpected no-newline marker in unified diff hunk 1",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_other_backslash_line",
+        "input": "@@ -1 +1 @@\n-old\n+new\n\\junk\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Invalid line in unified diff hunk 1: '\\\\junk'",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_unclosed_hunk_header",
+        "input": "@@ -1,2 +1,2\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unexpected line before first @@ hunk: '@@ -1,2 +1,2'",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_malformed_hunk_numbers",
+        "input": "@@ -1,abc +1,1 @@\n-a\n+b\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unexpected line before first @@ hunk: '@@ -1,abc +1,1 @@'",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_count_too_small",
+        "input": "@@ -1 +1 @@\n-old\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff hunk 1 line count mismatch (expected -1 +1, got -1 +0)",
+          "details": {}
+        }
+      },
+      {
+        "name": "reject_count_exceeded",
+        "input": "@@ -1 +1 @@\n-old\n+new\n extra\n",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "Unified diff hunk 1 exceeds declared line count (-1 +1)",
+          "details": {}
+        }
+      }
+    ],
+    "apply_patch": [
+      {
+        "name": "single_edit",
+        "path": "/srv/app/a.txt",
+        "limit": 12000,
+        "original_b64": "YQpiCmMK",
+        "edits": [
+          {
+            "old_text": "b\n",
+            "new_text": "B\n"
+          }
+        ],
+        "data_b64": "YQpCCmMK",
+        "diff": "--- a/srv/app/a.txt\n+++ b/srv/app/a.txt\n@@ -2 +2 @@\n-b\n+B\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "sequential_edits_see_previous_result",
+        "path": "/srv/app/a.txt",
+        "limit": 12000,
+        "original_b64": "b25lCnR3bwp0aHJlZQo=",
+        "edits": [
+          {
+            "old_text": "one",
+            "new_text": "uno"
+          },
+          {
+            "old_text": "uno\ntwo",
+            "new_text": "1\n2"
+          },
+          {
+            "old_text": "three\n",
+            "new_text": ""
+          }
+        ],
+        "data_b64": "MQoyCg==",
+        "diff": "--- a/srv/app/a.txt\n+++ b/srv/app/a.txt\n@@ -1,3 +1,2 @@\n-one\n-two\n-three\n+1\n+2\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "bom_stripped_and_reemitted",
+        "path": "/srv/app/中文.txt",
+        "limit": 12000,
+        "original_b64": "77u/5qCH6aKYCuato+aWhwo=",
+        "edits": [
+          {
+            "old_text": "标题\n",
+            "new_text": "新标题\n"
+          }
+        ],
+        "data_b64": "77u/5paw5qCH6aKYCuato+aWhwo=",
+        "diff": "--- a/srv/app/中文.txt\n+++ b/srv/app/中文.txt\n@@ -1 +1 @@\n-标题\n+新标题\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "no_final_newline",
+        "path": "rel/b.txt",
+        "limit": 12000,
+        "original_b64": "YQpi",
+        "edits": [
+          {
+            "old_text": "b",
+            "new_text": "c"
+          }
+        ],
+        "data_b64": "YQpj",
+        "diff": "--- a/rel/b.txt\n+++ b/rel/b.txt\n@@ -2 +2 @@\n-b\n\\ No newline at end of file\n+c\n\\ No newline at end of file\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "final_newline_added",
+        "path": "rel/b.txt",
+        "limit": 12000,
+        "original_b64": "YQpi",
+        "edits": [
+          {
+            "old_text": "b",
+            "new_text": "b\n"
+          }
+        ],
+        "data_b64": "YQpiCg==",
+        "diff": "--- a/rel/b.txt\n+++ b/rel/b.txt\n@@ -2 +2 @@\n-b\n\\ No newline at end of file\n+b\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "crlf_file",
+        "path": "/srv/app/w.txt",
+        "limit": 12000,
+        "original_b64": "YQ0KYg0K",
+        "edits": [
+          {
+            "old_text": "b\r\n",
+            "new_text": "c\r\n"
+          }
+        ],
+        "data_b64": "YQ0KYw0K",
+        "diff": "--- a/srv/app/w.txt\n+++ b/srv/app/w.txt\n@@ -2 +2 @@\n-b\r\n+c\r\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "no_op_edit",
+        "path": "/srv/app/a.txt",
+        "limit": 12000,
+        "original_b64": "YQo=",
+        "edits": [
+          {
+            "old_text": "a",
+            "new_text": "a"
+          }
+        ],
+        "data_b64": "YQo=",
+        "diff": "",
+        "diff_truncated": false
+      },
+      {
+        "name": "delete_everything",
+        "path": "/srv/app/a.txt",
+        "limit": 12000,
+        "original_b64": "YQo=",
+        "edits": [
+          {
+            "old_text": "a\n",
+            "new_text": ""
+          }
+        ],
+        "data_b64": "",
+        "diff": "--- a/srv/app/a.txt\n+++ b/srv/app/a.txt\n@@ -1 +0,0 @@\n-a\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "unicode_line_separator_is_not_a_line",
+        "path": "/s",
+        "limit": 12000,
+        "original_b64": "YeKAqGIKYwo=",
+        "edits": [
+          {
+            "old_text": "c",
+            "new_text": "d"
+          }
+        ],
+        "data_b64": "YeKAqGIKZAo=",
+        "diff": "--- a/s\n+++ b/s\n@@ -2 +2 @@\n-c\n+d\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "diff_truncated",
+        "path": "/srv/app/a.txt",
+        "limit": 100,
+        "original_b64": "bGluZSAwCmxpbmUgMQpsaW5lIDIKbGluZSAzCmxpbmUgNApsaW5lIDUKbGluZSA2CmxpbmUgNwpsaW5lIDgKbGluZSA5CmxpbmUgMTAKbGluZSAxMQpsaW5lIDEyCmxpbmUgMTMKbGluZSAxNApsaW5lIDE1CmxpbmUgMTYKbGluZSAxNwpsaW5lIDE4CmxpbmUgMTkKbGluZSAyMApsaW5lIDIxCmxpbmUgMjIKbGluZSAyMwpsaW5lIDI0CmxpbmUgMjUKbGluZSAyNgpsaW5lIDI3CmxpbmUgMjgKbGluZSAyOQpsaW5lIDMwCmxpbmUgMzEKbGluZSAzMgpsaW5lIDMzCmxpbmUgMzQKbGluZSAzNQpsaW5lIDM2CmxpbmUgMzcKbGluZSAzOApsaW5lIDM5Cg==",
+        "edits": [
+          {
+            "old_text": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\n",
+            "new_text": "LINE 0\nLINE 1\nLINE 2\nLINE 3\nLINE 4\nLINE 5\nLINE 6\nLINE 7\nLINE 8\nLINE 9\nLINE 10\nLINE 11\nLINE 12\nLINE 13\nLINE 14\nLINE 15\nLINE 16\nLINE 17\nLINE 18\nLINE 19\nLINE 20\nLINE 21\nLINE 22\nLINE 23\nLINE 24\nLINE 25\nLINE 26\nLINE 27\nLINE 28\nLINE 29\nLINE 30\nLINE 31\nLINE 32\nLINE 33\nLINE 34\nLINE 35\nLINE 36\nLINE 37\nLINE 38\nLINE 39\n"
+          }
+        ],
+        "data_b64": "TElORSAwCkxJTkUgMQpMSU5FIDIKTElORSAzCkxJTkUgNApMSU5FIDUKTElORSA2CkxJTkUgNwpMSU5FIDgKTElORSA5CkxJTkUgMTAKTElORSAxMQpMSU5FIDEyCkxJTkUgMTMKTElORSAxNApMSU5FIDE1CkxJTkUgMTYKTElORSAxNwpMSU5FIDE4CkxJTkUgMTkKTElORSAyMApMSU5FIDIxCkxJTkUgMjIKTElORSAyMwpMSU5FIDI0CkxJTkUgMjUKTElORSAyNgpMSU5FIDI3CkxJTkUgMjgKTElORSAyOQpMSU5FIDMwCkxJTkUgMzEKTElORSAzMgpMSU5FIDMzCkxJTkUgMzQKTElORSAzNQpMSU5FIDM2CkxJTkUgMzcKTElORSAzOApMSU5FIDM5Cg==",
+        "diff": "--- a/srv/app/a.txt\n+++ b/srv/app/a.txt\n@@ -1,40 +1,40 @@\n-line 0\n-line 1\n-line 2\n-line 3\n-line 4\n-l",
+        "diff_truncated": true
+      },
+      {
+        "name": "diff_exactly_at_limit",
+        "path": "/f",
+        "limit": 34,
+        "original_b64": "YQo=",
+        "edits": [
+          {
+            "old_text": "a",
+            "new_text": "b"
+          }
+        ],
+        "data_b64": "Ygo=",
+        "diff": "--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+b\n",
+        "diff_truncated": false
+      },
+      {
+        "name": "diff_one_over_limit",
+        "path": "/f",
+        "limit": 33,
+        "original_b64": "YQo=",
+        "edits": [
+          {
+            "old_text": "a",
+            "new_text": "b"
+          }
+        ],
+        "data_b64": "Ygo=",
+        "diff": "--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+b",
+        "diff_truncated": true
+      },
+      {
+        "name": "binary_nul",
+        "path": "/srv/app/a.bin",
+        "limit": 12000,
+        "original_b64": "YQBi",
+        "edits": [
+          {
+            "old_text": "a",
+            "new_text": "b"
+          }
+        ],
+        "error": {
+          "error_code": "BINARY_FILE",
+          "message": "Destination appears to be binary (contains NUL byte)",
+          "details": {}
+        }
+      },
+      {
+        "name": "non_utf8",
+        "path": "/srv/app/a.bin",
+        "limit": 12000,
+        "original_b64": "//5hYg==",
+        "edits": [
+          {
+            "old_text": "a",
+            "new_text": "b"
+          }
+        ],
+        "error": {
+          "error_code": "NON_UTF8_FILE",
+          "message": "Destination is not valid UTF-8",
+          "details": {}
+        }
+      },
+      {
+        "name": "missing_match",
+        "path": "/srv/app/a.txt",
+        "limit": 12000,
+        "original_b64": "YWJjCg==",
+        "edits": [
+          {
+            "old_text": "zzz",
+            "new_text": "y"
+          }
+        ],
+        "error": {
+          "error_code": "PATCH_MATCH_FAILED",
+          "message": "Edit 1 matched 0 times (expected 1)",
+          "details": {
+            "edit_index": 1,
+            "match_count": 0
+          }
+        }
+      },
+      {
+        "name": "missing_match_second_edit",
+        "path": "/f",
+        "limit": 12000,
+        "original_b64": "YWJjCg==",
+        "edits": [
+          {
+            "old_text": "a",
+            "new_text": "x"
+          },
+          {
+            "old_text": "a",
+            "new_text": "y"
+          }
+        ],
+        "error": {
+          "error_code": "PATCH_MATCH_FAILED",
+          "message": "Edit 2 matched 0 times (expected 1)",
+          "details": {
+            "edit_index": 2,
+            "match_count": 0
+          }
+        }
+      },
+      {
+        "name": "eol_mismatch_crlf_file",
+        "path": "/f",
+        "limit": 12000,
+        "original_b64": "YQ0KYg0K",
+        "edits": [
+          {
+            "old_text": "a\nb\n",
+            "new_text": "x\n"
+          }
+        ],
+        "error": {
+          "error_code": "PATCH_MATCH_FAILED",
+          "message": "Edit 1 matched 0 times (expected 1; line-ending mismatch between file and old_text)",
+          "details": {
+            "edit_index": 1,
+            "match_count": 0,
+            "eol_mismatch": true
+          }
+        }
+      },
+      {
+        "name": "eol_mismatch_crlf_edit",
+        "path": "/f",
+        "limit": 12000,
+        "original_b64": "YQpiCg==",
+        "edits": [
+          {
+            "old_text": "a\r\nb",
+            "new_text": "x"
+          }
+        ],
+        "error": {
+          "error_code": "PATCH_MATCH_FAILED",
+          "message": "Edit 1 matched 0 times (expected 1; line-ending mismatch between file and old_text)",
+          "details": {
+            "edit_index": 1,
+            "match_count": 0,
+            "eol_mismatch": true
+          }
+        }
+      },
+      {
+        "name": "multiple_matches",
+        "path": "/f",
+        "limit": 12000,
+        "original_b64": "eCB4IHgK",
+        "edits": [
+          {
+            "old_text": "x",
+            "new_text": "y"
+          }
+        ],
+        "error": {
+          "error_code": "PATCH_MATCH_FAILED",
+          "message": "Edit 1 matched 3 times (expected 1)",
+          "details": {
+            "edit_index": 1,
+            "match_count": 3
+          }
+        }
+      },
+      {
+        "name": "overlapping_matches",
+        "path": "/f",
+        "limit": 12000,
+        "original_b64": "YWFhYQo=",
+        "edits": [
+          {
+            "old_text": "aa",
+            "new_text": "b"
+          }
+        ],
+        "error": {
+          "error_code": "PATCH_MATCH_FAILED",
+          "message": "Edit 1 matched 3 times (expected 1)",
+          "details": {
+            "edit_index": 1,
+            "match_count": 3
+          }
+        }
+      }
+    ]
+  }
+}

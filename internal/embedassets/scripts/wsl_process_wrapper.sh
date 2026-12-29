@@ -1,0 +1,1 @@
+printf "\n%s\n" "$1" >&2; exec /bin/sh -c "$2"

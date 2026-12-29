@@ -1,0 +1,1 @@
+gh_cmd=$1; if [ -r /proc/self/stat ]; then gh_st=""; while IFS= read -r gh_sl || [ -n "$gh_sl" ]; do gh_st="$gh_st $gh_sl"; done </proc/self/stat; case "$gh_st" in *") "*) ;; *) exit 125 ;; esac; gh_st=${gh_st##*) }; set -- $gh_st; [ "$3" = "$$" ] && [ "$4" = "$$" ] || exit 125; elif [ -d /proc ]; then exit 125; fi; set -- "$gh_cmd"; 

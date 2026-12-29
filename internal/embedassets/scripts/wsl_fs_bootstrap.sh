@@ -1,0 +1,1 @@
+p=$(PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin command -v python3) || exit 127; exec "$p" -I -c 'import sys; sys.exit(126) if sys.version_info < (3, 9) else None; n = int(sys.stdin.buffer.readline()); exec(compile(sys.stdin.buffer.read(n), "wsl_fs.py", "exec"), {"__name__": "__main__"})'

@@ -1,0 +1,1 @@
+rg_help=$(rg --help 2>&1); rg_cfg=""; rg_req=""; case "$rg_help" in *--no-config*) rg_cfg=--no-config;; esac; case "$rg_help" in *--no-require-git*) rg_req=--no-require-git;; esac; 

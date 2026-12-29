@@ -1,0 +1,1 @@
+import subprocess,sys;p=subprocess.Popen(["/bin/sh","-c",sys.argv[1],"sh",sys.argv[2]],start_new_session=True);rc=p.wait();sys.exit(128-rc if rc<0 else rc)

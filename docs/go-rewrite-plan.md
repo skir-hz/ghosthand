@@ -1,6 +1,6 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：已整合 Claude 架构评审意见，待用户最终确认后启动 M0a
+状态：M0a 已完成并验收通过，待进入 M0b
 分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
 参考基线提交：`573afd5`（Python `v0.9.2`）
 目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
@@ -131,20 +131,20 @@
 
 ### 里程碑清单
 
-| 阶段 | 核心交付 | 专项硬验收门槛 |
-| :--- | :--- | :--- |
-| **准备阶段** | 独立工作树与 `rewrite/go` 分支、骨架修正（`.gitignore`/`.gitattributes`/`go 1.26`/`ReadBuildInfo`）、计划与 `AGENTS.md` 定稿 | 三平台零 CGO 编译通过、嵌入文件零 `\r`、入口源码未被忽略、用户最终确认 |
-| **M0a** | 抽取全部内联远端脚本至 `internal/embedassets/scripts/`；迁入 3 个远端脚本独立 Python 单测（放独立测试目录，不混入 `scripts/`）；从基线 `573afd5` 导出黄金数据到 `testdata/`（脱敏、分页、glob、unified diff、dotenv、远端命令字符串） | 干净检出可构建；嵌入文件清单白名单与零 `\r` 断言全绿；远端脚本单测在 WSL 通过 |
-| **M0b** | `internal/errs`/`events`/`config`/`ipc`/`daemon` 空壳；**完整 `pflag` CLI 参数解析树**（所有 14 业务命令 + 维护命令，支持假 Daemon 联调） | 假 Daemon 双 CLI 契约对照全绿；`ghosthand -V` < 25ms、`daemon status` < 30ms；Windows PS 5.1/7 × 代码页 936/65001 中文管道实测完成 |
-| **M1a** | `internal/sshcfg`、`internal/backend` 接口、`internal/backend/ssh`（连接、多跳、算法推导、合并公钥回调、keepalive、`pkg/sftp` 封装），同步以最小 WSL 读写原型校验 `backend` 抽象无 SSH 偏向 | Go 进程内真实 `sshd`/SFTP 测试覆盖单跳/多跳/非 22 端口拒绝/握手超时/凭证隔离/断线重连；隔离连接 `<target-a>`、`<target-b>` 只读探测通过 |
-| **M1b** | `exec` 内核（`run_command`、三级进程组隔离与取消、并发收流、增量 UTF-8 码点解码、流式脱敏状态机、黑名单正则）；Win32 `sudo` 弹窗可行性原型（独立窗口消息循环 + 管道通信） | 流式脱敏“逐字节任意切块等价整块”测试全绿；取消后远端无残留进程组；Win32 原型可在交互桌面正常启停并回传退出码 |
-| **M2a** | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
-| **M2b** | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
-| **M3a** | 对外命令：`exec`、`output` 分页持久化、`job start/status/kill/list/prune` | 大输出截断续读、脱敏、超时 `process_state` 与 `job` 全生命周期测试全绿 |
-| **M3b** | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
-| **M4a** | `internal/backend/wsl` 完整实现（`wsl.exe` 全部契约 + 常驻 `wsl_fs.py` RPC + 异常破坏重建） | 本机 WSL2 端到端集成测试全绿（含 SIGKILL 杀 `wsl_fs.py` 后只读重连、DrvFs 语义、WSL sync 并发=1） |
-| **M4b** | `internal/ops/sudo.go`（逐字节门控 + `config.toml` 热加载）+ `internal/sudoprompt` 完整 Win32 审批弹窗 | 第 4 节第 7/8 条全过；真机交互桌面审批 + WSL 隔离 SSH `sudo` 端到端测试通过 |
-| **M5** | 自管理命令（`init`/`skill`/`config`/`install`/`update`）、三平台 GitHub Releases 打包与校验文件流水线、双壳全量回归、文档与模板同步、切换 `main` | 干净 Windows 环境安装演练 + 旧 Python Daemon 共存平滑切换 + 模板预算校验全绿；经用户确认后打 `v0.9.2-python` 归档 tag 并切换 `main` |
+| 阶段 | 状态 | 核心交付 | 专项硬验收门槛 |
+| :--- | :--- | :--- | :--- |
+| **准备阶段** | 已完成 | 独立工作树与 `rewrite/go` 分支、骨架修正（`.gitignore`/`.gitattributes`/`go 1.26`/`ReadBuildInfo`）、计划与 `AGENTS.md` 定稿 | 三平台零 CGO 编译通过、嵌入文件零 `\r`、入口源码未被忽略、用户最终确认 |
+| **M0a** | 已完成 | 抽取全部内联远端脚本至 `internal/embedassets/scripts/`；迁入 3 个远端脚本独立 Python 单测（放独立测试目录，不混入 `scripts/`）；从基线 `573afd5` 导出黄金数据到 `testdata/`（脱敏、分页、glob、unified diff、dotenv、远端命令字符串） | 干净检出可构建；嵌入文件清单白名单与零 `\r` 断言全绿；远端脚本单测在 WSL 通过 |
+| **M0b** | 待开始 | `internal/errs`/`events`/`config`/`ipc`/`daemon` 空壳；**完整 `pflag` CLI 参数解析树**（所有 14 业务命令 + 维护命令，支持假 Daemon 联调） | 假 Daemon 双 CLI 契约对照全绿；`ghosthand -V` < 25ms、`daemon status` < 30ms；Windows PS 5.1/7 × 代码页 936/65001 中文管道实测完成 |
+| **M1a** | 待开始 | `internal/sshcfg`、`internal/backend` 接口、`internal/backend/ssh`（连接、多跳、算法推导、合并公钥回调、keepalive、`pkg/sftp` 封装），同步以最小 WSL 读写原型校验 `backend` 抽象无 SSH 偏向 | Go 进程内真实 `sshd`/SFTP 测试覆盖单跳/多跳/非 22 端口拒绝/握手超时/凭证隔离/断线重连；隔离连接 `<target-a>`、`<target-b>` 只读探测通过 |
+| **M1b** | 待开始 | `exec` 内核（`run_command`、三级进程组隔离与取消、并发收流、增量 UTF-8 码点解码、流式脱敏状态机、黑名单正则）；Win32 `sudo` 弹窗可行性原型（独立窗口消息循环 + 管道通信） | 流式脱敏“逐字节任意切块等价整块”测试全绿；取消后远端无残留进程组；Win32 原型可在交互桌面正常启停并回传退出码 |
+| **M2a** | 待开始 | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
+| **M2b** | 待开始 | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
+| **M3a** | 待开始 | 对外命令：`exec`、`output` 分页持久化、`job start/status/kill/list/prune` | 大输出截断续读、脱敏、超时 `process_state` 与 `job` 全生命周期测试全绿 |
+| **M3b** | 待开始 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
+| **M4a** | 待开始 | `internal/backend/wsl` 完整实现（`wsl.exe` 全部契约 + 常驻 `wsl_fs.py` RPC + 异常破坏重建） | 本机 WSL2 端到端集成测试全绿（含 SIGKILL 杀 `wsl_fs.py` 后只读重连、DrvFs 语义、WSL sync 并发=1） |
+| **M4b** | 待开始 | `internal/ops/sudo.go`（逐字节门控 + `config.toml` 热加载）+ `internal/sudoprompt` 完整 Win32 审批弹窗 | 第 4 节第 7/8 条全过；真机交互桌面审批 + WSL 隔离 SSH `sudo` 端到端测试通过 |
+| **M5** | 待开始 | 自管理命令（`init`/`skill`/`config`/`install`/`update`）、三平台 GitHub Releases 打包与校验文件流水线、双壳全量回归、文档与模板同步、切换 `main` | 干净 Windows 环境安装演练 + 旧 Python Daemon 共存平滑切换 + 模板预算校验全绿；经用户确认后打 `v0.9.2-python` 归档 tag 并切换 `main` |
 
 ## 6. 双版本对照与防漂移机制
 

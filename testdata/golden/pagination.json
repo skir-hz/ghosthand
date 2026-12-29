@@ -1,0 +1,2565 @@
+{
+  "source_commit": "573afd5",
+  "generator": "scripts/export_golden.py",
+  "cases": {
+    "output_buffer": [
+      {
+        "name": "empty",
+        "limit": 100,
+        "input": [
+          {
+            "text": "",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "text": ""
+          },
+          "total": 0,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "under_limit",
+        "limit": 100,
+        "input": [
+          {
+            "text": "short\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 6,
+            "sha256": "c962fa1be311981f0f965857e89b000707f9cea07a069d073461308f3019200f",
+            "text": "short\n"
+          },
+          "total": 6,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "exact_limit",
+        "limit": 100,
+        "input": [
+          {
+            "text": "a",
+            "repeat": 100
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "2816597888e4a0d3a36b82b83316ab32680eb8f00f8cd3b904d681246d285a0e",
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "total": 100,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "one_over_limit",
+        "limit": 100,
+        "input": [
+          {
+            "text": "a",
+            "repeat": 101
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "a67c6969c18e35e3fa751ac7e23ccc959ee82c9256d3b1c20679fe8340aff686",
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaa\n[... 34 characters omitted ...]\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "total": 101,
+          "omitted_range": [
+            26,
+            60
+          ]
+        }
+      },
+      {
+        "name": "digits_40_60_split",
+        "limit": 100,
+        "input": [
+          {
+            "text": "01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "7ff3e16a60f07a62a74bf6753bfaf0b6071df5f3dfb319a992ac4e22c140e5db",
+            "text": "01234567890123456789012345\n[... 434 characters omitted ...]\n0123456789012345678901234567890123456789"
+          },
+          "total": 500,
+          "omitted_range": [
+            26,
+            460
+          ]
+        }
+      },
+      {
+        "name": "single_line_40_60_split_large",
+        "limit": 12000,
+        "input": [
+          {
+            "text": "x",
+            "repeat": 50000
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 12000,
+            "sha256": "17c809cbf5fd42108febf80d12a7632d7927299301b1fc8c9ca0ec24abc76ab1"
+          },
+          "total": 50000,
+          "omitted_range": [
+            4785,
+            42821
+          ]
+        }
+      },
+      {
+        "name": "multiline_limit_100",
+        "limit": 100,
+        "input": [
+          {
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\nline-0003: payload\nline-0004: payload\nline-0005: payload\nline-0006: payload\nline-0007: payload\nline-0008: payload\nline-0009: payload\nline-0010: payload\nline-0011: payload\nline-0012: payload\nline-0013: payload\nline-0014: payload\nline-0015: payload\nline-0016: payload\nline-0017: payload\nline-0018: payload\nline-0019: payload\nline-0020: payload\nline-0021: payload\nline-0022: payload\nline-0023: payload\nline-0024: payload\nline-0025: payload\nline-0026: payload\nline-0027: payload\nline-0028: payload\nline-0029: payload\nline-0030: payload\nline-0031: payload\nline-0032: payload\nline-0033: payload\nline-0034: payload\nline-0035: payload\nline-0036: payload\nline-0037: payload\nline-0038: payload\nline-0039: payload\nline-0040: payload\nline-0041: payload\nline-0042: payload\nline-0043: payload\nline-0044: payload\nline-0045: payload\nline-0046: payload\nline-0047: payload\nline-0048: payload\nline-0049: payload\nline-0050: payload\nline-0051: payload\nline-0052: payload\nline-0053: payload\nline-0054: payload\nline-0055: payload\nline-0056: payload\nline-0057: payload\nline-0058: payload\nline-0059: payload\nline-0060: payload\nline-0061: payload\nline-0062: payload\nline-0063: payload\nline-0064: payload\nline-0065: payload\nline-0066: payload\nline-0067: payload\nline-0068: payload\nline-0069: payload\nline-0070: payload\nline-0071: payload\nline-0072: payload\nline-0073: payload\nline-0074: payload\nline-0075: payload\nline-0076: payload\nline-0077: payload\nline-0078: payload\nline-0079: payload\nline-0080: payload\nline-0081: payload\nline-0082: payload\nline-0083: payload\nline-0084: payload\nline-0085: payload\nline-0086: payload\nline-0087: payload\nline-0088: payload\nline-0089: payload\nline-0090: payload\nline-0091: payload\nline-0092: payload\nline-0093: payload\nline-0094: payload\nline-0095: payload\nline-0096: payload\nline-0097: payload\nline-0098: payload\nline-0099: payload\nline-0100: payload\nline-0101: payload\nline-0102: payload\nline-0103: payload\nline-0104: payload\nline-0105: payload\nline-0106: payload\nline-0107: payload\nline-0108: payload\nline-0109: payload\nline-0110: payload\nline-0111: payload\nline-0112: payload\nline-0113: payload\nline-0114: payload\nline-0115: payload\nline-0116: payload\nline-0117: payload\nline-0118: payload\nline-0119: payload\nline-0120: payload\nline-0121: payload\nline-0122: payload\nline-0123: payload\nline-0124: payload\nline-0125: payload\nline-0126: payload\nline-0127: payload\nline-0128: payload\nline-0129: payload\nline-0130: payload\nline-0131: payload\nline-0132: payload\nline-0133: payload\nline-0134: payload\nline-0135: payload\nline-0136: payload\nline-0137: payload\nline-0138: payload\nline-0139: payload\nline-0140: payload\nline-0141: payload\nline-0142: payload\nline-0143: payload\nline-0144: payload\nline-0145: payload\nline-0146: payload\nline-0147: payload\nline-0148: payload\nline-0149: payload\nline-0150: payload\nline-0151: payload\nline-0152: payload\nline-0153: payload\nline-0154: payload\nline-0155: payload\nline-0156: payload\nline-0157: payload\nline-0158: payload\nline-0159: payload\nline-0160: payload\nline-0161: payload\nline-0162: payload\nline-0163: payload\nline-0164: payload\nline-0165: payload\nline-0166: payload\nline-0167: payload\nline-0168: payload\nline-0169: payload\nline-0170: payload\nline-0171: payload\nline-0172: payload\nline-0173: payload\nline-0174: payload\nline-0175: payload\nline-0176: payload\nline-0177: payload\nline-0178: payload\nline-0179: payload\nline-0180: payload\nline-0181: payload\nline-0182: payload\nline-0183: payload\nline-0184: payload\nline-0185: payload\nline-0186: payload\nline-0187: payload\nline-0188: payload\nline-0189: payload\nline-0190: payload\nline-0191: payload\nline-0192: payload\nline-0193: payload\nline-0194: payload\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 92,
+            "sha256": "ff3f821d52496c0a7d1b443848d9094ce16338a7303aa7516fbef04a6ed36db5",
+            "text": "line-0000: payload\n\n[... 3743 characters omitted ...]\nline-0198: payload\nline-0199: payload\n"
+          },
+          "total": 3800,
+          "omitted_range": [
+            19,
+            3762
+          ]
+        }
+      },
+      {
+        "name": "multiline_limit_140",
+        "limit": 140,
+        "input": [
+          {
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\nline-0003: payload\nline-0004: payload\nline-0005: payload\nline-0006: payload\nline-0007: payload\nline-0008: payload\nline-0009: payload\nline-0010: payload\nline-0011: payload\nline-0012: payload\nline-0013: payload\nline-0014: payload\nline-0015: payload\nline-0016: payload\nline-0017: payload\nline-0018: payload\nline-0019: payload\nline-0020: payload\nline-0021: payload\nline-0022: payload\nline-0023: payload\nline-0024: payload\nline-0025: payload\nline-0026: payload\nline-0027: payload\nline-0028: payload\nline-0029: payload\nline-0030: payload\nline-0031: payload\nline-0032: payload\nline-0033: payload\nline-0034: payload\nline-0035: payload\nline-0036: payload\nline-0037: payload\nline-0038: payload\nline-0039: payload\nline-0040: payload\nline-0041: payload\nline-0042: payload\nline-0043: payload\nline-0044: payload\nline-0045: payload\nline-0046: payload\nline-0047: payload\nline-0048: payload\nline-0049: payload\nline-0050: payload\nline-0051: payload\nline-0052: payload\nline-0053: payload\nline-0054: payload\nline-0055: payload\nline-0056: payload\nline-0057: payload\nline-0058: payload\nline-0059: payload\nline-0060: payload\nline-0061: payload\nline-0062: payload\nline-0063: payload\nline-0064: payload\nline-0065: payload\nline-0066: payload\nline-0067: payload\nline-0068: payload\nline-0069: payload\nline-0070: payload\nline-0071: payload\nline-0072: payload\nline-0073: payload\nline-0074: payload\nline-0075: payload\nline-0076: payload\nline-0077: payload\nline-0078: payload\nline-0079: payload\nline-0080: payload\nline-0081: payload\nline-0082: payload\nline-0083: payload\nline-0084: payload\nline-0085: payload\nline-0086: payload\nline-0087: payload\nline-0088: payload\nline-0089: payload\nline-0090: payload\nline-0091: payload\nline-0092: payload\nline-0093: payload\nline-0094: payload\nline-0095: payload\nline-0096: payload\nline-0097: payload\nline-0098: payload\nline-0099: payload\nline-0100: payload\nline-0101: payload\nline-0102: payload\nline-0103: payload\nline-0104: payload\nline-0105: payload\nline-0106: payload\nline-0107: payload\nline-0108: payload\nline-0109: payload\nline-0110: payload\nline-0111: payload\nline-0112: payload\nline-0113: payload\nline-0114: payload\nline-0115: payload\nline-0116: payload\nline-0117: payload\nline-0118: payload\nline-0119: payload\nline-0120: payload\nline-0121: payload\nline-0122: payload\nline-0123: payload\nline-0124: payload\nline-0125: payload\nline-0126: payload\nline-0127: payload\nline-0128: payload\nline-0129: payload\nline-0130: payload\nline-0131: payload\nline-0132: payload\nline-0133: payload\nline-0134: payload\nline-0135: payload\nline-0136: payload\nline-0137: payload\nline-0138: payload\nline-0139: payload\nline-0140: payload\nline-0141: payload\nline-0142: payload\nline-0143: payload\nline-0144: payload\nline-0145: payload\nline-0146: payload\nline-0147: payload\nline-0148: payload\nline-0149: payload\nline-0150: payload\nline-0151: payload\nline-0152: payload\nline-0153: payload\nline-0154: payload\nline-0155: payload\nline-0156: payload\nline-0157: payload\nline-0158: payload\nline-0159: payload\nline-0160: payload\nline-0161: payload\nline-0162: payload\nline-0163: payload\nline-0164: payload\nline-0165: payload\nline-0166: payload\nline-0167: payload\nline-0168: payload\nline-0169: payload\nline-0170: payload\nline-0171: payload\nline-0172: payload\nline-0173: payload\nline-0174: payload\nline-0175: payload\nline-0176: payload\nline-0177: payload\nline-0178: payload\nline-0179: payload\nline-0180: payload\nline-0181: payload\nline-0182: payload\nline-0183: payload\nline-0184: payload\nline-0185: payload\nline-0186: payload\nline-0187: payload\nline-0188: payload\nline-0189: payload\nline-0190: payload\nline-0191: payload\nline-0192: payload\nline-0193: payload\nline-0194: payload\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 130,
+            "sha256": "11d0d50751e660a4b7a127aef30c3f5c37e2d10cbf5a7912ac975469eb3cb1fc",
+            "text": "line-0000: payload\nline-0001: payload\n\n[... 3705 characters omitted ...]\nline-0197: payload\nline-0198: payload\nline-0199: payload\n"
+          },
+          "total": 3800,
+          "omitted_range": [
+            38,
+            3743
+          ]
+        }
+      },
+      {
+        "name": "multiline_limit_200",
+        "limit": 200,
+        "input": [
+          {
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\nline-0003: payload\nline-0004: payload\nline-0005: payload\nline-0006: payload\nline-0007: payload\nline-0008: payload\nline-0009: payload\nline-0010: payload\nline-0011: payload\nline-0012: payload\nline-0013: payload\nline-0014: payload\nline-0015: payload\nline-0016: payload\nline-0017: payload\nline-0018: payload\nline-0019: payload\nline-0020: payload\nline-0021: payload\nline-0022: payload\nline-0023: payload\nline-0024: payload\nline-0025: payload\nline-0026: payload\nline-0027: payload\nline-0028: payload\nline-0029: payload\nline-0030: payload\nline-0031: payload\nline-0032: payload\nline-0033: payload\nline-0034: payload\nline-0035: payload\nline-0036: payload\nline-0037: payload\nline-0038: payload\nline-0039: payload\nline-0040: payload\nline-0041: payload\nline-0042: payload\nline-0043: payload\nline-0044: payload\nline-0045: payload\nline-0046: payload\nline-0047: payload\nline-0048: payload\nline-0049: payload\nline-0050: payload\nline-0051: payload\nline-0052: payload\nline-0053: payload\nline-0054: payload\nline-0055: payload\nline-0056: payload\nline-0057: payload\nline-0058: payload\nline-0059: payload\nline-0060: payload\nline-0061: payload\nline-0062: payload\nline-0063: payload\nline-0064: payload\nline-0065: payload\nline-0066: payload\nline-0067: payload\nline-0068: payload\nline-0069: payload\nline-0070: payload\nline-0071: payload\nline-0072: payload\nline-0073: payload\nline-0074: payload\nline-0075: payload\nline-0076: payload\nline-0077: payload\nline-0078: payload\nline-0079: payload\nline-0080: payload\nline-0081: payload\nline-0082: payload\nline-0083: payload\nline-0084: payload\nline-0085: payload\nline-0086: payload\nline-0087: payload\nline-0088: payload\nline-0089: payload\nline-0090: payload\nline-0091: payload\nline-0092: payload\nline-0093: payload\nline-0094: payload\nline-0095: payload\nline-0096: payload\nline-0097: payload\nline-0098: payload\nline-0099: payload\nline-0100: payload\nline-0101: payload\nline-0102: payload\nline-0103: payload\nline-0104: payload\nline-0105: payload\nline-0106: payload\nline-0107: payload\nline-0108: payload\nline-0109: payload\nline-0110: payload\nline-0111: payload\nline-0112: payload\nline-0113: payload\nline-0114: payload\nline-0115: payload\nline-0116: payload\nline-0117: payload\nline-0118: payload\nline-0119: payload\nline-0120: payload\nline-0121: payload\nline-0122: payload\nline-0123: payload\nline-0124: payload\nline-0125: payload\nline-0126: payload\nline-0127: payload\nline-0128: payload\nline-0129: payload\nline-0130: payload\nline-0131: payload\nline-0132: payload\nline-0133: payload\nline-0134: payload\nline-0135: payload\nline-0136: payload\nline-0137: payload\nline-0138: payload\nline-0139: payload\nline-0140: payload\nline-0141: payload\nline-0142: payload\nline-0143: payload\nline-0144: payload\nline-0145: payload\nline-0146: payload\nline-0147: payload\nline-0148: payload\nline-0149: payload\nline-0150: payload\nline-0151: payload\nline-0152: payload\nline-0153: payload\nline-0154: payload\nline-0155: payload\nline-0156: payload\nline-0157: payload\nline-0158: payload\nline-0159: payload\nline-0160: payload\nline-0161: payload\nline-0162: payload\nline-0163: payload\nline-0164: payload\nline-0165: payload\nline-0166: payload\nline-0167: payload\nline-0168: payload\nline-0169: payload\nline-0170: payload\nline-0171: payload\nline-0172: payload\nline-0173: payload\nline-0174: payload\nline-0175: payload\nline-0176: payload\nline-0177: payload\nline-0178: payload\nline-0179: payload\nline-0180: payload\nline-0181: payload\nline-0182: payload\nline-0183: payload\nline-0184: payload\nline-0185: payload\nline-0186: payload\nline-0187: payload\nline-0188: payload\nline-0189: payload\nline-0190: payload\nline-0191: payload\nline-0192: payload\nline-0193: payload\nline-0194: payload\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 187,
+            "sha256": "ecb3a1f2fa9f746128d499eeed704ceea3b464856a11e196f99daec837dac710",
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\n\n[... 3648 characters omitted ...]\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n"
+          },
+          "total": 3800,
+          "omitted_range": [
+            57,
+            3705
+          ]
+        }
+      },
+      {
+        "name": "multiline_limit_500",
+        "limit": 500,
+        "input": [
+          {
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\nline-0003: payload\nline-0004: payload\nline-0005: payload\nline-0006: payload\nline-0007: payload\nline-0008: payload\nline-0009: payload\nline-0010: payload\nline-0011: payload\nline-0012: payload\nline-0013: payload\nline-0014: payload\nline-0015: payload\nline-0016: payload\nline-0017: payload\nline-0018: payload\nline-0019: payload\nline-0020: payload\nline-0021: payload\nline-0022: payload\nline-0023: payload\nline-0024: payload\nline-0025: payload\nline-0026: payload\nline-0027: payload\nline-0028: payload\nline-0029: payload\nline-0030: payload\nline-0031: payload\nline-0032: payload\nline-0033: payload\nline-0034: payload\nline-0035: payload\nline-0036: payload\nline-0037: payload\nline-0038: payload\nline-0039: payload\nline-0040: payload\nline-0041: payload\nline-0042: payload\nline-0043: payload\nline-0044: payload\nline-0045: payload\nline-0046: payload\nline-0047: payload\nline-0048: payload\nline-0049: payload\nline-0050: payload\nline-0051: payload\nline-0052: payload\nline-0053: payload\nline-0054: payload\nline-0055: payload\nline-0056: payload\nline-0057: payload\nline-0058: payload\nline-0059: payload\nline-0060: payload\nline-0061: payload\nline-0062: payload\nline-0063: payload\nline-0064: payload\nline-0065: payload\nline-0066: payload\nline-0067: payload\nline-0068: payload\nline-0069: payload\nline-0070: payload\nline-0071: payload\nline-0072: payload\nline-0073: payload\nline-0074: payload\nline-0075: payload\nline-0076: payload\nline-0077: payload\nline-0078: payload\nline-0079: payload\nline-0080: payload\nline-0081: payload\nline-0082: payload\nline-0083: payload\nline-0084: payload\nline-0085: payload\nline-0086: payload\nline-0087: payload\nline-0088: payload\nline-0089: payload\nline-0090: payload\nline-0091: payload\nline-0092: payload\nline-0093: payload\nline-0094: payload\nline-0095: payload\nline-0096: payload\nline-0097: payload\nline-0098: payload\nline-0099: payload\nline-0100: payload\nline-0101: payload\nline-0102: payload\nline-0103: payload\nline-0104: payload\nline-0105: payload\nline-0106: payload\nline-0107: payload\nline-0108: payload\nline-0109: payload\nline-0110: payload\nline-0111: payload\nline-0112: payload\nline-0113: payload\nline-0114: payload\nline-0115: payload\nline-0116: payload\nline-0117: payload\nline-0118: payload\nline-0119: payload\nline-0120: payload\nline-0121: payload\nline-0122: payload\nline-0123: payload\nline-0124: payload\nline-0125: payload\nline-0126: payload\nline-0127: payload\nline-0128: payload\nline-0129: payload\nline-0130: payload\nline-0131: payload\nline-0132: payload\nline-0133: payload\nline-0134: payload\nline-0135: payload\nline-0136: payload\nline-0137: payload\nline-0138: payload\nline-0139: payload\nline-0140: payload\nline-0141: payload\nline-0142: payload\nline-0143: payload\nline-0144: payload\nline-0145: payload\nline-0146: payload\nline-0147: payload\nline-0148: payload\nline-0149: payload\nline-0150: payload\nline-0151: payload\nline-0152: payload\nline-0153: payload\nline-0154: payload\nline-0155: payload\nline-0156: payload\nline-0157: payload\nline-0158: payload\nline-0159: payload\nline-0160: payload\nline-0161: payload\nline-0162: payload\nline-0163: payload\nline-0164: payload\nline-0165: payload\nline-0166: payload\nline-0167: payload\nline-0168: payload\nline-0169: payload\nline-0170: payload\nline-0171: payload\nline-0172: payload\nline-0173: payload\nline-0174: payload\nline-0175: payload\nline-0176: payload\nline-0177: payload\nline-0178: payload\nline-0179: payload\nline-0180: payload\nline-0181: payload\nline-0182: payload\nline-0183: payload\nline-0184: payload\nline-0185: payload\nline-0186: payload\nline-0187: payload\nline-0188: payload\nline-0189: payload\nline-0190: payload\nline-0191: payload\nline-0192: payload\nline-0193: payload\nline-0194: payload\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 472,
+            "sha256": "3555db94aec516808bad9e9544a4a2405c88ca0281175cd1fb39f754e6ae5b4e",
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\nline-0003: payload\nline-0004: payload\nline-0005: payload\nline-0006: payload\nline-0007: payload\nline-0008: payload\n\n[... 3363 characters omitted ...]\nline-0186: payload\nline-0187: payload\nline-0188: payload\nline-0189: payload\nline-0190: payload\nline-0191: payload\nline-0192: payload\nline-0193: payload\nline-0194: payload\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n"
+          },
+          "total": 3800,
+          "omitted_range": [
+            171,
+            3534
+          ]
+        }
+      },
+      {
+        "name": "multiline_limit_1000",
+        "limit": 1000,
+        "input": [
+          {
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\nline-0003: payload\nline-0004: payload\nline-0005: payload\nline-0006: payload\nline-0007: payload\nline-0008: payload\nline-0009: payload\nline-0010: payload\nline-0011: payload\nline-0012: payload\nline-0013: payload\nline-0014: payload\nline-0015: payload\nline-0016: payload\nline-0017: payload\nline-0018: payload\nline-0019: payload\nline-0020: payload\nline-0021: payload\nline-0022: payload\nline-0023: payload\nline-0024: payload\nline-0025: payload\nline-0026: payload\nline-0027: payload\nline-0028: payload\nline-0029: payload\nline-0030: payload\nline-0031: payload\nline-0032: payload\nline-0033: payload\nline-0034: payload\nline-0035: payload\nline-0036: payload\nline-0037: payload\nline-0038: payload\nline-0039: payload\nline-0040: payload\nline-0041: payload\nline-0042: payload\nline-0043: payload\nline-0044: payload\nline-0045: payload\nline-0046: payload\nline-0047: payload\nline-0048: payload\nline-0049: payload\nline-0050: payload\nline-0051: payload\nline-0052: payload\nline-0053: payload\nline-0054: payload\nline-0055: payload\nline-0056: payload\nline-0057: payload\nline-0058: payload\nline-0059: payload\nline-0060: payload\nline-0061: payload\nline-0062: payload\nline-0063: payload\nline-0064: payload\nline-0065: payload\nline-0066: payload\nline-0067: payload\nline-0068: payload\nline-0069: payload\nline-0070: payload\nline-0071: payload\nline-0072: payload\nline-0073: payload\nline-0074: payload\nline-0075: payload\nline-0076: payload\nline-0077: payload\nline-0078: payload\nline-0079: payload\nline-0080: payload\nline-0081: payload\nline-0082: payload\nline-0083: payload\nline-0084: payload\nline-0085: payload\nline-0086: payload\nline-0087: payload\nline-0088: payload\nline-0089: payload\nline-0090: payload\nline-0091: payload\nline-0092: payload\nline-0093: payload\nline-0094: payload\nline-0095: payload\nline-0096: payload\nline-0097: payload\nline-0098: payload\nline-0099: payload\nline-0100: payload\nline-0101: payload\nline-0102: payload\nline-0103: payload\nline-0104: payload\nline-0105: payload\nline-0106: payload\nline-0107: payload\nline-0108: payload\nline-0109: payload\nline-0110: payload\nline-0111: payload\nline-0112: payload\nline-0113: payload\nline-0114: payload\nline-0115: payload\nline-0116: payload\nline-0117: payload\nline-0118: payload\nline-0119: payload\nline-0120: payload\nline-0121: payload\nline-0122: payload\nline-0123: payload\nline-0124: payload\nline-0125: payload\nline-0126: payload\nline-0127: payload\nline-0128: payload\nline-0129: payload\nline-0130: payload\nline-0131: payload\nline-0132: payload\nline-0133: payload\nline-0134: payload\nline-0135: payload\nline-0136: payload\nline-0137: payload\nline-0138: payload\nline-0139: payload\nline-0140: payload\nline-0141: payload\nline-0142: payload\nline-0143: payload\nline-0144: payload\nline-0145: payload\nline-0146: payload\nline-0147: payload\nline-0148: payload\nline-0149: payload\nline-0150: payload\nline-0151: payload\nline-0152: payload\nline-0153: payload\nline-0154: payload\nline-0155: payload\nline-0156: payload\nline-0157: payload\nline-0158: payload\nline-0159: payload\nline-0160: payload\nline-0161: payload\nline-0162: payload\nline-0163: payload\nline-0164: payload\nline-0165: payload\nline-0166: payload\nline-0167: payload\nline-0168: payload\nline-0169: payload\nline-0170: payload\nline-0171: payload\nline-0172: payload\nline-0173: payload\nline-0174: payload\nline-0175: payload\nline-0176: payload\nline-0177: payload\nline-0178: payload\nline-0179: payload\nline-0180: payload\nline-0181: payload\nline-0182: payload\nline-0183: payload\nline-0184: payload\nline-0185: payload\nline-0186: payload\nline-0187: payload\nline-0188: payload\nline-0189: payload\nline-0190: payload\nline-0191: payload\nline-0192: payload\nline-0193: payload\nline-0194: payload\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 985,
+            "sha256": "14f1dd573fda9922ca953b71b33c45290df49f7743429421232f4bea4960075a",
+            "text": "line-0000: payload\nline-0001: payload\nline-0002: payload\nline-0003: payload\nline-0004: payload\nline-0005: payload\nline-0006: payload\nline-0007: payload\nline-0008: payload\nline-0009: payload\nline-0010: payload\nline-0011: payload\nline-0012: payload\nline-0013: payload\nline-0014: payload\nline-0015: payload\nline-0016: payload\nline-0017: payload\nline-0018: payload\nline-0019: payload\n\n[... 2850 characters omitted ...]\nline-0170: payload\nline-0171: payload\nline-0172: payload\nline-0173: payload\nline-0174: payload\nline-0175: payload\nline-0176: payload\nline-0177: payload\nline-0178: payload\nline-0179: payload\nline-0180: payload\nline-0181: payload\nline-0182: payload\nline-0183: payload\nline-0184: payload\nline-0185: payload\nline-0186: payload\nline-0187: payload\nline-0188: payload\nline-0189: payload\nline-0190: payload\nline-0191: payload\nline-0192: payload\nline-0193: payload\nline-0194: payload\nline-0195: payload\nline-0196: payload\nline-0197: payload\nline-0198: payload\nline-0199: payload\n"
+          },
+          "total": 3800,
+          "omitted_range": [
+            380,
+            3230
+          ]
+        }
+      },
+      {
+        "name": "cjk_multiline",
+        "limit": 200,
+        "input": [
+          {
+            "text": "第000行：数据\n第001行：数据\n第002行：数据\n第003行：数据\n第004行：数据\n第005行：数据\n第006行：数据\n第007行：数据\n第008行：数据\n第009行：数据\n第010行：数据\n第011行：数据\n第012行：数据\n第013行：数据\n第014行：数据\n第015行：数据\n第016行：数据\n第017行：数据\n第018行：数据\n第019行：数据\n第020行：数据\n第021行：数据\n第022行：数据\n第023行：数据\n第024行：数据\n第025行：数据\n第026行：数据\n第027行：数据\n第028行：数据\n第029行：数据\n第030行：数据\n第031行：数据\n第032行：数据\n第033行：数据\n第034行：数据\n第035行：数据\n第036行：数据\n第037行：数据\n第038行：数据\n第039行：数据\n第040行：数据\n第041行：数据\n第042行：数据\n第043行：数据\n第044行：数据\n第045行：数据\n第046行：数据\n第047行：数据\n第048行：数据\n第049行：数据\n第050行：数据\n第051行：数据\n第052行：数据\n第053行：数据\n第054行：数据\n第055行：数据\n第056行：数据\n第057行：数据\n第058行：数据\n第059行：数据\n第060行：数据\n第061行：数据\n第062行：数据\n第063行：数据\n第064行：数据\n第065行：数据\n第066行：数据\n第067行：数据\n第068行：数据\n第069行：数据\n第070行：数据\n第071行：数据\n第072行：数据\n第073行：数据\n第074行：数据\n第075行：数据\n第076行：数据\n第077行：数据\n第078行：数据\n第079行：数据\n第080行：数据\n第081行：数据\n第082行：数据\n第083行：数据\n第084行：数据\n第085行：数据\n第086行：数据\n第087行：数据\n第088行：数据\n第089行：数据\n第090行：数据\n第091行：数据\n第092行：数据\n第093行：数据\n第094行：数据\n第095行：数据\n第096行：数据\n第097行：数据\n第098行：数据\n第099行：数据\n第100行：数据\n第101行：数据\n第102行：数据\n第103行：数据\n第104行：数据\n第105行：数据\n第106行：数据\n第107行：数据\n第108行：数据\n第109行：数据\n第110行：数据\n第111行：数据\n第112行：数据\n第113行：数据\n第114行：数据\n第115行：数据\n第116行：数据\n第117行：数据\n第118行：数据\n第119行：数据\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 196,
+            "sha256": "f289ecc03ad50b213959043a81515e288be574b9a1cac910966fc4cc190502ee",
+            "text": "第000行：数据\n第001行：数据\n第002行：数据\n第003行：数据\n第004行：数据\n第005行：数据\n第006行：数据\n\n[... 918 characters omitted ...]\n第109行：数据\n第110行：数据\n第111行：数据\n第112行：数据\n第113行：数据\n第114行：数据\n第115行：数据\n第116行：数据\n第117行：数据\n第118行：数据\n第119行：数据\n"
+          },
+          "total": 1080,
+          "omitted_range": [
+            63,
+            981
+          ]
+        }
+      },
+      {
+        "name": "cjk_single_line",
+        "limit": 100,
+        "input": [
+          {
+            "text": "汉",
+            "repeat": 1000
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "83dcc351ac7b22f918375854fe1d32ee9753282bca3b1a92e9e3490d5f53b8e2",
+            "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉\n[... 934 characters omitted ...]\n汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉"
+          },
+          "total": 1000,
+          "omitted_range": [
+            26,
+            960
+          ]
+        }
+      },
+      {
+        "name": "cjk_exact_limit",
+        "limit": 100,
+        "input": [
+          {
+            "text": "汉",
+            "repeat": 100
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "62e6491b121005bef2e1114a79c7193cedb2a4766003a98d4e7d91dcad5cb33f",
+            "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉"
+          },
+          "total": 100,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "astral_runes",
+        "limit": 100,
+        "input": [
+          {
+            "text": "😀",
+            "repeat": 300
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "4f58cbaf92d2778a8f23585c97d6c956b3aec7564fa49197cb238bae59584a7f",
+            "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\n[... 234 characters omitted ...]\n😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+          },
+          "total": 300,
+          "omitted_range": [
+            26,
+            260
+          ]
+        }
+      },
+      {
+        "name": "long_head_line",
+        "limit": 120,
+        "input": [
+          {
+            "text": "HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\nt-000\nt-001\nt-002\nt-003\nt-004\nt-005\nt-006\nt-007\nt-008\nt-009\nt-010\nt-011\nt-012\nt-013\nt-014\nt-015\nt-016\nt-017\nt-018\nt-019\nt-020\nt-021\nt-022\nt-023\nt-024\nt-025\nt-026\nt-027\nt-028\nt-029\nt-030\nt-031\nt-032\nt-033\nt-034\nt-035\nt-036\nt-037\nt-038\nt-039\nt-040\nt-041\nt-042\nt-043\nt-044\nt-045\nt-046\nt-047\nt-048\nt-049\nt-050\nt-051\nt-052\nt-053\nt-054\nt-055\nt-056\nt-057\nt-058\nt-059\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 116,
+            "sha256": "3f08416fa1b4f624bb24af0ef670fd70b8319b3c5a7b77c9a6ae8ab3ff3cdedf",
+            "text": "HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\n[... 479 characters omitted ...]\nt-052\nt-053\nt-054\nt-055\nt-056\nt-057\nt-058\nt-059\n"
+          },
+          "total": 561,
+          "omitted_range": [
+            34,
+            513
+          ]
+        }
+      },
+      {
+        "name": "long_tail_line",
+        "limit": 120,
+        "input": [
+          {
+            "text": "h-000\nh-001\nh-002\nh-003\nh-004\nh-005\nh-006\nh-007\nh-008\nh-009\nh-010\nh-011\nh-012\nh-013\nh-014\nh-015\nh-016\nh-017\nh-018\nh-019\nh-020\nh-021\nh-022\nh-023\nh-024\nh-025\nh-026\nh-027\nh-028\nh-029\nh-030\nh-031\nh-032\nh-033\nh-034\nh-035\nh-036\nh-037\nh-038\nh-039\nh-040\nh-041\nh-042\nh-043\nh-044\nh-045\nh-046\nh-047\nh-048\nh-049\nh-050\nh-051\nh-052\nh-053\nh-054\nh-055\nh-056\nh-057\nh-058\nh-059\nTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\n",
+            "repeat": 1
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 116,
+            "sha256": "eb84088699d7fa2aa76f8319a50e478a9b562414ed06439c41de6ae4e34cfda2",
+            "text": "h-000\nh-001\nh-002\nh-003\nh-004\n\n[... 479 characters omitted ...]\nTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\n"
+          },
+          "total": 561,
+          "omitted_range": [
+            30,
+            509
+          ]
+        }
+      },
+      {
+        "name": "tail_starts_right_after_newline",
+        "limit": 100,
+        "input": [
+          {
+            "text": "a",
+            "repeat": 300
+          },
+          {
+            "text": "\n",
+            "repeat": 1
+          },
+          {
+            "text": "b",
+            "repeat": 38
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 98,
+            "sha256": "6e9e73189975a29c732e62edff4eeca310947dbe685308cc22ad8d1b6e3e4274",
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaa\n[... 275 characters omitted ...]\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "total": 339,
+          "omitted_range": [
+            26,
+            301
+          ]
+        }
+      },
+      {
+        "name": "only_newlines",
+        "limit": 100,
+        "input": [
+          {
+            "text": "\n",
+            "repeat": 500
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "3f779580049b4e4b8a818d66ec516310fc751ef4b287ae045e2281f94d945366",
+            "text": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n[... 434 characters omitted ...]\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+          },
+          "total": 500,
+          "omitted_range": [
+            26,
+            460
+          ]
+        }
+      },
+      {
+        "name": "omitted_digit_count_grows_marker",
+        "limit": 100,
+        "input": [
+          {
+            "text": "z",
+            "repeat": 1037
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 100,
+            "sha256": "8e35b8e4f78c32800f794a07bd2ccce76b21f0cba909c93fbd4aef2f13423a6b",
+            "text": "zzzzzzzzzzzzzzzzzzzzzzzzzz\n[... 971 characters omitted ...]\nzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          },
+          "total": 1037,
+          "omitted_range": [
+            26,
+            997
+          ]
+        }
+      },
+      {
+        "name": "limit_smaller_than_marker",
+        "limit": 20,
+        "input": [
+          {
+            "text": "q",
+            "repeat": 500
+          }
+        ],
+        "chunk_widths": [
+          0,
+          7
+        ],
+        "expected": {
+          "display": {
+            "runes": 34,
+            "sha256": "08585917ee97c100af541f3c44af7ca6628b12f0796cb2f6015e2ea2191c599d",
+            "text": "\n[... 500 characters omitted ...]\n"
+          },
+          "total": 500,
+          "omitted_range": [
+            0,
+            500
+          ]
+        }
+      }
+    ],
+    "terminal_output_buffer": [
+      {
+        "name": "cr_redraw_keeps_last_frame",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "10%\r20%\r",
+              "repeat": 1
+            }
+          ],
+          [
+            {
+              "text": "100%\ndone",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 9,
+            "sha256": "b8adaa26d14538dab8eac6de34523165a7363d33dc024597790558dbc3ae2a70",
+            "text": "100%\ndone"
+          },
+          "total": 9,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "crlf_preserved",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "a\r\nb\r",
+              "repeat": 1
+            }
+          ],
+          [
+            {
+              "text": "\nc\r\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 9,
+            "sha256": "a21249681e0ce22432ba07ba61791651dffb68e3779d3bd3c1b0348035f23328",
+            "text": "a\r\nb\r\nc\r\n"
+          },
+          "total": 9,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "cr_crlf_keeps_last_frame",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "old\rnew\r\r\nnext\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 10,
+            "sha256": "ac13d47b34abdf67fe3d7ac524e61915bc8adc6ebe7e5fcc0630522d9c4c2bb7",
+            "text": "new\r\nnext\n"
+          },
+          "total": 10,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "trailing_cr_keeps_frame",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "old\r完成\r",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 2,
+            "sha256": "c0b3fbff51ccc40b8bf1a81666e7ecced016187cbe2ac6f1d627e0d7a287e04d",
+            "text": "完成"
+          },
+          "total": 2,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "empty_redraw_lines",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "\r\r\n\n\rx\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 5,
+            "sha256": "cb3b7f89e0740b24e260c4f5cb782e2597538fc79d3d73cd3bbbf003b8c48ec8",
+            "text": "\r\n\nx\n"
+          },
+          "total": 5,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "frame_at_limit_is_discarded",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "a",
+              "repeat": 65536
+            }
+          ],
+          [
+            {
+              "text": "\rnew\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 4,
+            "sha256": "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c",
+            "text": "new\n"
+          },
+          "total": 4,
+          "omitted_range": null
+        }
+      },
+      {
+        "name": "frame_over_limit_is_streamed",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "a",
+              "repeat": 65537
+            }
+          ],
+          [
+            {
+              "text": "\rnew\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 425,
+            "sha256": "58ceb3eeb633a88cdc236517ad469b816ada51e3a27a2a233dce9c40767b36da",
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n[... 65153 characters omitted ...]\nnew\n"
+          },
+          "total": 65542,
+          "omitted_range": [
+            385,
+            65538
+          ]
+        }
+      },
+      {
+        "name": "cjk_oversized_frame_then_redraw",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 1
+            }
+          ],
+          [
+            {
+              "text": "\rold\r完成",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 423,
+            "sha256": "842b2aa9d9206a1a344951956ea47b0dcda4f7b93f071f0a1ccdd564c5cef747",
+            "text": "甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲\n[... 65153 characters omitted ...]\n完成"
+          },
+          "total": 65540,
+          "omitted_range": [
+            385,
+            65538
+          ]
+        }
+      }
+    ],
+    "paged_output_buffer": [
+      {
+        "name": "cr_redraw_keeps_last_frame",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "10%\r20%\r",
+              "repeat": 1
+            }
+          ],
+          [
+            {
+              "text": "100%\ndone",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 9,
+            "sha256": "b8adaa26d14538dab8eac6de34523165a7363d33dc024597790558dbc3ae2a70",
+            "text": "100%\ndone"
+          },
+          "total": 9,
+          "omitted_range": null,
+          "capture": {
+            "runes": 9,
+            "sha256": "b8adaa26d14538dab8eac6de34523165a7363d33dc024597790558dbc3ae2a70",
+            "text": "100%\ndone"
+          }
+        }
+      },
+      {
+        "name": "crlf_preserved",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "a\r\nb\r",
+              "repeat": 1
+            }
+          ],
+          [
+            {
+              "text": "\nc\r\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 9,
+            "sha256": "a21249681e0ce22432ba07ba61791651dffb68e3779d3bd3c1b0348035f23328",
+            "text": "a\r\nb\r\nc\r\n"
+          },
+          "total": 9,
+          "omitted_range": null,
+          "capture": {
+            "runes": 9,
+            "sha256": "a21249681e0ce22432ba07ba61791651dffb68e3779d3bd3c1b0348035f23328",
+            "text": "a\r\nb\r\nc\r\n"
+          }
+        }
+      },
+      {
+        "name": "cr_crlf_keeps_last_frame",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "old\rnew\r\r\nnext\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 10,
+            "sha256": "ac13d47b34abdf67fe3d7ac524e61915bc8adc6ebe7e5fcc0630522d9c4c2bb7",
+            "text": "new\r\nnext\n"
+          },
+          "total": 10,
+          "omitted_range": null,
+          "capture": {
+            "runes": 10,
+            "sha256": "ac13d47b34abdf67fe3d7ac524e61915bc8adc6ebe7e5fcc0630522d9c4c2bb7",
+            "text": "new\r\nnext\n"
+          }
+        }
+      },
+      {
+        "name": "trailing_cr_keeps_frame",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "old\r完成\r",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 2,
+            "sha256": "c0b3fbff51ccc40b8bf1a81666e7ecced016187cbe2ac6f1d627e0d7a287e04d",
+            "text": "完成"
+          },
+          "total": 2,
+          "omitted_range": null,
+          "capture": {
+            "runes": 2,
+            "sha256": "c0b3fbff51ccc40b8bf1a81666e7ecced016187cbe2ac6f1d627e0d7a287e04d",
+            "text": "完成"
+          }
+        }
+      },
+      {
+        "name": "empty_redraw_lines",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "\r\r\n\n\rx\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 5,
+            "sha256": "cb3b7f89e0740b24e260c4f5cb782e2597538fc79d3d73cd3bbbf003b8c48ec8",
+            "text": "\r\n\nx\n"
+          },
+          "total": 5,
+          "omitted_range": null,
+          "capture": {
+            "runes": 5,
+            "sha256": "cb3b7f89e0740b24e260c4f5cb782e2597538fc79d3d73cd3bbbf003b8c48ec8",
+            "text": "\r\n\nx\n"
+          }
+        }
+      },
+      {
+        "name": "frame_at_limit_is_discarded",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "a",
+              "repeat": 65536
+            }
+          ],
+          [
+            {
+              "text": "\rnew\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 4,
+            "sha256": "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c",
+            "text": "new\n"
+          },
+          "total": 4,
+          "omitted_range": null,
+          "capture": {
+            "runes": 4,
+            "sha256": "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c",
+            "text": "new\n"
+          }
+        }
+      },
+      {
+        "name": "frame_over_limit_is_streamed",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "a",
+              "repeat": 65537
+            }
+          ],
+          [
+            {
+              "text": "\rnew\n",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 425,
+            "sha256": "58ceb3eeb633a88cdc236517ad469b816ada51e3a27a2a233dce9c40767b36da",
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n[... 65153 characters omitted ...]\nnew\n"
+          },
+          "total": 65542,
+          "omitted_range": [
+            385,
+            65538
+          ],
+          "capture": {
+            "runes": 65542,
+            "sha256": "f9f96b7fb0aade9b7027ddf4a35514a5a5cf1be5b1e9672f25886fd262176d74"
+          }
+        }
+      },
+      {
+        "name": "cjk_oversized_frame_then_redraw",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 8192
+            }
+          ],
+          [
+            {
+              "text": "甲",
+              "repeat": 1
+            }
+          ],
+          [
+            {
+              "text": "\rold\r完成",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 423,
+            "sha256": "842b2aa9d9206a1a344951956ea47b0dcda4f7b93f071f0a1ccdd564c5cef747",
+            "text": "甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲\n[... 65153 characters omitted ...]\n完成"
+          },
+          "total": 65540,
+          "omitted_range": [
+            385,
+            65538
+          ],
+          "capture": {
+            "runes": 65540,
+            "sha256": "76c0eea54f450124afbc9ce381741080c40ce9bade58dfe76e6cccc197320deb"
+          }
+        }
+      },
+      {
+        "name": "capture_at_cap",
+        "limit": 12000,
+        "chunks": [
+          [
+            {
+              "text": "0123456789abcdefghi\n",
+              "repeat": 10000
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 11977,
+            "sha256": "d43f8c736c4a4fe4b375ef55ec155e7680d19c8cc78d1a2490897b26f97ea187"
+          },
+          "total": 200000,
+          "omitted_range": [
+            4780,
+            192840
+          ],
+          "capture": {
+            "runes": 200000,
+            "sha256": "60098de2c1217a972bc8929078fa8b9a094fa01530358abe19d72084df8bf265"
+          }
+        }
+      },
+      {
+        "name": "capture_capped_at_200k",
+        "limit": 12000,
+        "chunks": [
+          [
+            {
+              "text": "L payload line!!\n",
+              "repeat": 15000
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 11988,
+            "sha256": "457a1c37bcf08788d1f6d20c30ace4dd2af14ae4752f841fc0192c4f44ed9993"
+          },
+          "total": 255000,
+          "omitted_range": [
+            4777,
+            247826
+          ],
+          "capture": {
+            "runes": 200000,
+            "sha256": "4f230363ff0595a8f41b8da2d7b9f10cceee6034850965f716cda8b2d79f728d"
+          }
+        }
+      },
+      {
+        "name": "capture_capped_with_large_limit",
+        "limit": 550000,
+        "chunks": [
+          [
+            {
+              "text": "a",
+              "repeat": 240000
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 240000,
+            "sha256": "fa72c362ac1eacb3ec4130131f0842cff4a3a61871b36de2a96244940c283ed1"
+          },
+          "total": 240000,
+          "omitted_range": null,
+          "capture": {
+            "runes": 200000,
+            "sha256": "2287d207f24a941ff3b56c04c8a25ad56b63e3023207b3bb5b4ac0c9869d74be"
+          }
+        }
+      },
+      {
+        "name": "capture_cap_counts_runes",
+        "limit": 12000,
+        "chunks": [
+          [
+            {
+              "text": "乙",
+              "repeat": 205000
+            },
+            {
+              "text": ":tail",
+              "repeat": 1
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 12000,
+            "sha256": "fb706998a8e3edcdfc5d196811bb555a6e95dff7ca5af8da27aa75b13c597a63"
+          },
+          "total": 205005,
+          "omitted_range": [
+            4785,
+            197827
+          ],
+          "capture": {
+            "runes": 200000,
+            "sha256": "9923f79bda74df792b4f4ffb914f082266e6ed7b6b1d592eac193fa4cf443f48"
+          }
+        }
+      },
+      {
+        "name": "capture_after_redaction",
+        "limit": 1000,
+        "chunks": [
+          [
+            {
+              "text": "GITHUB_TOKEN=synthetic\n",
+              "repeat": 1
+            }
+          ],
+          [
+            {
+              "text": "ok line\n",
+              "repeat": 400
+            }
+          ]
+        ],
+        "expected": {
+          "display": {
+            "runes": 995,
+            "sha256": "309eb453de65bf673306e4e49d1757b8317f525f6465c25b5731967bfc94bdc2",
+            "text": "GITHUB_TOKEN=[REDACTED]\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\n\n[... 2264 characters omitted ...]\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\n"
+          },
+          "total": 3224,
+          "omitted_range": [
+            384,
+            2648
+          ],
+          "capture": {
+            "runes": 3224,
+            "sha256": "55043ce65581bf094231eb8013dfeb6d22de88d1a07cd063aca014f4c73afb5b",
+            "text": "GITHUB_TOKEN=[REDACTED]\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\nok line\n"
+          }
+        }
+      }
+    ],
+    "output_cache_page": [
+      {
+        "name": "normal_paging_aligns_to_newline",
+        "buffer_limit": 12000,
+        "stdout": [
+          {
+            "text": "row-0000 ok\nrow-0001 ok\nrow-0002 ok\nrow-0003 ok\nrow-0004 ok\nrow-0005 ok\nrow-0006 ok\nrow-0007 ok\nrow-0008 ok\nrow-0009 ok\nrow-0010 ok\nrow-0011 ok\nrow-0012 ok\nrow-0013 ok\nrow-0014 ok\nrow-0015 ok\nrow-0016 ok\nrow-0017 ok\nrow-0018 ok\nrow-0019 ok\nrow-0020 ok\nrow-0021 ok\nrow-0022 ok\nrow-0023 ok\nrow-0024 ok\nrow-0025 ok\nrow-0026 ok\nrow-0027 ok\nrow-0028 ok\nrow-0029 ok\nrow-0030 ok\nrow-0031 ok\nrow-0032 ok\nrow-0033 ok\nrow-0034 ok\nrow-0035 ok\nrow-0036 ok\nrow-0037 ok\nrow-0038 ok\nrow-0039 ok\nrow-0040 ok\nrow-0041 ok\nrow-0042 ok\nrow-0043 ok\nrow-0044 ok\nrow-0045 ok\nrow-0046 ok\nrow-0047 ok\nrow-0048 ok\nrow-0049 ok\nrow-0050 ok\nrow-0051 ok\nrow-0052 ok\nrow-0053 ok\nrow-0054 ok\nrow-0055 ok\nrow-0056 ok\nrow-0057 ok\nrow-0058 ok\nrow-0059 ok\nrow-0060 ok\nrow-0061 ok\nrow-0062 ok\nrow-0063 ok\nrow-0064 ok\nrow-0065 ok\nrow-0066 ok\nrow-0067 ok\nrow-0068 ok\nrow-0069 ok\nrow-0070 ok\nrow-0071 ok\nrow-0072 ok\nrow-0073 ok\nrow-0074 ok\nrow-0075 ok\nrow-0076 ok\nrow-0077 ok\nrow-0078 ok\nrow-0079 ok\nrow-0080 ok\nrow-0081 ok\nrow-0082 ok\nrow-0083 ok\nrow-0084 ok\nrow-0085 ok\nrow-0086 ok\nrow-0087 ok\nrow-0088 ok\nrow-0089 ok\nrow-0090 ok\nrow-0091 ok\nrow-0092 ok\nrow-0093 ok\nrow-0094 ok\nrow-0095 ok\nrow-0096 ok\nrow-0097 ok\nrow-0098 ok\nrow-0099 ok\nrow-0100 ok\nrow-0101 ok\nrow-0102 ok\nrow-0103 ok\nrow-0104 ok\nrow-0105 ok\nrow-0106 ok\nrow-0107 ok\nrow-0108 ok\nrow-0109 ok\nrow-0110 ok\nrow-0111 ok\nrow-0112 ok\nrow-0113 ok\nrow-0114 ok\nrow-0115 ok\nrow-0116 ok\nrow-0117 ok\nrow-0118 ok\nrow-0119 ok\nrow-0120 ok\nrow-0121 ok\nrow-0122 ok\nrow-0123 ok\nrow-0124 ok\nrow-0125 ok\nrow-0126 ok\nrow-0127 ok\nrow-0128 ok\nrow-0129 ok\nrow-0130 ok\nrow-0131 ok\nrow-0132 ok\nrow-0133 ok\nrow-0134 ok\nrow-0135 ok\nrow-0136 ok\nrow-0137 ok\nrow-0138 ok\nrow-0139 ok\nrow-0140 ok\nrow-0141 ok\nrow-0142 ok\nrow-0143 ok\nrow-0144 ok\nrow-0145 ok\nrow-0146 ok\nrow-0147 ok\nrow-0148 ok\nrow-0149 ok\nrow-0150 ok\nrow-0151 ok\nrow-0152 ok\nrow-0153 ok\nrow-0154 ok\nrow-0155 ok\nrow-0156 ok\nrow-0157 ok\nrow-0158 ok\nrow-0159 ok\nrow-0160 ok\nrow-0161 ok\nrow-0162 ok\nrow-0163 ok\nrow-0164 ok\nrow-0165 ok\nrow-0166 ok\nrow-0167 ok\nrow-0168 ok\nrow-0169 ok\nrow-0170 ok\nrow-0171 ok\nrow-0172 ok\nrow-0173 ok\nrow-0174 ok\nrow-0175 ok\nrow-0176 ok\nrow-0177 ok\nrow-0178 ok\nrow-0179 ok\nrow-0180 ok\nrow-0181 ok\nrow-0182 ok\nrow-0183 ok\nrow-0184 ok\nrow-0185 ok\nrow-0186 ok\nrow-0187 ok\nrow-0188 ok\nrow-0189 ok\nrow-0190 ok\nrow-0191 ok\nrow-0192 ok\nrow-0193 ok\nrow-0194 ok\nrow-0195 ok\nrow-0196 ok\nrow-0197 ok\nrow-0198 ok\nrow-0199 ok\nrow-0200 ok\nrow-0201 ok\nrow-0202 ok\nrow-0203 ok\nrow-0204 ok\nrow-0205 ok\nrow-0206 ok\nrow-0207 ok\nrow-0208 ok\nrow-0209 ok\nrow-0210 ok\nrow-0211 ok\nrow-0212 ok\nrow-0213 ok\nrow-0214 ok\nrow-0215 ok\nrow-0216 ok\nrow-0217 ok\nrow-0218 ok\nrow-0219 ok\nrow-0220 ok\nrow-0221 ok\nrow-0222 ok\nrow-0223 ok\nrow-0224 ok\nrow-0225 ok\nrow-0226 ok\nrow-0227 ok\nrow-0228 ok\nrow-0229 ok\nrow-0230 ok\nrow-0231 ok\nrow-0232 ok\nrow-0233 ok\nrow-0234 ok\nrow-0235 ok\nrow-0236 ok\nrow-0237 ok\nrow-0238 ok\nrow-0239 ok\nrow-0240 ok\nrow-0241 ok\nrow-0242 ok\nrow-0243 ok\nrow-0244 ok\nrow-0245 ok\nrow-0246 ok\nrow-0247 ok\nrow-0248 ok\nrow-0249 ok\nrow-0250 ok\nrow-0251 ok\nrow-0252 ok\nrow-0253 ok\nrow-0254 ok\nrow-0255 ok\nrow-0256 ok\nrow-0257 ok\nrow-0258 ok\nrow-0259 ok\nrow-0260 ok\nrow-0261 ok\nrow-0262 ok\nrow-0263 ok\nrow-0264 ok\nrow-0265 ok\nrow-0266 ok\nrow-0267 ok\nrow-0268 ok\nrow-0269 ok\nrow-0270 ok\nrow-0271 ok\nrow-0272 ok\nrow-0273 ok\nrow-0274 ok\nrow-0275 ok\nrow-0276 ok\nrow-0277 ok\nrow-0278 ok\nrow-0279 ok\nrow-0280 ok\nrow-0281 ok\nrow-0282 ok\nrow-0283 ok\nrow-0284 ok\nrow-0285 ok\nrow-0286 ok\nrow-0287 ok\nrow-0288 ok\nrow-0289 ok\nrow-0290 ok\nrow-0291 ok\nrow-0292 ok\nrow-0293 ok\nrow-0294 ok\nrow-0295 ok\nrow-0296 ok\nrow-0297 ok\nrow-0298 ok\nrow-0299 ok\n",
+            "repeat": 1
+          }
+        ],
+        "stderr": [
+          {
+            "text": "short stderr\n",
+            "repeat": 1
+          }
+        ],
+        "pages": [
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 1000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 996,
+                "sha256": "52b2063cd43da04cf547a0ea000e30c191e34e360133685c178c831b96d112c3",
+                "text": "row-0000 ok\nrow-0001 ok\nrow-0002 ok\nrow-0003 ok\nrow-0004 ok\nrow-0005 ok\nrow-0006 ok\nrow-0007 ok\nrow-0008 ok\nrow-0009 ok\nrow-0010 ok\nrow-0011 ok\nrow-0012 ok\nrow-0013 ok\nrow-0014 ok\nrow-0015 ok\nrow-0016 ok\nrow-0017 ok\nrow-0018 ok\nrow-0019 ok\nrow-0020 ok\nrow-0021 ok\nrow-0022 ok\nrow-0023 ok\nrow-0024 ok\nrow-0025 ok\nrow-0026 ok\nrow-0027 ok\nrow-0028 ok\nrow-0029 ok\nrow-0030 ok\nrow-0031 ok\nrow-0032 ok\nrow-0033 ok\nrow-0034 ok\nrow-0035 ok\nrow-0036 ok\nrow-0037 ok\nrow-0038 ok\nrow-0039 ok\nrow-0040 ok\nrow-0041 ok\nrow-0042 ok\nrow-0043 ok\nrow-0044 ok\nrow-0045 ok\nrow-0046 ok\nrow-0047 ok\nrow-0048 ok\nrow-0049 ok\nrow-0050 ok\nrow-0051 ok\nrow-0052 ok\nrow-0053 ok\nrow-0054 ok\nrow-0055 ok\nrow-0056 ok\nrow-0057 ok\nrow-0058 ok\nrow-0059 ok\nrow-0060 ok\nrow-0061 ok\nrow-0062 ok\nrow-0063 ok\nrow-0064 ok\nrow-0065 ok\nrow-0066 ok\nrow-0067 ok\nrow-0068 ok\nrow-0069 ok\nrow-0070 ok\nrow-0071 ok\nrow-0072 ok\nrow-0073 ok\nrow-0074 ok\nrow-0075 ok\nrow-0076 ok\nrow-0077 ok\nrow-0078 ok\nrow-0079 ok\nrow-0080 ok\nrow-0081 ok\nrow-0082 ok\n"
+              },
+              "next_offset": 996,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 1000
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 996,
+            "length": 1000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 996,
+              "content": {
+                "runes": 996,
+                "sha256": "9a1c309b3e0ec0a97c21b49e3b2b98f5398757a2c7d997019b1affa126d383a1",
+                "text": "row-0083 ok\nrow-0084 ok\nrow-0085 ok\nrow-0086 ok\nrow-0087 ok\nrow-0088 ok\nrow-0089 ok\nrow-0090 ok\nrow-0091 ok\nrow-0092 ok\nrow-0093 ok\nrow-0094 ok\nrow-0095 ok\nrow-0096 ok\nrow-0097 ok\nrow-0098 ok\nrow-0099 ok\nrow-0100 ok\nrow-0101 ok\nrow-0102 ok\nrow-0103 ok\nrow-0104 ok\nrow-0105 ok\nrow-0106 ok\nrow-0107 ok\nrow-0108 ok\nrow-0109 ok\nrow-0110 ok\nrow-0111 ok\nrow-0112 ok\nrow-0113 ok\nrow-0114 ok\nrow-0115 ok\nrow-0116 ok\nrow-0117 ok\nrow-0118 ok\nrow-0119 ok\nrow-0120 ok\nrow-0121 ok\nrow-0122 ok\nrow-0123 ok\nrow-0124 ok\nrow-0125 ok\nrow-0126 ok\nrow-0127 ok\nrow-0128 ok\nrow-0129 ok\nrow-0130 ok\nrow-0131 ok\nrow-0132 ok\nrow-0133 ok\nrow-0134 ok\nrow-0135 ok\nrow-0136 ok\nrow-0137 ok\nrow-0138 ok\nrow-0139 ok\nrow-0140 ok\nrow-0141 ok\nrow-0142 ok\nrow-0143 ok\nrow-0144 ok\nrow-0145 ok\nrow-0146 ok\nrow-0147 ok\nrow-0148 ok\nrow-0149 ok\nrow-0150 ok\nrow-0151 ok\nrow-0152 ok\nrow-0153 ok\nrow-0154 ok\nrow-0155 ok\nrow-0156 ok\nrow-0157 ok\nrow-0158 ok\nrow-0159 ok\nrow-0160 ok\nrow-0161 ok\nrow-0162 ok\nrow-0163 ok\nrow-0164 ok\nrow-0165 ok\n"
+              },
+              "next_offset": 1992,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 1000
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 5,
+            "length": 100,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 5,
+              "content": {
+                "runes": 91,
+                "sha256": "385311ffce9123029f5bd70cd455d84078613ea33fbf2621d9ed9f30667156ba",
+                "text": "000 ok\nrow-0001 ok\nrow-0002 ok\nrow-0003 ok\nrow-0004 ok\nrow-0005 ok\nrow-0006 ok\nrow-0007 ok\n"
+              },
+              "next_offset": 96,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 100
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": null,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 3600,
+                "sha256": "7f6d2b56c159fac31f6d026dc1a0ade46df1a13a77b5aeb8da8452329f57cd55",
+                "text": "row-0000 ok\nrow-0001 ok\nrow-0002 ok\nrow-0003 ok\nrow-0004 ok\nrow-0005 ok\nrow-0006 ok\nrow-0007 ok\nrow-0008 ok\nrow-0009 ok\nrow-0010 ok\nrow-0011 ok\nrow-0012 ok\nrow-0013 ok\nrow-0014 ok\nrow-0015 ok\nrow-0016 ok\nrow-0017 ok\nrow-0018 ok\nrow-0019 ok\nrow-0020 ok\nrow-0021 ok\nrow-0022 ok\nrow-0023 ok\nrow-0024 ok\nrow-0025 ok\nrow-0026 ok\nrow-0027 ok\nrow-0028 ok\nrow-0029 ok\nrow-0030 ok\nrow-0031 ok\nrow-0032 ok\nrow-0033 ok\nrow-0034 ok\nrow-0035 ok\nrow-0036 ok\nrow-0037 ok\nrow-0038 ok\nrow-0039 ok\nrow-0040 ok\nrow-0041 ok\nrow-0042 ok\nrow-0043 ok\nrow-0044 ok\nrow-0045 ok\nrow-0046 ok\nrow-0047 ok\nrow-0048 ok\nrow-0049 ok\nrow-0050 ok\nrow-0051 ok\nrow-0052 ok\nrow-0053 ok\nrow-0054 ok\nrow-0055 ok\nrow-0056 ok\nrow-0057 ok\nrow-0058 ok\nrow-0059 ok\nrow-0060 ok\nrow-0061 ok\nrow-0062 ok\nrow-0063 ok\nrow-0064 ok\nrow-0065 ok\nrow-0066 ok\nrow-0067 ok\nrow-0068 ok\nrow-0069 ok\nrow-0070 ok\nrow-0071 ok\nrow-0072 ok\nrow-0073 ok\nrow-0074 ok\nrow-0075 ok\nrow-0076 ok\nrow-0077 ok\nrow-0078 ok\nrow-0079 ok\nrow-0080 ok\nrow-0081 ok\nrow-0082 ok\nrow-0083 ok\nrow-0084 ok\nrow-0085 ok\nrow-0086 ok\nrow-0087 ok\nrow-0088 ok\nrow-0089 ok\nrow-0090 ok\nrow-0091 ok\nrow-0092 ok\nrow-0093 ok\nrow-0094 ok\nrow-0095 ok\nrow-0096 ok\nrow-0097 ok\nrow-0098 ok\nrow-0099 ok\nrow-0100 ok\nrow-0101 ok\nrow-0102 ok\nrow-0103 ok\nrow-0104 ok\nrow-0105 ok\nrow-0106 ok\nrow-0107 ok\nrow-0108 ok\nrow-0109 ok\nrow-0110 ok\nrow-0111 ok\nrow-0112 ok\nrow-0113 ok\nrow-0114 ok\nrow-0115 ok\nrow-0116 ok\nrow-0117 ok\nrow-0118 ok\nrow-0119 ok\nrow-0120 ok\nrow-0121 ok\nrow-0122 ok\nrow-0123 ok\nrow-0124 ok\nrow-0125 ok\nrow-0126 ok\nrow-0127 ok\nrow-0128 ok\nrow-0129 ok\nrow-0130 ok\nrow-0131 ok\nrow-0132 ok\nrow-0133 ok\nrow-0134 ok\nrow-0135 ok\nrow-0136 ok\nrow-0137 ok\nrow-0138 ok\nrow-0139 ok\nrow-0140 ok\nrow-0141 ok\nrow-0142 ok\nrow-0143 ok\nrow-0144 ok\nrow-0145 ok\nrow-0146 ok\nrow-0147 ok\nrow-0148 ok\nrow-0149 ok\nrow-0150 ok\nrow-0151 ok\nrow-0152 ok\nrow-0153 ok\nrow-0154 ok\nrow-0155 ok\nrow-0156 ok\nrow-0157 ok\nrow-0158 ok\nrow-0159 ok\nrow-0160 ok\nrow-0161 ok\nrow-0162 ok\nrow-0163 ok\nrow-0164 ok\nrow-0165 ok\nrow-0166 ok\nrow-0167 ok\nrow-0168 ok\nrow-0169 ok\nrow-0170 ok\nrow-0171 ok\nrow-0172 ok\nrow-0173 ok\nrow-0174 ok\nrow-0175 ok\nrow-0176 ok\nrow-0177 ok\nrow-0178 ok\nrow-0179 ok\nrow-0180 ok\nrow-0181 ok\nrow-0182 ok\nrow-0183 ok\nrow-0184 ok\nrow-0185 ok\nrow-0186 ok\nrow-0187 ok\nrow-0188 ok\nrow-0189 ok\nrow-0190 ok\nrow-0191 ok\nrow-0192 ok\nrow-0193 ok\nrow-0194 ok\nrow-0195 ok\nrow-0196 ok\nrow-0197 ok\nrow-0198 ok\nrow-0199 ok\nrow-0200 ok\nrow-0201 ok\nrow-0202 ok\nrow-0203 ok\nrow-0204 ok\nrow-0205 ok\nrow-0206 ok\nrow-0207 ok\nrow-0208 ok\nrow-0209 ok\nrow-0210 ok\nrow-0211 ok\nrow-0212 ok\nrow-0213 ok\nrow-0214 ok\nrow-0215 ok\nrow-0216 ok\nrow-0217 ok\nrow-0218 ok\nrow-0219 ok\nrow-0220 ok\nrow-0221 ok\nrow-0222 ok\nrow-0223 ok\nrow-0224 ok\nrow-0225 ok\nrow-0226 ok\nrow-0227 ok\nrow-0228 ok\nrow-0229 ok\nrow-0230 ok\nrow-0231 ok\nrow-0232 ok\nrow-0233 ok\nrow-0234 ok\nrow-0235 ok\nrow-0236 ok\nrow-0237 ok\nrow-0238 ok\nrow-0239 ok\nrow-0240 ok\nrow-0241 ok\nrow-0242 ok\nrow-0243 ok\nrow-0244 ok\nrow-0245 ok\nrow-0246 ok\nrow-0247 ok\nrow-0248 ok\nrow-0249 ok\nrow-0250 ok\nrow-0251 ok\nrow-0252 ok\nrow-0253 ok\nrow-0254 ok\nrow-0255 ok\nrow-0256 ok\nrow-0257 ok\nrow-0258 ok\nrow-0259 ok\nrow-0260 ok\nrow-0261 ok\nrow-0262 ok\nrow-0263 ok\nrow-0264 ok\nrow-0265 ok\nrow-0266 ok\nrow-0267 ok\nrow-0268 ok\nrow-0269 ok\nrow-0270 ok\nrow-0271 ok\nrow-0272 ok\nrow-0273 ok\nrow-0274 ok\nrow-0275 ok\nrow-0276 ok\nrow-0277 ok\nrow-0278 ok\nrow-0279 ok\nrow-0280 ok\nrow-0281 ok\nrow-0282 ok\nrow-0283 ok\nrow-0284 ok\nrow-0285 ok\nrow-0286 ok\nrow-0287 ok\nrow-0288 ok\nrow-0289 ok\nrow-0290 ok\nrow-0291 ok\nrow-0292 ok\nrow-0293 ok\nrow-0294 ok\nrow-0295 ok\nrow-0296 ok\nrow-0297 ok\nrow-0298 ok\nrow-0299 ok\n"
+              },
+              "next_offset": null,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 8000
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": null,
+            "limit": 500,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 492,
+                "sha256": "7a0aa99a49c162afc244ae54ad5e96852aac7d7d04dbacf982fa74fa84fbef92",
+                "text": "row-0000 ok\nrow-0001 ok\nrow-0002 ok\nrow-0003 ok\nrow-0004 ok\nrow-0005 ok\nrow-0006 ok\nrow-0007 ok\nrow-0008 ok\nrow-0009 ok\nrow-0010 ok\nrow-0011 ok\nrow-0012 ok\nrow-0013 ok\nrow-0014 ok\nrow-0015 ok\nrow-0016 ok\nrow-0017 ok\nrow-0018 ok\nrow-0019 ok\nrow-0020 ok\nrow-0021 ok\nrow-0022 ok\nrow-0023 ok\nrow-0024 ok\nrow-0025 ok\nrow-0026 ok\nrow-0027 ok\nrow-0028 ok\nrow-0029 ok\nrow-0030 ok\nrow-0031 ok\nrow-0032 ok\nrow-0033 ok\nrow-0034 ok\nrow-0035 ok\nrow-0036 ok\nrow-0037 ok\nrow-0038 ok\nrow-0039 ok\nrow-0040 ok\n"
+              },
+              "next_offset": 492,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 500
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 1,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 1,
+                "sha256": "454349e422f05297191ead13e21d3db520e5abef52055e4964b82fb213f593a1",
+                "text": "r"
+              },
+              "next_offset": 1,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 1
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 3590,
+            "length": 50,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 3590,
+              "content": {
+                "runes": 10,
+                "sha256": "85ce63b2036a4fb4596e45cb5f997305778b097392cd923d4aa630d883fd792d",
+                "text": "w-0299 ok\n"
+              },
+              "next_offset": null,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 50
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 3600,
+            "length": 50,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 3600,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 50
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 999999,
+            "length": 50,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 999999,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 50
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 250000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 3600,
+                "sha256": "7f6d2b56c159fac31f6d026dc1a0ade46df1a13a77b5aeb8da8452329f57cd55",
+                "text": "row-0000 ok\nrow-0001 ok\nrow-0002 ok\nrow-0003 ok\nrow-0004 ok\nrow-0005 ok\nrow-0006 ok\nrow-0007 ok\nrow-0008 ok\nrow-0009 ok\nrow-0010 ok\nrow-0011 ok\nrow-0012 ok\nrow-0013 ok\nrow-0014 ok\nrow-0015 ok\nrow-0016 ok\nrow-0017 ok\nrow-0018 ok\nrow-0019 ok\nrow-0020 ok\nrow-0021 ok\nrow-0022 ok\nrow-0023 ok\nrow-0024 ok\nrow-0025 ok\nrow-0026 ok\nrow-0027 ok\nrow-0028 ok\nrow-0029 ok\nrow-0030 ok\nrow-0031 ok\nrow-0032 ok\nrow-0033 ok\nrow-0034 ok\nrow-0035 ok\nrow-0036 ok\nrow-0037 ok\nrow-0038 ok\nrow-0039 ok\nrow-0040 ok\nrow-0041 ok\nrow-0042 ok\nrow-0043 ok\nrow-0044 ok\nrow-0045 ok\nrow-0046 ok\nrow-0047 ok\nrow-0048 ok\nrow-0049 ok\nrow-0050 ok\nrow-0051 ok\nrow-0052 ok\nrow-0053 ok\nrow-0054 ok\nrow-0055 ok\nrow-0056 ok\nrow-0057 ok\nrow-0058 ok\nrow-0059 ok\nrow-0060 ok\nrow-0061 ok\nrow-0062 ok\nrow-0063 ok\nrow-0064 ok\nrow-0065 ok\nrow-0066 ok\nrow-0067 ok\nrow-0068 ok\nrow-0069 ok\nrow-0070 ok\nrow-0071 ok\nrow-0072 ok\nrow-0073 ok\nrow-0074 ok\nrow-0075 ok\nrow-0076 ok\nrow-0077 ok\nrow-0078 ok\nrow-0079 ok\nrow-0080 ok\nrow-0081 ok\nrow-0082 ok\nrow-0083 ok\nrow-0084 ok\nrow-0085 ok\nrow-0086 ok\nrow-0087 ok\nrow-0088 ok\nrow-0089 ok\nrow-0090 ok\nrow-0091 ok\nrow-0092 ok\nrow-0093 ok\nrow-0094 ok\nrow-0095 ok\nrow-0096 ok\nrow-0097 ok\nrow-0098 ok\nrow-0099 ok\nrow-0100 ok\nrow-0101 ok\nrow-0102 ok\nrow-0103 ok\nrow-0104 ok\nrow-0105 ok\nrow-0106 ok\nrow-0107 ok\nrow-0108 ok\nrow-0109 ok\nrow-0110 ok\nrow-0111 ok\nrow-0112 ok\nrow-0113 ok\nrow-0114 ok\nrow-0115 ok\nrow-0116 ok\nrow-0117 ok\nrow-0118 ok\nrow-0119 ok\nrow-0120 ok\nrow-0121 ok\nrow-0122 ok\nrow-0123 ok\nrow-0124 ok\nrow-0125 ok\nrow-0126 ok\nrow-0127 ok\nrow-0128 ok\nrow-0129 ok\nrow-0130 ok\nrow-0131 ok\nrow-0132 ok\nrow-0133 ok\nrow-0134 ok\nrow-0135 ok\nrow-0136 ok\nrow-0137 ok\nrow-0138 ok\nrow-0139 ok\nrow-0140 ok\nrow-0141 ok\nrow-0142 ok\nrow-0143 ok\nrow-0144 ok\nrow-0145 ok\nrow-0146 ok\nrow-0147 ok\nrow-0148 ok\nrow-0149 ok\nrow-0150 ok\nrow-0151 ok\nrow-0152 ok\nrow-0153 ok\nrow-0154 ok\nrow-0155 ok\nrow-0156 ok\nrow-0157 ok\nrow-0158 ok\nrow-0159 ok\nrow-0160 ok\nrow-0161 ok\nrow-0162 ok\nrow-0163 ok\nrow-0164 ok\nrow-0165 ok\nrow-0166 ok\nrow-0167 ok\nrow-0168 ok\nrow-0169 ok\nrow-0170 ok\nrow-0171 ok\nrow-0172 ok\nrow-0173 ok\nrow-0174 ok\nrow-0175 ok\nrow-0176 ok\nrow-0177 ok\nrow-0178 ok\nrow-0179 ok\nrow-0180 ok\nrow-0181 ok\nrow-0182 ok\nrow-0183 ok\nrow-0184 ok\nrow-0185 ok\nrow-0186 ok\nrow-0187 ok\nrow-0188 ok\nrow-0189 ok\nrow-0190 ok\nrow-0191 ok\nrow-0192 ok\nrow-0193 ok\nrow-0194 ok\nrow-0195 ok\nrow-0196 ok\nrow-0197 ok\nrow-0198 ok\nrow-0199 ok\nrow-0200 ok\nrow-0201 ok\nrow-0202 ok\nrow-0203 ok\nrow-0204 ok\nrow-0205 ok\nrow-0206 ok\nrow-0207 ok\nrow-0208 ok\nrow-0209 ok\nrow-0210 ok\nrow-0211 ok\nrow-0212 ok\nrow-0213 ok\nrow-0214 ok\nrow-0215 ok\nrow-0216 ok\nrow-0217 ok\nrow-0218 ok\nrow-0219 ok\nrow-0220 ok\nrow-0221 ok\nrow-0222 ok\nrow-0223 ok\nrow-0224 ok\nrow-0225 ok\nrow-0226 ok\nrow-0227 ok\nrow-0228 ok\nrow-0229 ok\nrow-0230 ok\nrow-0231 ok\nrow-0232 ok\nrow-0233 ok\nrow-0234 ok\nrow-0235 ok\nrow-0236 ok\nrow-0237 ok\nrow-0238 ok\nrow-0239 ok\nrow-0240 ok\nrow-0241 ok\nrow-0242 ok\nrow-0243 ok\nrow-0244 ok\nrow-0245 ok\nrow-0246 ok\nrow-0247 ok\nrow-0248 ok\nrow-0249 ok\nrow-0250 ok\nrow-0251 ok\nrow-0252 ok\nrow-0253 ok\nrow-0254 ok\nrow-0255 ok\nrow-0256 ok\nrow-0257 ok\nrow-0258 ok\nrow-0259 ok\nrow-0260 ok\nrow-0261 ok\nrow-0262 ok\nrow-0263 ok\nrow-0264 ok\nrow-0265 ok\nrow-0266 ok\nrow-0267 ok\nrow-0268 ok\nrow-0269 ok\nrow-0270 ok\nrow-0271 ok\nrow-0272 ok\nrow-0273 ok\nrow-0274 ok\nrow-0275 ok\nrow-0276 ok\nrow-0277 ok\nrow-0278 ok\nrow-0279 ok\nrow-0280 ok\nrow-0281 ok\nrow-0282 ok\nrow-0283 ok\nrow-0284 ok\nrow-0285 ok\nrow-0286 ok\nrow-0287 ok\nrow-0288 ok\nrow-0289 ok\nrow-0290 ok\nrow-0291 ok\nrow-0292 ok\nrow-0293 ok\nrow-0294 ok\nrow-0295 ok\nrow-0296 ok\nrow-0297 ok\nrow-0298 ok\nrow-0299 ok\n"
+              },
+              "next_offset": null,
+              "cached_chars": 3600,
+              "total_chars": 3600,
+              "page_limit": 200000,
+              "length_clamped_from": 250000
+            }
+          },
+          {
+            "stream": "stderr",
+            "offset": 0,
+            "length": null,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stderr",
+              "offset": 0,
+              "content": {
+                "runes": 13,
+                "sha256": "d1e65db6df65e5930de95805674e98e1e615f8d020c00c467ecd2a5de23989a8",
+                "text": "short stderr\n"
+              },
+              "next_offset": null,
+              "cached_chars": 13,
+              "total_chars": 13,
+              "page_limit": 8000
+            }
+          },
+          {
+            "stream": "stderr",
+            "offset": 0,
+            "length": 1000,
+            "limit": 12000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stderr",
+              "offset": 0,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 13,
+              "total_chars": 13,
+              "omitted_only": true,
+              "page_limit": 1000
+            }
+          }
+        ]
+      },
+      {
+        "name": "long_single_line_falls_back_to_raw_slices",
+        "buffer_limit": 12000,
+        "stdout": [
+          {
+            "text": "z",
+            "repeat": 25000
+          }
+        ],
+        "stderr": [
+          {
+            "text": "",
+            "repeat": 1
+          }
+        ],
+        "pages": [
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 10000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 10000,
+                "sha256": "0b722b8a96bfe84a3bd16d9d41cd2a1a4335e6b974d6ea0412bdeff4462e479f"
+              },
+              "next_offset": 10000,
+              "cached_chars": 25000,
+              "total_chars": 25000,
+              "page_limit": 10000,
+              "omitted_start": 4785,
+              "omitted_end": 17821
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 10000,
+            "length": 10000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 10000,
+              "content": {
+                "runes": 10000,
+                "sha256": "0b722b8a96bfe84a3bd16d9d41cd2a1a4335e6b974d6ea0412bdeff4462e479f"
+              },
+              "next_offset": 20000,
+              "cached_chars": 25000,
+              "total_chars": 25000,
+              "page_limit": 10000,
+              "omitted_start": 4785,
+              "omitted_end": 17821
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 20000,
+            "length": 10000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 20000,
+              "content": {
+                "runes": 5000,
+                "sha256": "bc9d580ae18748b2e1583eff72633a43d5564fb63b7e699b08380d1d4d385bcc"
+              },
+              "next_offset": null,
+              "cached_chars": 25000,
+              "total_chars": 25000,
+              "page_limit": 10000,
+              "omitted_start": 4785,
+              "omitted_end": 17821
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 50000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 25000,
+                "sha256": "e662efd9500649bcaba54cc20166b54c0df0863f038eb197d86dcf1975a33f09"
+              },
+              "next_offset": null,
+              "cached_chars": 25000,
+              "total_chars": 25000,
+              "page_limit": 50000,
+              "omitted_start": 4785,
+              "omitted_end": 17821
+            }
+          },
+          {
+            "stream": "stderr",
+            "offset": 0,
+            "length": null,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stderr",
+              "offset": 0,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 0,
+              "total_chars": 0,
+              "page_limit": 8000
+            }
+          }
+        ]
+      },
+      {
+        "name": "cjk_offsets_count_runes",
+        "buffer_limit": 200,
+        "stdout": [
+          {
+            "text": "汉字行\n",
+            "repeat": 300
+          }
+        ],
+        "stderr": [
+          {
+            "text": "",
+            "repeat": 1
+          }
+        ],
+        "pages": [
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 101,
+            "limit": 200,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 100,
+                "sha256": "1bb9f0f7406b8670b6561f7f47804035b20db8ab620513624826546617b2d2f7",
+                "text": "汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n汉字行\n"
+              },
+              "next_offset": 100,
+              "cached_chars": 1200,
+              "total_chars": 1200,
+              "page_limit": 101,
+              "omitted_start": 64,
+              "omitted_end": 1104
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 4,
+            "length": 9,
+            "limit": 200,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 4,
+              "content": {
+                "runes": 8,
+                "sha256": "0c7af285e418f6955d6da94d2efd8036a174ab543a16c784b51c442bdefe95c0",
+                "text": "汉字行\n汉字行\n"
+              },
+              "next_offset": 12,
+              "cached_chars": 1200,
+              "total_chars": 1200,
+              "page_limit": 9,
+              "omitted_start": 64,
+              "omitted_end": 1104
+            }
+          }
+        ]
+      },
+      {
+        "name": "omitted_only_middle_range",
+        "buffer_limit": 2000,
+        "stdout": [
+          {
+            "text": "item value 0001\n",
+            "repeat": 2500
+          }
+        ],
+        "stderr": [
+          {
+            "text": "short stderr\n",
+            "repeat": 1
+          }
+        ],
+        "pages": [
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 1000,
+            "limit": 2000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stdout",
+              "offset": 784,
+              "content": {
+                "runes": 992,
+                "sha256": "9d8077161d917d65380776903880f3c949920625745c653231076b12d3d3c3e8",
+                "text": "item value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\n"
+              },
+              "next_offset": 1776,
+              "cached_chars": 40000,
+              "total_chars": 40000,
+              "page_limit": 1000,
+              "omitted_start": 784,
+              "omitted_end": 38832,
+              "omitted_only": true
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 5000,
+            "length": 1000,
+            "limit": 2000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stdout",
+              "offset": 5000,
+              "content": {
+                "runes": 1000,
+                "sha256": "f9c27849b86c30fc1696327da6b02599be8ca1edc5e99c5cde5405ea1a21411a",
+                "text": "ue 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\n"
+              },
+              "next_offset": 6000,
+              "cached_chars": 40000,
+              "total_chars": 40000,
+              "page_limit": 1000,
+              "omitted_start": 784,
+              "omitted_end": 38832,
+              "omitted_only": true
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 5001,
+            "length": 1000,
+            "limit": 2000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stdout",
+              "offset": 5001,
+              "content": {
+                "runes": 999,
+                "sha256": "8fd6fe52d46c28601bf5f511a3d3f69e510e5d884f2609f93006613350e6ea53",
+                "text": "e 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\n"
+              },
+              "next_offset": 6000,
+              "cached_chars": 40000,
+              "total_chars": 40000,
+              "page_limit": 1000,
+              "omitted_start": 784,
+              "omitted_end": 38832,
+              "omitted_only": true
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 38000,
+            "length": 5000,
+            "limit": 2000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stdout",
+              "offset": 38000,
+              "content": {
+                "runes": 832,
+                "sha256": "e0291f4977c7295bf29ac1dc7ac70244daa6a3d5bb05ae049691dd785908d545",
+                "text": "item value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\n"
+              },
+              "next_offset": null,
+              "cached_chars": 40000,
+              "total_chars": 40000,
+              "page_limit": 5000,
+              "omitted_start": 784,
+              "omitted_end": 38832,
+              "omitted_only": true
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 39999,
+            "length": 1000,
+            "limit": 2000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stdout",
+              "offset": 39999,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 40000,
+              "total_chars": 40000,
+              "page_limit": 1000,
+              "omitted_start": 784,
+              "omitted_end": 38832,
+              "omitted_only": true
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 1000,
+            "limit": 2000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 992,
+                "sha256": "9d8077161d917d65380776903880f3c949920625745c653231076b12d3d3c3e8",
+                "text": "item value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\nitem value 0001\n"
+              },
+              "next_offset": 992,
+              "cached_chars": 40000,
+              "total_chars": 40000,
+              "page_limit": 1000,
+              "omitted_start": 784,
+              "omitted_end": 38832
+            }
+          },
+          {
+            "stream": "stderr",
+            "offset": 7,
+            "length": 1000,
+            "limit": 2000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stderr",
+              "offset": 7,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 13,
+              "total_chars": 13,
+              "omitted_only": true,
+              "page_limit": 1000
+            }
+          }
+        ]
+      },
+      {
+        "name": "capture_cap_bounds_every_page",
+        "buffer_limit": 12000,
+        "stdout": [
+          {
+            "text": "L payload line!!\n",
+            "repeat": 15000
+          }
+        ],
+        "stderr": [
+          {
+            "text": "",
+            "repeat": 1
+          }
+        ],
+        "pages": [
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 200000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 200000,
+                "sha256": "4f230363ff0595a8f41b8da2d7b9f10cceee6034850965f716cda8b2d79f728d"
+              },
+              "next_offset": null,
+              "cached_chars": 200000,
+              "total_chars": 255000,
+              "page_limit": 200000,
+              "omitted_start": 4777,
+              "omitted_end": 247826
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 250000,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 0,
+              "content": {
+                "runes": 200000,
+                "sha256": "4f230363ff0595a8f41b8da2d7b9f10cceee6034850965f716cda8b2d79f728d"
+              },
+              "next_offset": null,
+              "cached_chars": 200000,
+              "total_chars": 255000,
+              "page_limit": 200000,
+              "length_clamped_from": 250000,
+              "omitted_start": 4777,
+              "omitted_end": 247826
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 199990,
+            "length": null,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 199990,
+              "content": {
+                "runes": 10,
+                "sha256": "5ad3a2151f2dabf9f2791148ea8c22bfd358d870ddc26acfc7e1bf7cfa9a6d94",
+                "text": "payload li"
+              },
+              "next_offset": null,
+              "cached_chars": 200000,
+              "total_chars": 255000,
+              "page_limit": 8000,
+              "omitted_start": 4777,
+              "omitted_end": 247826
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 200000,
+            "length": null,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 200000,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 200000,
+              "total_chars": 255000,
+              "page_limit": 8000,
+              "omitted_start": 4777,
+              "omitted_end": 247826
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 300000,
+            "length": null,
+            "limit": 12000,
+            "omitted_only": false,
+            "result": {
+              "stream": "stdout",
+              "offset": 300000,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 200000,
+              "total_chars": 255000,
+              "page_limit": 8000,
+              "omitted_start": 4777,
+              "omitted_end": 247826
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 195000,
+            "length": 12000,
+            "limit": 12000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stdout",
+              "offset": 195000,
+              "content": {
+                "runes": 5000,
+                "sha256": "f0406e9f2e9e4209091d6c0e6eb1ad6849d6994e8518fe8ac9e5292be74d5086"
+              },
+              "next_offset": null,
+              "cached_chars": 200000,
+              "total_chars": 255000,
+              "page_limit": 12000,
+              "omitted_start": 4777,
+              "omitted_end": 247826,
+              "omitted_only": true
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 200000,
+            "length": 12000,
+            "limit": 12000,
+            "omitted_only": true,
+            "result": {
+              "stream": "stdout",
+              "offset": 200000,
+              "content": {
+                "runes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "text": ""
+              },
+              "next_offset": null,
+              "cached_chars": 200000,
+              "total_chars": 255000,
+              "page_limit": 12000,
+              "omitted_start": 4777,
+              "omitted_end": 247826,
+              "omitted_only": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "invalid_requests",
+        "buffer_limit": 12000,
+        "stdout": [
+          {
+            "text": "x\n",
+            "repeat": 1
+          }
+        ],
+        "stderr": [
+          {
+            "text": "",
+            "repeat": 1
+          }
+        ],
+        "pages": [
+          {
+            "stream": "stdout",
+            "offset": -1,
+            "length": null,
+            "limit": 12000,
+            "omitted_only": false,
+            "error": {
+              "error_code": "INVALID_ARGUMENT",
+              "message": "Expected offset >= 0 and length >= 1",
+              "details": {
+                "fields": [
+                  "offset"
+                ]
+              }
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": 0,
+            "limit": 12000,
+            "omitted_only": false,
+            "error": {
+              "error_code": "INVALID_ARGUMENT",
+              "message": "length must be an integer >= 1",
+              "details": {
+                "fields": [
+                  "length"
+                ]
+              }
+            }
+          },
+          {
+            "stream": "stdout",
+            "offset": 0,
+            "length": -5,
+            "limit": 12000,
+            "omitted_only": false,
+            "error": {
+              "error_code": "INVALID_ARGUMENT",
+              "message": "length must be an integer >= 1",
+              "details": {
+                "fields": [
+                  "length"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "resolve_output_limit": [
+      {
+        "default_limit": 12000,
+        "requested": null,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 12000,
+        "clamped_from": null
+      },
+      {
+        "default_limit": 12000,
+        "requested": 100,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 100,
+        "clamped_from": null
+      },
+      {
+        "default_limit": 12000,
+        "requested": 99,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "max_output_chars must be an integer >= 100",
+          "details": {
+            "fields": [
+              "max_output_chars"
+            ]
+          }
+        }
+      },
+      {
+        "default_limit": 12000,
+        "requested": 0,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "max_output_chars must be an integer >= 100",
+          "details": {
+            "fields": [
+              "max_output_chars"
+            ]
+          }
+        }
+      },
+      {
+        "default_limit": 12000,
+        "requested": -1,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "max_output_chars must be an integer >= 100",
+          "details": {
+            "fields": [
+              "max_output_chars"
+            ]
+          }
+        }
+      },
+      {
+        "default_limit": 12000,
+        "requested": 50000,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 50000,
+        "clamped_from": null
+      },
+      {
+        "default_limit": 12000,
+        "requested": 200000,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 200000,
+        "clamped_from": null
+      },
+      {
+        "default_limit": 12000,
+        "requested": 200001,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 200000,
+        "clamped_from": 200001
+      },
+      {
+        "default_limit": 300000,
+        "requested": null,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 300000,
+        "clamped_from": null
+      },
+      {
+        "default_limit": 300000,
+        "requested": 250000,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 250000,
+        "clamped_from": null
+      },
+      {
+        "default_limit": 300000,
+        "requested": 300001,
+        "min_value": 100,
+        "param_name": "max_output_chars",
+        "limit": 300000,
+        "clamped_from": 300001
+      },
+      {
+        "default_limit": 12000,
+        "requested": 1,
+        "min_value": 1,
+        "param_name": "length",
+        "limit": 1,
+        "clamped_from": null
+      },
+      {
+        "default_limit": 12000,
+        "requested": 0,
+        "min_value": 1,
+        "param_name": "length",
+        "error": {
+          "error_code": "INVALID_ARGUMENT",
+          "message": "length must be an integer >= 1",
+          "details": {
+            "fields": [
+              "length"
+            ]
+          }
+        }
+      },
+      {
+        "default_limit": 12000,
+        "requested": 250000,
+        "min_value": 1,
+        "param_name": "length",
+        "limit": 200000,
+        "clamped_from": 250000
+      }
+    ],
+    "truncate_match_text": [
+      {
+        "name": "short_strips_cr",
+        "text": "hello needle\r",
+        "pattern": "needle",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "hello needle"
+      },
+      {
+        "name": "exact_500",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedle\r",
+        "pattern": "needle",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedle"
+      },
+      {
+        "name": "match_near_start",
+        "text": "xxneedleyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r",
+        "pattern": "needle",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "xxneedleyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy ...[truncated]"
+      },
+      {
+        "name": "match_centered",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedlebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "needle",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedlebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ...[truncated]"
+      },
+      {
+        "name": "match_centered_odd_budget",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaseven77bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "seven77",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaseven77bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ...[truncated]"
+      },
+      {
+        "name": "match_near_end",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedlezz\r",
+        "pattern": "needle",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedlezz"
+      },
+      {
+        "name": "special_characters_literal",
+        "text": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllneedle.*'\"\\$%srrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "pattern": "needle.*'\"\\$%s",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllneedle.*'\"\\$%srrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ...[truncated]"
+      },
+      {
+        "name": "pattern_longer_than_window",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP ...[truncated]"
+      },
+      {
+        "name": "pattern_longer_than_window_at_start",
+        "text": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPtail",
+        "pattern": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP ...[truncated]"
+      },
+      {
+        "name": "pattern_absent",
+        "text": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "pattern": "absent",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ...[truncated]"
+      },
+      {
+        "name": "cjk_window_counts_runes",
+        "text": "甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲目标乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙",
+        "pattern": "目标",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] 甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲目标乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙 ...[truncated]"
+      },
+      {
+        "name": "left_marker_kept",
+        "text": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "pattern": "x",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      {
+        "name": "right_marker_kept",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]",
+        "pattern": "x",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]"
+      },
+      {
+        "name": "right_marker_kept_with_cr",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]\r",
+        "pattern": "x",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]"
+      },
+      {
+        "name": "both_markers_kept",
+        "text": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]",
+        "pattern": "x",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]"
+      },
+      {
+        "name": "partial_eof_right_marker_once",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]",
+        "pattern": "x",
+        "partial_eof": true,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]"
+      },
+      {
+        "name": "partial_eof_both_markers_once",
+        "text": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]",
+        "pattern": "x",
+        "partial_eof": true,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]"
+      },
+      {
+        "name": "partial_eof_adds_right_marker",
+        "text": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "pattern": "x",
+        "partial_eof": true,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...[truncated]"
+      },
+      {
+        "name": "partial_eof_short",
+        "text": "short",
+        "pattern": "short",
+        "partial_eof": true,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "short ...[truncated]"
+      },
+      {
+        "name": "partial_eof_match_near_tail",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedle",
+        "pattern": "needle",
+        "partial_eof": true,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "...[truncated] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaneedle ...[truncated]"
+      },
+      {
+        "name": "ignore_case_literal",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaNeEdLebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "needle",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": true,
+        "expected": "...[truncated] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaNeEdLebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ...[truncated]"
+      },
+      {
+        "name": "case_sensitive_miss",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaNeEdLebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "needle",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ...[truncated]"
+      },
+      {
+        "name": "regex",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaafoo1234barbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "foo\\d{4}bar",
+        "partial_eof": false,
+        "regex": true,
+        "ignore_case": false,
+        "expected": "...[truncated] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaafoo1234barbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ...[truncated]"
+      },
+      {
+        "name": "regex_ignore_case",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaFOO9876BARbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "foo\\d{4}bar",
+        "partial_eof": false,
+        "regex": true,
+        "ignore_case": true,
+        "expected": "...[truncated] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaFOO9876BARbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ...[truncated]"
+      },
+      {
+        "name": "regex_match_longer_than_window",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaazzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pattern": "z+",
+        "partial_eof": false,
+        "regex": true,
+        "ignore_case": false,
+        "expected": "...[truncated] zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz ...[truncated]"
+      },
+      {
+        "name": "invalid_regex_falls_back",
+        "text": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqmatch",
+        "pattern": "[unclosed",
+        "partial_eof": false,
+        "regex": true,
+        "ignore_case": false,
+        "expected": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ...[truncated]"
+      },
+      {
+        "name": "empty_text",
+        "text": "",
+        "pattern": "x",
+        "partial_eof": false,
+        "regex": false,
+        "ignore_case": false,
+        "expected": ""
+      }
+    ],
+    "align_log_page_end": [
+      {
+        "name": "last_lf",
+        "content": "aa\nbb\ncc\n",
+        "offset": 0,
+        "raw_end": 7,
+        "expected": 6
+      },
+      {
+        "name": "lf_exactly_at_end",
+        "content": "aa\nbb\ncc\n",
+        "offset": 0,
+        "raw_end": 6,
+        "expected": 6
+      },
+      {
+        "name": "no_newline",
+        "content": "abcdefgh",
+        "offset": 0,
+        "raw_end": 5,
+        "expected": 5
+      },
+      {
+        "name": "lf_before_offset_ignored",
+        "content": "aa\nbbbbbb",
+        "offset": 3,
+        "raw_end": 7,
+        "expected": 7
+      },
+      {
+        "name": "standalone_cr",
+        "content": "10%\r20%\r30%",
+        "offset": 0,
+        "raw_end": 9,
+        "expected": 8
+      },
+      {
+        "name": "cr_after_lf_wins",
+        "content": "a\nbb\rcc",
+        "offset": 0,
+        "raw_end": 6,
+        "expected": 5
+      },
+      {
+        "name": "lf_after_cr_wins",
+        "content": "a\rbb\ncc",
+        "offset": 0,
+        "raw_end": 6,
+        "expected": 5
+      },
+      {
+        "name": "crlf_kept_together",
+        "content": "aa\r\nbb\r\ncc",
+        "offset": 0,
+        "raw_end": 7,
+        "expected": 4
+      },
+      {
+        "name": "crlf_at_raw_end_backs_off",
+        "content": "abcdef\r\ngh",
+        "offset": 0,
+        "raw_end": 7,
+        "expected": 6
+      },
+      {
+        "name": "crlf_with_single_char_page",
+        "content": "\r\nab",
+        "offset": 0,
+        "raw_end": 1,
+        "expected": 1
+      },
+      {
+        "name": "cjk",
+        "content": "中文\n日志\n尾部",
+        "offset": 0,
+        "raw_end": 7,
+        "expected": 6
+      }
+    ]
+  }
+}

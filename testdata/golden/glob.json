@@ -1,0 +1,2277 @@
+{
+  "source_commit": "573afd5",
+  "generator": "scripts/export_golden.py",
+  "cases": {
+    "glob_match": [
+      {
+        "pattern": "*.py",
+        "text": "a.py",
+        "expected": true
+      },
+      {
+        "pattern": "*.py",
+        "text": "sub/a.py",
+        "expected": false
+      },
+      {
+        "pattern": "*.py",
+        "text": ".py",
+        "expected": true
+      },
+      {
+        "pattern": "*.py",
+        "text": "a.pyc",
+        "expected": false
+      },
+      {
+        "pattern": "**/*.py",
+        "text": "a.py",
+        "expected": true
+      },
+      {
+        "pattern": "**/*.py",
+        "text": "x/y/a.py",
+        "expected": true
+      },
+      {
+        "pattern": "**/*.py",
+        "text": "a.txt",
+        "expected": false
+      },
+      {
+        "pattern": "src/**",
+        "text": "src/a",
+        "expected": true
+      },
+      {
+        "pattern": "src/**",
+        "text": "src/a/b",
+        "expected": true
+      },
+      {
+        "pattern": "src/**",
+        "text": "src",
+        "expected": false
+      },
+      {
+        "pattern": "src/**",
+        "text": "srcs/a",
+        "expected": false
+      },
+      {
+        "pattern": "src/**/test_*.py",
+        "text": "src/test_a.py",
+        "expected": true
+      },
+      {
+        "pattern": "src/**/test_*.py",
+        "text": "src/x/y/test_b.py",
+        "expected": true
+      },
+      {
+        "pattern": "src/**/test_*.py",
+        "text": "src/x/b.py",
+        "expected": false
+      },
+      {
+        "pattern": "a**b",
+        "text": "ab",
+        "expected": true
+      },
+      {
+        "pattern": "a**b",
+        "text": "a/x/b",
+        "expected": true
+      },
+      {
+        "pattern": "a**b",
+        "text": "axb",
+        "expected": true
+      },
+      {
+        "pattern": "a?c",
+        "text": "abc",
+        "expected": true
+      },
+      {
+        "pattern": "a?c",
+        "text": "a/c",
+        "expected": false
+      },
+      {
+        "pattern": "a?c",
+        "text": "ac",
+        "expected": false
+      },
+      {
+        "pattern": "a?c",
+        "text": "a中c",
+        "expected": true
+      },
+      {
+        "pattern": "**/{templates,tests}",
+        "text": "templates",
+        "expected": true
+      },
+      {
+        "pattern": "**/{templates,tests}",
+        "text": "tests",
+        "expected": true
+      },
+      {
+        "pattern": "**/{templates,tests}",
+        "text": "x/templates",
+        "expected": true
+      },
+      {
+        "pattern": "**/{templates,tests}",
+        "text": "src",
+        "expected": false
+      },
+      {
+        "pattern": "**/{templates,tests}",
+        "text": "templates2",
+        "expected": false
+      },
+      {
+        "pattern": "**/{a,{templates,tests}}",
+        "text": "a",
+        "expected": true
+      },
+      {
+        "pattern": "**/{a,{templates,tests}}",
+        "text": "x/templates",
+        "expected": true
+      },
+      {
+        "pattern": "**/{a,{templates,tests}}",
+        "text": "sub/tests",
+        "expected": true
+      },
+      {
+        "pattern": "**/{a,{templates,tests}}",
+        "text": "b",
+        "expected": false
+      },
+      {
+        "pattern": "{a,b{1,2}}.{py,ts}",
+        "text": "a.py",
+        "expected": true
+      },
+      {
+        "pattern": "{a,b{1,2}}.{py,ts}",
+        "text": "b1.ts",
+        "expected": true
+      },
+      {
+        "pattern": "{a,b{1,2}}.{py,ts}",
+        "text": "b2.py",
+        "expected": true
+      },
+      {
+        "pattern": "{a,b{1,2}}.{py,ts}",
+        "text": "b.py",
+        "expected": false
+      },
+      {
+        "pattern": "templates{2,}",
+        "text": "templates2",
+        "expected": true
+      },
+      {
+        "pattern": "templates{2,}",
+        "text": "templates",
+        "expected": false
+      },
+      {
+        "pattern": "templates{2,}",
+        "text": "templates3",
+        "expected": false
+      },
+      {
+        "pattern": "templates{,2}",
+        "text": "templates2",
+        "expected": true
+      },
+      {
+        "pattern": "templates{,2}",
+        "text": "templates",
+        "expected": false
+      },
+      {
+        "pattern": "templates{}",
+        "text": "templates",
+        "expected": true
+      },
+      {
+        "pattern": "templates{}",
+        "text": "templates2",
+        "expected": false
+      },
+      {
+        "pattern": "x{,}y",
+        "text": "xy",
+        "expected": true
+      },
+      {
+        "pattern": "x{,}y",
+        "text": "x,y",
+        "expected": false
+      },
+      {
+        "pattern": "{one}",
+        "text": "one",
+        "expected": true
+      },
+      {
+        "pattern": "{one}",
+        "text": "{one}",
+        "expected": false
+      },
+      {
+        "pattern": "\\{templates,tests\\}",
+        "text": "{templates,tests}",
+        "expected": true
+      },
+      {
+        "pattern": "\\{templates,tests\\}",
+        "text": "templates",
+        "expected": false
+      },
+      {
+        "pattern": "\\{templates,tests\\}",
+        "text": "tests",
+        "expected": false
+      },
+      {
+        "pattern": "{a\\,b,c}",
+        "text": "a,b",
+        "expected": true
+      },
+      {
+        "pattern": "{a\\,b,c}",
+        "text": "c",
+        "expected": true
+      },
+      {
+        "pattern": "{a\\,b,c}",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "\\*.py",
+        "text": "*.py",
+        "expected": true
+      },
+      {
+        "pattern": "\\*.py",
+        "text": "a.py",
+        "expected": false
+      },
+      {
+        "pattern": "a\\?b",
+        "text": "a?b",
+        "expected": true
+      },
+      {
+        "pattern": "a\\?b",
+        "text": "axb",
+        "expected": false
+      },
+      {
+        "pattern": "trailing\\",
+        "text": "trailing\\",
+        "expected": true
+      },
+      {
+        "pattern": "trailing\\",
+        "text": "trailing",
+        "expected": false
+      },
+      {
+        "pattern": "{templates",
+        "text": "{templates",
+        "expected": true
+      },
+      {
+        "pattern": "{templates",
+        "text": "templates",
+        "expected": false
+      },
+      {
+        "pattern": "{a,{b,c}",
+        "text": "{a,b",
+        "expected": true
+      },
+      {
+        "pattern": "{a,{b,c}",
+        "text": "{a,c",
+        "expected": true
+      },
+      {
+        "pattern": "{a,{b,c}",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "a}b",
+        "text": "a}b",
+        "expected": true
+      },
+      {
+        "pattern": "a}b",
+        "text": "ab",
+        "expected": false
+      },
+      {
+        "pattern": "a,b",
+        "text": "a,b",
+        "expected": true
+      },
+      {
+        "pattern": "a,b",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "[{,}]",
+        "text": "{",
+        "expected": true
+      },
+      {
+        "pattern": "[{,}]",
+        "text": ",",
+        "expected": true
+      },
+      {
+        "pattern": "[{,}]",
+        "text": "}",
+        "expected": true
+      },
+      {
+        "pattern": "[{,}]",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "{[a,b],c}",
+        "text": "a",
+        "expected": true
+      },
+      {
+        "pattern": "{[a,b],c}",
+        "text": ",",
+        "expected": true
+      },
+      {
+        "pattern": "{[a,b],c}",
+        "text": "c",
+        "expected": true
+      },
+      {
+        "pattern": "{[a,b],c}",
+        "text": "d",
+        "expected": false
+      },
+      {
+        "pattern": "{[}],c}",
+        "text": "}",
+        "expected": true
+      },
+      {
+        "pattern": "{[}],c}",
+        "text": "c",
+        "expected": true
+      },
+      {
+        "pattern": "[abc]x",
+        "text": "ax",
+        "expected": true
+      },
+      {
+        "pattern": "[abc]x",
+        "text": "dx",
+        "expected": false
+      },
+      {
+        "pattern": "[a-c]x",
+        "text": "bx",
+        "expected": true
+      },
+      {
+        "pattern": "[a-c]x",
+        "text": "dx",
+        "expected": false
+      },
+      {
+        "pattern": "[!a]x",
+        "text": "bx",
+        "expected": true
+      },
+      {
+        "pattern": "[!a]x",
+        "text": "ax",
+        "expected": false
+      },
+      {
+        "pattern": "[!a]x",
+        "text": "/x",
+        "expected": false
+      },
+      {
+        "pattern": "[^a]x",
+        "text": "bx",
+        "expected": true
+      },
+      {
+        "pattern": "[^a]x",
+        "text": "ax",
+        "expected": false
+      },
+      {
+        "pattern": "[^a]x",
+        "text": "/x",
+        "expected": false
+      },
+      {
+        "pattern": "[]a]x",
+        "text": "]x",
+        "expected": true
+      },
+      {
+        "pattern": "[]a]x",
+        "text": "ax",
+        "expected": true
+      },
+      {
+        "pattern": "[]a]x",
+        "text": "bx",
+        "expected": false
+      },
+      {
+        "pattern": "[!]a]x",
+        "text": "bx",
+        "expected": true
+      },
+      {
+        "pattern": "[!]a]x",
+        "text": "]x",
+        "expected": false
+      },
+      {
+        "pattern": "[!]a]x",
+        "text": "ax",
+        "expected": false
+      },
+      {
+        "pattern": "[\\]a]x",
+        "text": "]x",
+        "expected": true
+      },
+      {
+        "pattern": "[\\]a]x",
+        "text": "ax",
+        "expected": true
+      },
+      {
+        "pattern": "[abc",
+        "text": "[abc",
+        "expected": true
+      },
+      {
+        "pattern": "[abc",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "[z-a]",
+        "text": "z",
+        "expected": false
+      },
+      {
+        "pattern": "[z-a]",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "[z-a]",
+        "text": "[z-a]",
+        "expected": false
+      },
+      {
+        "pattern": "a.b+c(d)$",
+        "text": "a.b+c(d)$",
+        "expected": true
+      },
+      {
+        "pattern": "a.b+c(d)$",
+        "text": "aXb+c(d)$",
+        "expected": false
+      },
+      {
+        "pattern": "line",
+        "text": "line\n",
+        "expected": false
+      },
+      {
+        "pattern": "line",
+        "text": "line",
+        "expected": true
+      },
+      {
+        "pattern": "",
+        "text": "",
+        "expected": true
+      },
+      {
+        "pattern": "",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}",
+        "text": "a",
+        "expected": true
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}",
+        "text": "b",
+        "expected": true
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}",
+        "text": "{a,b}",
+        "expected": false
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}}",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}}",
+        "text": "b",
+        "expected": false
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}}",
+        "text": "{a,b}",
+        "expected": true
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}}}}}}}}}}",
+        "text": "a",
+        "expected": false
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{{{{{{{{{{a,b}}}}}}}}}}}}}}}}}}}}}}}}}",
+        "text": "{{{{{{{{{a,b}}}}}}}}}",
+        "expected": true
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{",
+        "text": "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{",
+        "expected": true
+      },
+      {
+        "pattern": "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{",
+        "text": "x",
+        "expected": false
+      }
+    ],
+    "normalize_glob": [
+      {
+        "raw": "*.py",
+        "pattern": "*.py",
+        "anchored": false,
+        "dir_only": false
+      },
+      {
+        "raw": "/top.txt",
+        "pattern": "top.txt",
+        "anchored": true,
+        "dir_only": false
+      },
+      {
+        "raw": "sub/*.ts",
+        "pattern": "sub/*.ts",
+        "anchored": true,
+        "dir_only": false
+      },
+      {
+        "raw": "vendor/",
+        "pattern": "vendor",
+        "anchored": false,
+        "dir_only": true
+      },
+      {
+        "raw": "/vendor/",
+        "pattern": "vendor",
+        "anchored": true,
+        "dir_only": true
+      },
+      {
+        "raw": "//a//",
+        "pattern": "a",
+        "anchored": true,
+        "dir_only": true
+      },
+      {
+        "raw": "/",
+        "pattern": "",
+        "anchored": true,
+        "dir_only": false
+      },
+      {
+        "raw": "a/b/",
+        "pattern": "a/b",
+        "anchored": true,
+        "dir_only": true
+      },
+      {
+        "raw": "**",
+        "pattern": "**",
+        "anchored": false,
+        "dir_only": false
+      }
+    ],
+    "glob_matches_file": [
+      {
+        "path": "src/app.py",
+        "glob": "*.{py,ts}",
+        "expected": true
+      },
+      {
+        "path": "src/app.py",
+        "glob": "*.md",
+        "expected": false
+      },
+      {
+        "path": "src/app.py",
+        "glob": "/app.py",
+        "expected": false
+      },
+      {
+        "path": "src/app.py",
+        "glob": "/src/app.py",
+        "expected": true
+      },
+      {
+        "path": "src/app.py",
+        "glob": "src/*.py",
+        "expected": true
+      },
+      {
+        "path": "src/app.py",
+        "glob": "src/",
+        "expected": true
+      },
+      {
+        "path": "src/app.py",
+        "glob": "/src/",
+        "expected": true
+      },
+      {
+        "path": "a/src/app.py",
+        "glob": "/src/",
+        "expected": false
+      },
+      {
+        "path": "a/src/app.py",
+        "glob": "src/",
+        "expected": true
+      },
+      {
+        "path": "a/src/app.py",
+        "glob": "src/*.py",
+        "expected": false
+      },
+      {
+        "path": "app.py",
+        "glob": "/",
+        "expected": false
+      },
+      {
+        "path": "a/b/c.txt",
+        "glob": "a/**",
+        "expected": true
+      },
+      {
+        "path": "a/b/c.txt",
+        "glob": "**/b/*",
+        "expected": true
+      }
+    ],
+    "dir_scope_excluded": [
+      {
+        "path": ".",
+        "is_file": false,
+        "globs": [
+          "!templates/"
+        ],
+        "expected": false
+      },
+      {
+        "path": "templates",
+        "is_file": false,
+        "globs": [],
+        "expected": false
+      },
+      {
+        "path": "templates",
+        "is_file": false,
+        "globs": [
+          "!templates/"
+        ],
+        "expected": true
+      },
+      {
+        "path": "templates/a.py",
+        "is_file": true,
+        "globs": [
+          "!templates/"
+        ],
+        "expected": true
+      },
+      {
+        "path": "templates/a.py",
+        "is_file": true,
+        "globs": [
+          "!templates/",
+          "*.py"
+        ],
+        "expected": true
+      },
+      {
+        "path": "templates/a.py",
+        "is_file": true,
+        "globs": [
+          "*.py",
+          "!templates/"
+        ],
+        "expected": true
+      },
+      {
+        "path": "templates",
+        "is_file": false,
+        "globs": [
+          "!templates/",
+          "templates/"
+        ],
+        "expected": false
+      },
+      {
+        "path": "templates/a.py",
+        "is_file": true,
+        "globs": [
+          "!templates/",
+          "templates/"
+        ],
+        "expected": false
+      },
+      {
+        "path": "templates",
+        "is_file": false,
+        "globs": [
+          "!templates/**",
+          "*.py"
+        ],
+        "expected": false
+      },
+      {
+        "path": "templates/sub",
+        "is_file": false,
+        "globs": [
+          "!templates/**",
+          "*.py"
+        ],
+        "expected": true
+      },
+      {
+        "path": "templates/sub/a.py",
+        "is_file": true,
+        "globs": [
+          "!templates/**",
+          "*.py"
+        ],
+        "expected": true
+      },
+      {
+        "path": "a/templates/b.py",
+        "is_file": true,
+        "globs": [
+          "!templates/"
+        ],
+        "expected": true
+      },
+      {
+        "path": "a/templates/b.py",
+        "is_file": true,
+        "globs": [
+          "!/templates/"
+        ],
+        "expected": false
+      },
+      {
+        "path": "ghosthand/templates",
+        "is_file": false,
+        "globs": [
+          "!templates{2,}/"
+        ],
+        "expected": false
+      },
+      {
+        "path": "ghosthand/templates2",
+        "is_file": false,
+        "globs": [
+          "!templates{2,}/"
+        ],
+        "expected": true
+      },
+      {
+        "path": "a/b/c",
+        "is_file": false,
+        "globs": [
+          "!a",
+          "a/b"
+        ],
+        "expected": true
+      },
+      {
+        "path": "a.py",
+        "is_file": true,
+        "globs": [
+          "!a.py"
+        ],
+        "expected": false
+      },
+      {
+        "path": "src",
+        "is_file": false,
+        "globs": [
+          "!/",
+          "!"
+        ],
+        "expected": false
+      }
+    ],
+    "escape_git_glob": [
+      {
+        "text": "plain/path",
+        "expected": "plain/path"
+      },
+      {
+        "text": "a[1]",
+        "expected": "a\\[1\\]"
+      },
+      {
+        "text": "w*ld?",
+        "expected": "w\\*ld\\?"
+      },
+      {
+        "text": "back\\slash",
+        "expected": "back\\\\slash"
+      },
+      {
+        "text": "{a,b}",
+        "expected": "{a,b}"
+      },
+      {
+        "text": "中 文",
+        "expected": "中 文"
+      }
+    ],
+    "git_grep_pathspecs": [
+      {
+        "path": ".",
+        "is_file": false,
+        "effective_hidden": false,
+        "globs": [],
+        "expected": [
+          ":(literal).",
+          ":(glob,exclude)**/.*",
+          ":(glob,exclude)**/.*/**"
+        ]
+      },
+      {
+        "path": "a:b",
+        "is_file": true,
+        "effective_hidden": true,
+        "globs": [],
+        "expected": [
+          ":(literal)a:b"
+        ]
+      },
+      {
+        "path": ".",
+        "is_file": false,
+        "effective_hidden": true,
+        "globs": [
+          "*.py",
+          "/top.txt",
+          "sub/*.ts",
+          "!vendor/",
+          "!/root_only.py"
+        ],
+        "expected": [
+          ":(glob)**/*.py",
+          ":(glob)top.txt",
+          ":(glob)sub/*.ts",
+          ":(glob,exclude)**/vendor/**",
+          ":(glob,exclude)root_only.py",
+          ":(glob,exclude)root_only.py/**"
+        ]
+      },
+      {
+        "path": ".",
+        "is_file": false,
+        "effective_hidden": false,
+        "globs": [
+          "docs/",
+          "!docs/**",
+          "!*.min.js"
+        ],
+        "expected": [
+          ":(glob)**/docs/**",
+          ":(glob,exclude)**/.*",
+          ":(glob,exclude)**/.*/**",
+          ":(glob,exclude)docs/**",
+          ":(glob,exclude)**/*.min.js",
+          ":(glob,exclude)**/*.min.js/**"
+        ]
+      },
+      {
+        "path": ".",
+        "is_file": false,
+        "effective_hidden": true,
+        "globs": [
+          "/"
+        ],
+        "expected": [
+          ":(literal).",
+          ":(literal,exclude)."
+        ]
+      },
+      {
+        "path": "a[1]",
+        "is_file": false,
+        "effective_hidden": true,
+        "globs": [
+          "*.py",
+          "a[1]/*.ts",
+          "nested/*.js",
+          "/other/*.md"
+        ],
+        "expected": [
+          ":(glob)a\\[1\\]/**/*.py",
+          ":(glob)a\\[1\\]/*.ts",
+          ":(glob)a\\[1\\]/nested/*.js"
+        ]
+      },
+      {
+        "path": "sub",
+        "is_file": false,
+        "effective_hidden": true,
+        "globs": [
+          "/other/*.py"
+        ],
+        "expected": [
+          ":(literal)sub",
+          ":(literal,exclude)sub"
+        ]
+      },
+      {
+        "path": "sub",
+        "is_file": false,
+        "effective_hidden": true,
+        "globs": [
+          "sub/",
+          "gen/",
+          "/sub",
+          "sub/deep/",
+          "x/y/"
+        ],
+        "expected": [
+          ":(glob)sub/**",
+          ":(glob)sub/**/gen/**",
+          ":(glob)sub/**",
+          ":(glob)sub/deep/**",
+          ":(glob)sub/x/y/**"
+        ]
+      },
+      {
+        "path": "a/b",
+        "is_file": false,
+        "effective_hidden": false,
+        "globs": [
+          "b/",
+          "!a/b/skip"
+        ],
+        "expected": [
+          ":(glob)a/b/**",
+          ":(glob,exclude)**/.*",
+          ":(glob,exclude)**/.*/**",
+          ":(glob,exclude)a/b/skip",
+          ":(glob,exclude)a/b/skip/**"
+        ]
+      },
+      {
+        "path": "src/app.py",
+        "is_file": true,
+        "effective_hidden": true,
+        "globs": [
+          "*.py",
+          "!test_*.py"
+        ],
+        "expected": [
+          ":(literal)src/app.py",
+          ":(glob,exclude)**/test_*.py",
+          ":(glob,exclude)**/test_*.py/**"
+        ]
+      },
+      {
+        "path": "src/app.py",
+        "is_file": true,
+        "effective_hidden": true,
+        "globs": [
+          "*.md",
+          "/app.py"
+        ],
+        "expected": [
+          ":(literal)src/app.py",
+          ":(literal,exclude)src/app.py"
+        ]
+      },
+      {
+        "path": "中文 目录",
+        "is_file": false,
+        "effective_hidden": true,
+        "globs": [
+          "*.md"
+        ],
+        "expected": [
+          ":(glob)中文 目录/**/*.md"
+        ]
+      }
+    ],
+    "sync_glob_match_parts": [
+      {
+        "path": "a/b/c",
+        "pattern": "a/**/c",
+        "expected": true
+      },
+      {
+        "path": "a/c",
+        "pattern": "a/**/c",
+        "expected": true
+      },
+      {
+        "path": "a/b/c",
+        "pattern": "a/*",
+        "expected": false
+      },
+      {
+        "path": "a/b/c",
+        "pattern": "**",
+        "expected": true
+      },
+      {
+        "path": "a",
+        "pattern": "**/a",
+        "expected": true
+      },
+      {
+        "path": "a/b",
+        "pattern": "a/b/**",
+        "expected": true
+      },
+      {
+        "path": "a/b",
+        "pattern": "a/**/**/b",
+        "expected": true
+      },
+      {
+        "path": "a/B",
+        "pattern": "a/b",
+        "expected": false
+      },
+      {
+        "path": "x1",
+        "pattern": "x[0-9]",
+        "expected": true
+      },
+      {
+        "path": "xa",
+        "pattern": "x[!0-9]",
+        "expected": true
+      },
+      {
+        "path": "x[",
+        "pattern": "x[",
+        "expected": true
+      },
+      {
+        "path": "a.b",
+        "pattern": "a?b",
+        "expected": true
+      }
+    ],
+    "sync_matches_exclude": [
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "app.js.map",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "assets/app.js.map",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "assets/app.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "node_modules",
+        "is_dir": true,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "node_modules/pkg/index.js",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "sub/node_modules/a.js",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "dist/a.tmp",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "dist/sub/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "mod.pyc",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "a/b/mod.pyc",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "logs",
+        "is_dir": true,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "logs",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "logs/app.log",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "build/out.o",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "sub/secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "tmp/x",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "a/b",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "a/b",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "a/b/c",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "*.map",
+          "node_modules",
+          "dist/*.tmp",
+          "**/*.pyc",
+          "logs/"
+        ],
+        "path": "x/1/2/cache/f",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "assets/app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "assets/app.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "node_modules",
+        "is_dir": true,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "node_modules/pkg/index.js",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "sub/node_modules/a.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "dist/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "dist/sub/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "a/b/mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "logs",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "logs",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "logs/app.log",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "build/out.o",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "sub/secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "tmp/x",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "a/b",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "a/b",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "a/b/c",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "node_modules/**"
+        ],
+        "path": "x/1/2/cache/f",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "assets/app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "assets/app.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "node_modules",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "node_modules/pkg/index.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "sub/node_modules/a.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "dist/a.tmp",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "dist/sub/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "a/b/mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "logs",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "logs",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "logs/app.log",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "build/out.o",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "sub/secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "tmp/x",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "a/b",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "a/b",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "a/b/c",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "dist\\*.tmp",
+          ".\\build\\"
+        ],
+        "path": "x/1/2/cache/f",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "assets/app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "assets/app.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "node_modules",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "node_modules/pkg/index.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "sub/node_modules/a.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "dist/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "dist/sub/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "a/b/mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "logs",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "logs",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "logs/app.log",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "build/out.o",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "secret.txt",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "sub/secret.txt",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "tmp/x",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "a/b",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "a/b",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "a/b/c",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "/secret.txt",
+          "./tmp",
+          "/",
+          ""
+        ],
+        "path": "x/1/2/cache/f",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "assets/app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "assets/app.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "node_modules",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "node_modules/pkg/index.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "sub/node_modules/a.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "dist/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "dist/sub/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "a/b/mod.pyc",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "logs",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "logs",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "logs/app.log",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "build/out.o",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "sub/secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "tmp/x",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "a/b",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "a/b",
+        "is_dir": true,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "a/b/c",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [
+          "a/b/",
+          "x/**/cache/"
+        ],
+        "path": "x/1/2/cache/f",
+        "is_dir": false,
+        "expected": true
+      },
+      {
+        "patterns": [],
+        "path": "app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "assets/app.js.map",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "assets/app.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "node_modules",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "node_modules/pkg/index.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "sub/node_modules/a.js",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "dist/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "dist/sub/a.tmp",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "a/b/mod.pyc",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "logs",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "logs",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "logs/app.log",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "build/out.o",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "sub/secret.txt",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "tmp/x",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "a/b",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "a/b",
+        "is_dir": true,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "a/b/c",
+        "is_dir": false,
+        "expected": false
+      },
+      {
+        "patterns": [],
+        "path": "x/1/2/cache/f",
+        "is_dir": false,
+        "expected": false
+      }
+    ]
+  }
+}

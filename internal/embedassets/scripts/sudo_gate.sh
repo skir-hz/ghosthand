@@ -1,0 +1,1 @@
+cd -P "$1" && [ "$PWD" = "$1" ] || exit 125; printf %s "$2" >&2; IFS= read -r ack && [ "$ack" = "$3" ] || exit 125; shift 3; exec "$@" </dev/null

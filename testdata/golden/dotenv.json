@@ -1,0 +1,1931 @@
+{
+  "source_commit": "573afd5",
+  "generator": "scripts/export_golden.py",
+  "cases": {
+    "dotenv_values": [
+      {
+        "name": "empty",
+        "content": "",
+        "values": []
+      },
+      {
+        "name": "basic",
+        "content": "A=1\nB=two words\nC=\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "B",
+            "value": "two words"
+          },
+          {
+            "key": "C",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "name": "export_prefix",
+        "content": "export A=1\n  export   B=2\nexportC=3\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "B",
+            "value": "2"
+          },
+          {
+            "key": "exportC",
+            "value": "3"
+          }
+        ]
+      },
+      {
+        "name": "single_quotes",
+        "content": "A='x y # z'\nB='it\\'s'\nC='raw \\n $HOME'\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "x y # z"
+          },
+          {
+            "key": "B",
+            "value": "it's"
+          },
+          {
+            "key": "C",
+            "value": "raw \\n $HOME"
+          }
+        ]
+      },
+      {
+        "name": "double_quotes",
+        "content": "A=\"x y # z\"\nB=\"say \\\"hi\\\"\"\nC=\"line1\\nline2\\ttab\"\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "x y # z"
+          },
+          {
+            "key": "B",
+            "value": "say \"hi\""
+          },
+          {
+            "key": "C",
+            "value": "line1\nline2\ttab"
+          }
+        ]
+      },
+      {
+        "name": "escapes_unquoted",
+        "content": "A=a\\nb\nB=C:\\path\\to\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "a\\nb"
+          },
+          {
+            "key": "B",
+            "value": "C:\\path\\to"
+          }
+        ]
+      },
+      {
+        "name": "escapes_double_quoted_backslash",
+        "content": "A=\"C:\\\\keys\\\\id\"\nB=\"\\\\n\"\nC=\"\\x\"\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "C:\\keys\\id"
+          },
+          {
+            "key": "B",
+            "value": "\\n"
+          },
+          {
+            "key": "C",
+            "value": "\\x"
+          }
+        ]
+      },
+      {
+        "name": "inline_comments",
+        "content": "A=1 # note\nB=1#not-comment\nC='q' # note\nD= # only comment\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "B",
+            "value": "1#not-comment"
+          },
+          {
+            "key": "C",
+            "value": "q"
+          },
+          {
+            "key": "D",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "name": "full_line_comments_and_blanks",
+        "content": "# head\n\nA=1\n   # indented\n#B=2\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "name": "multiline_quoted",
+        "content": "A=\"one\ntwo\"\nB='three\nfour'\nC=5\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "one\ntwo"
+          },
+          {
+            "key": "B",
+            "value": "three\nfour"
+          },
+          {
+            "key": "C",
+            "value": "5"
+          }
+        ]
+      },
+      {
+        "name": "valueless_keys",
+        "content": "A\nexport B\nC=1\n",
+        "values": [
+          {
+            "key": "A",
+            "value": null
+          },
+          {
+            "key": "B",
+            "value": null
+          },
+          {
+            "key": "C",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "name": "no_interpolation",
+        "content": "HOME_COPY=$HOME\nB=${A}\nC=\"${A:-x}\"\nPW=pa$$word\n",
+        "values": [
+          {
+            "key": "HOME_COPY",
+            "value": "$HOME"
+          },
+          {
+            "key": "B",
+            "value": "${A}"
+          },
+          {
+            "key": "C",
+            "value": "${A:-x}"
+          },
+          {
+            "key": "PW",
+            "value": "pa$$word"
+          }
+        ]
+      },
+      {
+        "name": "whitespace_around_equals",
+        "content": "A = 1\nB\t=\t2 \n  C=3  \n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "B",
+            "value": "2"
+          },
+          {
+            "key": "C",
+            "value": "3"
+          }
+        ]
+      },
+      {
+        "name": "duplicate_keys_last_wins",
+        "content": "A=1\nB=2\nA=3\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "3"
+          },
+          {
+            "key": "B",
+            "value": "2"
+          }
+        ]
+      },
+      {
+        "name": "quoted_key",
+        "content": "'A B'=1\n",
+        "values": [
+          {
+            "key": "A B",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "name": "crlf",
+        "content": "A=1\r\nB='x'\r\nC=\r\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "B",
+            "value": "x"
+          },
+          {
+            "key": "C",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "name": "no_final_newline",
+        "content": "A=1\nB=2",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "B",
+            "value": "2"
+          }
+        ]
+      },
+      {
+        "name": "unicode",
+        "content": "名称=值\nA=中文 值 # 注释\n",
+        "values": [
+          {
+            "key": "名称",
+            "value": "值"
+          },
+          {
+            "key": "A",
+            "value": "中文 值"
+          }
+        ]
+      },
+      {
+        "name": "invalid_line_skipped",
+        "content": "A=1\n=bad\nB='unterminated\nC=3\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "C",
+            "value": "3"
+          }
+        ]
+      },
+      {
+        "name": "text_after_closing_quote",
+        "content": "A='x'y\nB=2\n",
+        "values": [
+          {
+            "key": "B",
+            "value": "2"
+          }
+        ]
+      },
+      {
+        "name": "leading_bom_ignored",
+        "content": "\ufeffA=1\nB=2\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "1"
+          },
+          {
+            "key": "B",
+            "value": "2"
+          }
+        ]
+      },
+      {
+        "name": "equals_in_value",
+        "content": "A=b=c==\nJSON='[\"a\",\"b\"]'\n",
+        "values": [
+          {
+            "key": "A",
+            "value": "b=c=="
+          },
+          {
+            "key": "JSON",
+            "value": "[\"a\",\"b\"]"
+          }
+        ]
+      },
+      {
+        "name": "dotted_and_dashed_keys",
+        "content": "a.b=1\nc-d=2\n",
+        "values": [
+          {
+            "key": "a.b",
+            "value": "1"
+          },
+          {
+            "key": "c-d",
+            "value": "2"
+          }
+        ]
+      }
+    ],
+    "format_dotenv_value": [
+      {
+        "value": "plain",
+        "formatted": "plain"
+      },
+      {
+        "value": "/srv/my project",
+        "formatted": "\"/srv/my project\""
+      },
+      {
+        "value": "has#hash",
+        "formatted": "\"has#hash\""
+      },
+      {
+        "value": "it's",
+        "formatted": "\"it's\""
+      },
+      {
+        "value": "say \"hi\"",
+        "formatted": "\"say \\\"hi\\\"\""
+      },
+      {
+        "value": "C:\\Users\\dev\\key",
+        "formatted": "\"C:\\\\Users\\\\dev\\\\key\""
+      },
+      {
+        "value": "tab\there",
+        "formatted": "\"tab\\there\""
+      },
+      {
+        "value": "中文 路径",
+        "formatted": "\"中文 路径\""
+      },
+      {
+        "value": "$HOME/${X}",
+        "formatted": "$HOME/${X}"
+      },
+      {
+        "value": "a=b",
+        "formatted": "a=b"
+      },
+      {
+        "value": "",
+        "formatted": ""
+      }
+    ],
+    "settings_from_env": [
+      {
+        "name": "minimal_ssh",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "dotenv_only",
+        "files": {
+          ".env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "main_file_wins_and_empty_overrides",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=main.example\nSSH_USER=main\nSSH_PASSWORD=\nSSH_PORT=\n",
+          ".env": "SSH_HOST=fallback.example\nSSH_USER=fb\nSSH_PASSWORD=synthetic\nREMOTE_PROJECT_ROOT=/fallback\nSSH_PORT=2222\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "main@main.example:22",
+          "host": "main.example",
+          "user": "main",
+          "port": 22,
+          "root": "/fallback",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "valueless_key_does_not_override",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_PORT\n",
+          ".env": "SSH_PORT=2222\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:2222",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 2222,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "empty_wsl_distro_switches_to_ssh",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=\nSSH_HOST=ssh.example\nSSH_USER=dev\n",
+          ".env": "WSL_DISTRO=Ubuntu-22.04\nREMOTE_PROJECT_ROOT=/home/dev/app\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/home/dev/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "process_env_ignored",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {
+          "SSH_HOST": "process.example",
+          "SSH_PORT": "2200"
+        },
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "process_env_wins_when_enabled",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_PORT=2222\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": true,
+        "process_environ": {
+          "SSH_HOST": "process.example",
+          "SSH_USER": ""
+        },
+        "settings": {
+          "target": "dev@process.example:2222",
+          "host": "process.example",
+          "user": "dev",
+          "port": 2222,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "upward_search_uses_nearest_main_file",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n",
+          ".env": "SSH_PORT=2222\n",
+          "sub/.env": "SSH_PORT=9999\nSSH_HOST=ignored.example\n"
+        },
+        "cwd": "sub/deep",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:2222",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 2222,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "upward_search_stops_at_first_main_file",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n",
+          "sub/.ghosthand.env": "WSL_DISTRO=Ubuntu-22.04\nREMOTE_PROJECT_ROOT=/home/dev/app\n"
+        },
+        "cwd": "sub/deep",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "wsl:Ubuntu-22.04",
+          "host": "",
+          "user": "",
+          "port": 22,
+          "root": "/home/dev/app",
+          "known_hosts": "",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": "Ubuntu-22.04",
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>/sub",
+          "env_file": null
+        }
+      },
+      {
+        "name": "explicit_env_file_ignores_project_files",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n",
+          ".env": "SSH_PORT=2222\n",
+          "targets/w.env": "WSL_DISTRO=Ubuntu-22.04\nREMOTE_PROJECT_ROOT=/home/dev/app\n"
+        },
+        "cwd": ".",
+        "env_file": "targets/w.env",
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "wsl:Ubuntu-22.04",
+          "host": "",
+          "user": "",
+          "port": 22,
+          "root": "/home/dev/app",
+          "known_hosts": "",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": "Ubuntu-22.04",
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>/targets",
+          "env_file": "<PROJECT>/targets/w.env"
+        }
+      },
+      {
+        "name": "explicit_env_file_missing",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\n"
+        },
+        "cwd": ".",
+        "env_file": "nope.env",
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_MISSING",
+          "message": "Env file not found: <PROJECT>/nope.env",
+          "details": {}
+        }
+      },
+      {
+        "name": "explicit_env_file_is_directory",
+        "files": {
+          "dir/x.txt": ""
+        },
+        "cwd": ".",
+        "env_file": "dir",
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "Env file path is not a regular file: <PROJECT>/dir",
+          "details": {}
+        }
+      },
+      {
+        "name": "explicit_env_file_missing_values",
+        "files": {
+          "t.env": "WSL_DISTRO=Ubuntu-22.04\n"
+        },
+        "cwd": ".",
+        "env_file": "t.env",
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_MISSING",
+          "message": "Missing required configuration: REMOTE_PROJECT_ROOT. Set it in <PROJECT>/t.env (CLI daemon ignores process environment variables)",
+          "details": {}
+        }
+      },
+      {
+        "name": "all_ssh_fields",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_PORT=2222\nSSH_KEY_PATH=~/.ssh/key\nSSH_KEY_PASSPHRASE=synthetic\nSSH_PASSWORD='p#w $x'\nSSH_KNOWN_HOSTS=~/hosts\nSSH_KEEPALIVE_INTERVAL=0\nSSH_MAX_CONCURRENT_EXEC=9\nSSH_MAX_OUTPUT_CHARS=100\nSSH_TARGET_NAME= prod \nSSH_COMMAND_BLACKLIST='[\"rm -rf\",\"a{2,4}\"]'\nSSH_READONLY_ROOTS='[\"/var/log\",\"/etc/./app/\"]'\nSSH_WRITABLE_ROOTS=[\"/srv/data\"]\nGHOSTHAND_MODE=OPS-TARGET\nSSH_MCP_COMPAT_FULL_CONTENT=no\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "prod",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 2222,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/hosts",
+          "key": "<HOME>/.ssh/key",
+          "key_passphrase": "synthetic",
+          "password": "p#w $x",
+          "keepalive_interval": 0,
+          "max_concurrent_exec": 9,
+          "output_limit": 100,
+          "target_name": "prod",
+          "compat_full_content": false,
+          "command_blacklist": [
+            "rm -rf",
+            "a{2,4}"
+          ],
+          "readonly_roots": [
+            "/var/log",
+            "/etc/app"
+          ],
+          "writable_roots": [
+            "/srv/data"
+          ],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": true,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "ops-target",
+          "mode_explicit": true,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "wsl_with_user",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=Ubuntu-22.04\nREMOTE_PROJECT_ROOT=/home/dev/app\nWSL_USER=alice\nSSH_PORT=2222\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "wsl:alice@Ubuntu-22.04",
+          "host": "",
+          "user": "alice",
+          "port": 22,
+          "root": "/home/dev/app",
+          "known_hosts": "",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": "Ubuntu-22.04",
+          "wsl_user": "alice",
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "wsl_default_distro",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=*\nREMOTE_PROJECT_ROOT=/home/dev/app\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "wsl:*",
+          "host": "",
+          "user": "",
+          "port": 22,
+          "root": "/home/dev/app",
+          "known_hosts": "",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": "*",
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_1",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=1\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": true,
+          "effective_restrict_to_root": true,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_TRUE",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=TRUE\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": true,
+          "effective_restrict_to_root": true,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_yes",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=yes\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": true,
+          "effective_restrict_to_root": true,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_on",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=on\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": true,
+          "effective_restrict_to_root": true,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_0",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=0\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_false",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=false\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_No",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=No\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_off",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=off\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "restrict_to_root_maybe",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=maybe\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_RESTRICT_TO_ROOT must be a boolean (1/0, true/false, yes/no, on/off)",
+          "details": {}
+        }
+      },
+      {
+        "name": "explicit_mode_remote_workspace",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nGHOSTHAND_MODE=remote-workspace\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": true,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "root_is_normalized",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv//app/./\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "settings": {
+          "target": "dev@ssh.example:22",
+          "host": "ssh.example",
+          "user": "dev",
+          "port": 22,
+          "root": "/srv/app",
+          "known_hosts": "<HOME>/.ssh/known_hosts",
+          "key": null,
+          "key_passphrase": null,
+          "password": null,
+          "keepalive_interval": 30,
+          "max_concurrent_exec": 4,
+          "output_limit": 12000,
+          "target_name": null,
+          "compat_full_content": true,
+          "command_blacklist": [],
+          "readonly_roots": [],
+          "writable_roots": [],
+          "restrict_to_root": false,
+          "effective_restrict_to_root": false,
+          "wsl_distro": null,
+          "wsl_user": null,
+          "mode": "remote-workspace",
+          "mode_explicit": false,
+          "project_dir": "<PROJECT>",
+          "env_file": null
+        }
+      },
+      {
+        "name": "missing_everything",
+        "files": {
+          ".ghosthand.env": ""
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_MISSING",
+          "message": "Missing required SSH configuration: SSH_HOST, SSH_HOST_ALIAS, or WSL_DISTRO, SSH_USER, REMOTE_PROJECT_ROOT. Set them in .ghosthand.env or .env in the project directory (or pass --env-file <path>; CLI daemon ignores process environment variables)",
+          "details": {}
+        }
+      },
+      {
+        "name": "missing_everything_with_process_env",
+        "files": {
+          ".ghosthand.env": ""
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": true,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_MISSING",
+          "message": "Missing required SSH configuration: SSH_HOST, SSH_HOST_ALIAS, or WSL_DISTRO, SSH_USER, REMOTE_PROJECT_ROOT. Set them via environment variables or .ghosthand.env / .env in the current project directory",
+          "details": {}
+        }
+      },
+      {
+        "name": "missing_root_wsl",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=Ubuntu-22.04\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_MISSING",
+          "message": "Missing required configuration: REMOTE_PROJECT_ROOT. Set it in .ghosthand.env or .env in the project directory (or pass --env-file <path>; CLI daemon ignores process environment variables)",
+          "details": {}
+        }
+      },
+      {
+        "name": "wsl_user_without_distro",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nWSL_USER=alice\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_USER requires WSL_DISTRO",
+          "details": {}
+        }
+      },
+      {
+        "name": "wsl_and_ssh_host",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=Ubuntu-22.04\nREMOTE_PROJECT_ROOT=/home/dev/app\nSSH_HOST=ssh.example\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_DISTRO is mutually exclusive with SSH_HOST",
+          "details": {}
+        }
+      },
+      {
+        "name": "wsl_and_ssh_user_hint",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=Ubuntu-22.04\nREMOTE_PROJECT_ROOT=/home/dev/app\nSSH_HOST_ALIAS=x\nSSH_USER=dev\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_DISTRO is mutually exclusive with SSH_HOST_ALIAS, SSH_USER; use WSL_USER instead of SSH_USER",
+          "details": {}
+        }
+      },
+      {
+        "name": "host_and_alias",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_HOST_ALIAS=x\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_HOST and SSH_HOST_ALIAS are mutually exclusive",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_distro_0",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO='-d'\nREMOTE_PROJECT_ROOT=/x\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_DISTRO must be '*' or a valid WSL distribution name",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_distro_1",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO='a b'\nREMOTE_PROJECT_ROOT=/x\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_DISTRO must be '*' or a valid WSL distribution name",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_distro_2",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO='a/b'\nREMOTE_PROJECT_ROOT=/x\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_DISTRO must be '*' or a valid WSL distribution name",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_distro_3",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO='a*'\nREMOTE_PROJECT_ROOT=/x\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_DISTRO must be '*' or a valid WSL distribution name",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_wsl_user",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=Ubuntu-22.04\nREMOTE_PROJECT_ROOT=/home/dev/app\nWSL_USER=1bad\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "WSL_USER must be a valid Linux username",
+          "details": {}
+        }
+      },
+      {
+        "name": "wsl_windows_root",
+        "files": {
+          ".ghosthand.env": "WSL_DISTRO=*\nREMOTE_PROJECT_ROOT='C:\\work'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "REMOTE_PROJECT_ROOT must be a Linux POSIX path inside WSL (e.g. /home/user/project), not a Windows or \\\\wsl.localhost path",
+          "details": {}
+        }
+      },
+      {
+        "name": "relative_root",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=srv/app\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "REMOTE_PROJECT_ROOT must be an absolute POSIX path (e.g. /srv/project)",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_port_text",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_PORT=abc\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_PORT must be an integer",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_port_range",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_PORT=70000\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_PORT must be between 1 and 65535",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_keepalive",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_KEEPALIVE_INTERVAL=-1\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_KEEPALIVE_INTERVAL must be >= 0",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_concurrency",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_MAX_CONCURRENT_EXEC=0\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_MAX_CONCURRENT_EXEC must be >= 1",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_output_limit",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_MAX_OUTPUT_CHARS=99\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_MAX_OUTPUT_CHARS must be >= 100",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_blacklist_0",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_COMMAND_BLACKLIST='\"text\"'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_COMMAND_BLACKLIST must be a JSON array of nonempty valid regex strings",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_blacklist_1",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_COMMAND_BLACKLIST='[1]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_COMMAND_BLACKLIST must be a JSON array of nonempty valid regex strings",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_blacklist_2",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_COMMAND_BLACKLIST='[\" \"]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_COMMAND_BLACKLIST must be a JSON array of nonempty valid regex strings",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_blacklist_3",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_COMMAND_BLACKLIST='[\"(\"]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_COMMAND_BLACKLIST must be a JSON array of nonempty valid regex strings",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_blacklist_4",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_COMMAND_BLACKLIST='{'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_COMMAND_BLACKLIST must be a JSON array of nonempty valid regex strings",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_blacklist_5",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_COMMAND_BLACKLIST='[['\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_COMMAND_BLACKLIST must be a JSON array of nonempty valid regex strings",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_roots_0",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_WRITABLE_ROOTS='[\"rel\"]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_WRITABLE_ROOTS must be a JSON array of absolute POSIX paths without '..'",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_roots_1",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_WRITABLE_ROOTS='[\"/a/../b\"]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_WRITABLE_ROOTS must be a JSON array of absolute POSIX paths without '..'",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_roots_2",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_WRITABLE_ROOTS='\"/a\"'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_WRITABLE_ROOTS must be a JSON array of absolute POSIX paths without '..'",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_roots_3",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_WRITABLE_ROOTS='[1]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_WRITABLE_ROOTS must be a JSON array of absolute POSIX paths without '..'",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_roots_4",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_WRITABLE_ROOTS='[\"/a\\\\\\\\b\"]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_WRITABLE_ROOTS must be a JSON array of absolute POSIX paths without '..'",
+          "details": {}
+        }
+      },
+      {
+        "name": "restrict_false_conflicts_with_roots",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_RESTRICT_TO_ROOT=0\nSSH_READONLY_ROOTS='[\"/a\"]'\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "SSH_RESTRICT_TO_ROOT=0 cannot be combined with SSH_READONLY_ROOTS or SSH_WRITABLE_ROOTS",
+          "details": {}
+        }
+      },
+      {
+        "name": "invalid_mode",
+        "files": {
+          ".ghosthand.env": "SSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nGHOSTHAND_MODE=other\n"
+        },
+        "cwd": ".",
+        "env_file": null,
+        "process_env": false,
+        "process_environ": {},
+        "error": {
+          "error_code": "CONFIG_INVALID",
+          "message": "GHOSTHAND_MODE must be 'remote-workspace' or 'ops-target'",
+          "details": {}
+        }
+      }
+    ],
+    "render_env_template": [
+      {
+        "name": "update_first_match_only",
+        "template": "# head\nA=1\n# B=2\n#C=3\nA=again\n  D=4\nplain text\n",
+        "updates": {
+          "A": "new value"
+        },
+        "comment_out": [],
+        "expected": "# head\nA=\"new value\"\n# B=2\n#C=3\nA=again\n  D=4\nplain text\n"
+      },
+      {
+        "name": "uncomment_on_update",
+        "template": "# head\nA=1\n# B=2\n#C=3\nA=again\n  D=4\nplain text\n",
+        "updates": {
+          "B": "x",
+          "C": "y"
+        },
+        "comment_out": [],
+        "expected": "# head\nA=1\nB=x\nC=y\nA=again\n  D=4\nplain text\n"
+      },
+      {
+        "name": "comment_out",
+        "template": "# head\nA=1\n# B=2\n#C=3\nA=again\n  D=4\nplain text\n",
+        "updates": {},
+        "comment_out": [
+          "A",
+          "B",
+          "D"
+        ],
+        "expected": "# head\n# A=1\n# B=2\n#C=3\n# A=again\n#   D=4\nplain text\n"
+      },
+      {
+        "name": "append_missing_key",
+        "template": "# head\nA=1\n# B=2\n#C=3\nA=again\n  D=4\nplain text\n",
+        "updates": {
+          "NEW": "it's # quoted"
+        },
+        "comment_out": [
+          "A"
+        ],
+        "expected": "# head\n# A=1\n# B=2\n#C=3\n# A=again\n  D=4\nplain text\nNEW=\"it's # quoted\"\n"
+      },
+      {
+        "name": "crlf_template",
+        "template": "# head\r\nA=1\r\n# B=2\r\n#C=3\r\nA=again\r\n  D=4\r\nplain text\r\n",
+        "updates": {
+          "A": "1"
+        },
+        "comment_out": [],
+        "expected": "# head\nA=1\n# B=2\n#C=3\nA=again\n  D=4\nplain text\n"
+      },
+      {
+        "name": "empty_template",
+        "template": "",
+        "updates": {
+          "A": "1"
+        },
+        "comment_out": [],
+        "expected": "A=1\n"
+      },
+      {
+        "name": "managed_ssh_6",
+        "template_file": "templates/ssh/.ghosthand.env.example",
+        "updates": {},
+        "comment_out": [],
+        "expected": "# ghosthand SSH 项目配置模板\n# 优先级：MCP Server 为 非空进程环境变量 > .ghosthand.env > .env；\n#         CLI Daemon 忽略调用方进程环境变量，仅读取项目 dotenv 文件或显式 --env-file <path>\n# 请勿将真实配置（.ghosthand.env / .env）提交到 git\n\n# 直连模式必填项\nSSH_HOST=dev.example.com\nSSH_USER=developer\nREMOTE_PROJECT_ROOT=/\n# Windows 可写 C:/Users/<用户名>/.ssh/known_hosts\nSSH_KNOWN_HOSTS=~/.ssh/known_hosts\n\n# 别名 / 跳板模式（从本机 ~/.ssh/config 解析；与 SSH_HOST 互斥）\n# 启用时请注释上方 SSH_HOST，并按需移除 SSH_USER / SSH_PORT / SSH_KEY_PATH\n# SSH_HOST_ALIAS=app\n\n# 可选传输配置\n# SSH_PORT=22\n# SSH_KEY_PATH=~/.ssh/id_ed25519\n\n# 常用策略配置\n# 工作模式：remote-workspace（默认，源码在远端）或 ops-target（本地开发源码，远端仅作部署与运维目标）\n# GHOSTHAND_MODE=remote-workspace\n# SSH_TARGET_NAME=prod-app\n# SSH_COMMAND_BLACKLIST='[\"reboot\", \"poweroff\"]'\n# 路径隔离（默认允许显式绝对 POSIX 路径，受远端用户权限约束）\n# 设为 1 仅允许访问 REMOTE_PROJECT_ROOT 及下方白名单目录\n# SSH_RESTRICT_TO_ROOT=1\n# 只读绝对路径白名单；配置非空项时自动开启路径限制（不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_READONLY_ROOTS='[\"/var/log\", \"/etc/nginx\"]'\n# 可读写与 --cwd 绝对路径白名单（自动包含只读权限，不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_WRITABLE_ROOTS='[\"/etc/caddy\", \"/etc/systemd/system\"]'\n# SSH_MAX_CONCURRENT_EXEC=4\n# 默认单次输出/分页预算（默认 12000；若 Agent 宿主在更低阈值截断，可调低如 8000）；按次显式传参可缩小或放宽至 max(SSH_MAX_OUTPUT_CHARS, 200000)\n# SSH_MAX_OUTPUT_CHARS=12000\n\n# 安全提醒：\n# - 请勿在 dotenv 文件中存放 SSH_PASSWORD 或 SSH_KEY_PASSPHRASE\n# - SSH_MCP_ENABLE_SUDO=1 只能在可信 MCP 客户端的进程环境变量中启用，dotenv 无法生效\n# - ghosthand CLI 的 sudo 只能在用户级 config.toml（enable_sudo / sudo_projects）中启用\n"
+      },
+      {
+        "name": "managed_ssh_7",
+        "template_file": "templates/ssh/.ghosthand.env.example",
+        "updates": {
+          "SSH_HOST": "ssh.example",
+          "SSH_USER": "dev",
+          "REMOTE_PROJECT_ROOT": "/srv/my app"
+        },
+        "comment_out": [],
+        "expected": "# ghosthand SSH 项目配置模板\n# 优先级：MCP Server 为 非空进程环境变量 > .ghosthand.env > .env；\n#         CLI Daemon 忽略调用方进程环境变量，仅读取项目 dotenv 文件或显式 --env-file <path>\n# 请勿将真实配置（.ghosthand.env / .env）提交到 git\n\n# 直连模式必填项\nSSH_HOST=ssh.example\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=\"/srv/my app\"\n# Windows 可写 C:/Users/<用户名>/.ssh/known_hosts\nSSH_KNOWN_HOSTS=~/.ssh/known_hosts\n\n# 别名 / 跳板模式（从本机 ~/.ssh/config 解析；与 SSH_HOST 互斥）\n# 启用时请注释上方 SSH_HOST，并按需移除 SSH_USER / SSH_PORT / SSH_KEY_PATH\n# SSH_HOST_ALIAS=app\n\n# 可选传输配置\n# SSH_PORT=22\n# SSH_KEY_PATH=~/.ssh/id_ed25519\n\n# 常用策略配置\n# 工作模式：remote-workspace（默认，源码在远端）或 ops-target（本地开发源码，远端仅作部署与运维目标）\n# GHOSTHAND_MODE=remote-workspace\n# SSH_TARGET_NAME=prod-app\n# SSH_COMMAND_BLACKLIST='[\"reboot\", \"poweroff\"]'\n# 路径隔离（默认允许显式绝对 POSIX 路径，受远端用户权限约束）\n# 设为 1 仅允许访问 REMOTE_PROJECT_ROOT 及下方白名单目录\n# SSH_RESTRICT_TO_ROOT=1\n# 只读绝对路径白名单；配置非空项时自动开启路径限制（不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_READONLY_ROOTS='[\"/var/log\", \"/etc/nginx\"]'\n# 可读写与 --cwd 绝对路径白名单（自动包含只读权限，不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_WRITABLE_ROOTS='[\"/etc/caddy\", \"/etc/systemd/system\"]'\n# SSH_MAX_CONCURRENT_EXEC=4\n# 默认单次输出/分页预算（默认 12000；若 Agent 宿主在更低阈值截断，可调低如 8000）；按次显式传参可缩小或放宽至 max(SSH_MAX_OUTPUT_CHARS, 200000)\n# SSH_MAX_OUTPUT_CHARS=12000\n\n# 安全提醒：\n# - 请勿在 dotenv 文件中存放 SSH_PASSWORD 或 SSH_KEY_PASSPHRASE\n# - SSH_MCP_ENABLE_SUDO=1 只能在可信 MCP 客户端的进程环境变量中启用，dotenv 无法生效\n# - ghosthand CLI 的 sudo 只能在用户级 config.toml（enable_sudo / sudo_projects）中启用\n"
+      },
+      {
+        "name": "managed_ssh_8",
+        "template_file": "templates/ssh/.ghosthand.env.example",
+        "updates": {
+          "SSH_HOST_ALIAS": "prod"
+        },
+        "comment_out": [
+          "SSH_HOST",
+          "SSH_USER"
+        ],
+        "expected": "# ghosthand SSH 项目配置模板\n# 优先级：MCP Server 为 非空进程环境变量 > .ghosthand.env > .env；\n#         CLI Daemon 忽略调用方进程环境变量，仅读取项目 dotenv 文件或显式 --env-file <path>\n# 请勿将真实配置（.ghosthand.env / .env）提交到 git\n\n# 直连模式必填项\n# SSH_HOST=dev.example.com\n# SSH_USER=developer\nREMOTE_PROJECT_ROOT=/\n# Windows 可写 C:/Users/<用户名>/.ssh/known_hosts\nSSH_KNOWN_HOSTS=~/.ssh/known_hosts\n\n# 别名 / 跳板模式（从本机 ~/.ssh/config 解析；与 SSH_HOST 互斥）\n# 启用时请注释上方 SSH_HOST，并按需移除 SSH_USER / SSH_PORT / SSH_KEY_PATH\nSSH_HOST_ALIAS=prod\n\n# 可选传输配置\n# SSH_PORT=22\n# SSH_KEY_PATH=~/.ssh/id_ed25519\n\n# 常用策略配置\n# 工作模式：remote-workspace（默认，源码在远端）或 ops-target（本地开发源码，远端仅作部署与运维目标）\n# GHOSTHAND_MODE=remote-workspace\n# SSH_TARGET_NAME=prod-app\n# SSH_COMMAND_BLACKLIST='[\"reboot\", \"poweroff\"]'\n# 路径隔离（默认允许显式绝对 POSIX 路径，受远端用户权限约束）\n# 设为 1 仅允许访问 REMOTE_PROJECT_ROOT 及下方白名单目录\n# SSH_RESTRICT_TO_ROOT=1\n# 只读绝对路径白名单；配置非空项时自动开启路径限制（不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_READONLY_ROOTS='[\"/var/log\", \"/etc/nginx\"]'\n# 可读写与 --cwd 绝对路径白名单（自动包含只读权限，不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_WRITABLE_ROOTS='[\"/etc/caddy\", \"/etc/systemd/system\"]'\n# SSH_MAX_CONCURRENT_EXEC=4\n# 默认单次输出/分页预算（默认 12000；若 Agent 宿主在更低阈值截断，可调低如 8000）；按次显式传参可缩小或放宽至 max(SSH_MAX_OUTPUT_CHARS, 200000)\n# SSH_MAX_OUTPUT_CHARS=12000\n\n# 安全提醒：\n# - 请勿在 dotenv 文件中存放 SSH_PASSWORD 或 SSH_KEY_PASSPHRASE\n# - SSH_MCP_ENABLE_SUDO=1 只能在可信 MCP 客户端的进程环境变量中启用，dotenv 无法生效\n# - ghosthand CLI 的 sudo 只能在用户级 config.toml（enable_sudo / sudo_projects）中启用\n"
+      },
+      {
+        "name": "managed_wsl_9",
+        "template_file": "templates/wsl/.ghosthand.env.example",
+        "updates": {},
+        "comment_out": [],
+        "expected": "# ghosthand WSL 项目配置模板\n# 仅适用于在 Windows 上直连本机 WSL 发行版\n# 优先级：MCP Server 为 非空进程环境变量 > .ghosthand.env > .env；\n#         CLI Daemon 忽略调用方进程环境变量，仅读取项目 dotenv 文件或显式 --env-file <path>\n# 请勿将真实配置（.ghosthand.env / .env）提交到 git\n\n# WSL 目标必填项\n# \"*\" 表示系统默认发行版，也可填写显式发行版名（如 Ubuntu-22.04）；留空表示未启用 WSL\nWSL_DISTRO=*\n# 必须为 WSL 内的 Linux POSIX 绝对路径（推荐 ext4，勿填 D:\\... 或 \\\\wsl.localhost\\...）\nREMOTE_PROJECT_ROOT=/home/\n\n# 可选：显式指定 Linux 用户名；省略时跟随发行版默认用户（含 root）\n# WSL_USER=developer\n\n# 常用策略配置\n# 工作模式：remote-workspace（默认，源码在 WSL 内）或 ops-target（本地开发源码，WSL 仅作构建、测试或部署目标）\n# GHOSTHAND_MODE=remote-workspace\n# SSH_TARGET_NAME=local-wsl\n# SSH_COMMAND_BLACKLIST='[\"reboot\", \"poweroff\"]'\n# 路径隔离（默认允许显式绝对 POSIX 路径，受 WSL 用户权限约束）\n# 设为 1 仅允许访问 REMOTE_PROJECT_ROOT 及下方白名单目录\n# SSH_RESTRICT_TO_ROOT=1\n# 只读绝对路径白名单；配置非空项时自动开启路径限制（不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_READONLY_ROOTS='[\"/var/log\", \"/etc/nginx\"]'\n# 可读写与 --cwd 绝对路径白名单（自动包含只读权限，不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_WRITABLE_ROOTS='[\"/etc/caddy\", \"/etc/systemd/system\"]'\n# SSH_MAX_CONCURRENT_EXEC=4\n# 默认单次输出/分页预算（默认 12000；若 Agent 宿主在更低阈值截断，可调低如 8000）；按次显式传参可缩小或放宽至 max(SSH_MAX_OUTPUT_CHARS, 200000)\n# SSH_MAX_OUTPUT_CHARS=12000\n\n# 注意事项：\n# - WSL_DISTRO 与 SSH_HOST / SSH_HOST_ALIAS / SSH_USER 互斥\n# - SSH_MCP_ENABLE_SUDO=1 只能在可信 MCP 客户端的进程环境变量中启用，dotenv 无法生效\n# - ghosthand CLI 的 sudo 只能在用户级 config.toml（enable_sudo / sudo_projects）中启用\n"
+      },
+      {
+        "name": "managed_wsl_10",
+        "template_file": "templates/wsl/.ghosthand.env.example",
+        "updates": {
+          "WSL_DISTRO": "*",
+          "WSL_USER": "alice",
+          "GHOSTHAND_MODE": "ops-target"
+        },
+        "comment_out": [],
+        "expected": "# ghosthand WSL 项目配置模板\n# 仅适用于在 Windows 上直连本机 WSL 发行版\n# 优先级：MCP Server 为 非空进程环境变量 > .ghosthand.env > .env；\n#         CLI Daemon 忽略调用方进程环境变量，仅读取项目 dotenv 文件或显式 --env-file <path>\n# 请勿将真实配置（.ghosthand.env / .env）提交到 git\n\n# WSL 目标必填项\n# \"*\" 表示系统默认发行版，也可填写显式发行版名（如 Ubuntu-22.04）；留空表示未启用 WSL\nWSL_DISTRO=*\n# 必须为 WSL 内的 Linux POSIX 绝对路径（推荐 ext4，勿填 D:\\... 或 \\\\wsl.localhost\\...）\nREMOTE_PROJECT_ROOT=/home/\n\n# 可选：显式指定 Linux 用户名；省略时跟随发行版默认用户（含 root）\nWSL_USER=alice\n\n# 常用策略配置\n# 工作模式：remote-workspace（默认，源码在 WSL 内）或 ops-target（本地开发源码，WSL 仅作构建、测试或部署目标）\nGHOSTHAND_MODE=ops-target\n# SSH_TARGET_NAME=local-wsl\n# SSH_COMMAND_BLACKLIST='[\"reboot\", \"poweroff\"]'\n# 路径隔离（默认允许显式绝对 POSIX 路径，受 WSL 用户权限约束）\n# 设为 1 仅允许访问 REMOTE_PROJECT_ROOT 及下方白名单目录\n# SSH_RESTRICT_TO_ROOT=1\n# 只读绝对路径白名单；配置非空项时自动开启路径限制（不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_READONLY_ROOTS='[\"/var/log\", \"/etc/nginx\"]'\n# 可读写与 --cwd 绝对路径白名单（自动包含只读权限，不可与 SSH_RESTRICT_TO_ROOT=0 同时设置）\n# SSH_WRITABLE_ROOTS='[\"/etc/caddy\", \"/etc/systemd/system\"]'\n# SSH_MAX_CONCURRENT_EXEC=4\n# 默认单次输出/分页预算（默认 12000；若 Agent 宿主在更低阈值截断，可调低如 8000）；按次显式传参可缩小或放宽至 max(SSH_MAX_OUTPUT_CHARS, 200000)\n# SSH_MAX_OUTPUT_CHARS=12000\n\n# 注意事项：\n# - WSL_DISTRO 与 SSH_HOST / SSH_HOST_ALIAS / SSH_USER 互斥\n# - SSH_MCP_ENABLE_SUDO=1 只能在可信 MCP 客户端的进程环境变量中启用，dotenv 无法生效\n# - ghosthand CLI 的 sudo 只能在用户级 config.toml（enable_sudo / sudo_projects）中启用\n"
+      }
+    ]
+  }
+}

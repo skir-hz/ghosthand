@@ -1,0 +1,1233 @@
+{
+  "source_commit": "573afd5",
+  "generator": "scripts/export_golden.py",
+  "cases": {
+    "buffers": [
+      {
+        "name": "empty",
+        "input": "",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "",
+            "total": 0
+          },
+          "terminal": {
+            "display": "",
+            "total": 0
+          },
+          "paged": {
+            "display": "",
+            "total": 0,
+            "capture": ""
+          }
+        }
+      },
+      {
+        "name": "plain_lines",
+        "input": "hello\nworld\r\n中文日志\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "hello\nworld\r\n中文日志\n",
+            "total": 18
+          },
+          "terminal": {
+            "display": "hello\nworld\r\n中文日志\n",
+            "total": 18
+          },
+          "paged": {
+            "display": "hello\nworld\r\n中文日志\n",
+            "total": 18,
+            "capture": "hello\nworld\r\n中文日志\n"
+          }
+        }
+      },
+      {
+        "name": "non_matches",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n",
+            "total": 47
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n",
+            "total": 47
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n",
+            "total": 47,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\n"
+          }
+        }
+      },
+      {
+        "name": "prefix_aws_secret_access_key",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nAWS_SECRET_ACCESS_KEY=\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAWS_SECRET_ACCESS_KEY=[REDACTED]\r\nnext",
+            "total": 85
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAWS_SECRET_ACCESS_KEY=[REDACTED]\r\nnext",
+            "total": 85
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAWS_SECRET_ACCESS_KEY=[REDACTED]\r\nnext",
+            "total": 85,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nAWS_SECRET_ACCESS_KEY=[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_openai_api_key",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nOPENAI_API_KEY=\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nOPENAI_API_KEY=[REDACTED]\r\nnext",
+            "total": 78
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nOPENAI_API_KEY=[REDACTED]\r\nnext",
+            "total": 78
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nOPENAI_API_KEY=[REDACTED]\r\nnext",
+            "total": 78,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nOPENAI_API_KEY=[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_anthropic_api_key",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nANTHROPIC_API_KEY=\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nANTHROPIC_API_KEY=[REDACTED]\r\nnext",
+            "total": 81
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nANTHROPIC_API_KEY=[REDACTED]\r\nnext",
+            "total": 81
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nANTHROPIC_API_KEY=[REDACTED]\r\nnext",
+            "total": 81,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nANTHROPIC_API_KEY=[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_json_github_token",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\n \"GITHUB_TOKEN\":\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n \"GITHUB_TOKEN\":[REDACTED]\r\nnext",
+            "total": 79
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n \"GITHUB_TOKEN\":[REDACTED]\r\nnext",
+            "total": 79
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n \"GITHUB_TOKEN\":[REDACTED]\r\nnext",
+            "total": 79,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\n \"GITHUB_TOKEN\":[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_api_token",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nAPI_TOKEN: \"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAPI_TOKEN: [REDACTED]\r\nnext",
+            "total": 74
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAPI_TOKEN: [REDACTED]\r\nnext",
+            "total": 74
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAPI_TOKEN: [REDACTED]\r\nnext",
+            "total": 74,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nAPI_TOKEN: [REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_access_token",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\n'access_token' = \"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n'access_token' = [REDACTED]\r\nnext",
+            "total": 80
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n'access_token' = [REDACTED]\r\nnext",
+            "total": 80
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n'access_token' = [REDACTED]\r\nnext",
+            "total": 80,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\n'access_token' = [REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_authorization_bearer",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Bearer \"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Bearer [REDACTED]\r\nnext",
+            "total": 85
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Bearer [REDACTED]\r\nnext",
+            "total": 85
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Bearer [REDACTED]\r\nnext",
+            "total": 85,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Bearer [REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_authorization_basic",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Basic \"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Basic [REDACTED]\r\nnext",
+            "total": 84
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Basic [REDACTED]\r\nnext",
+            "total": 84
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Basic [REDACTED]\r\nnext",
+            "total": 84,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nAuthorization: Basic [REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_json_authorization_basic",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\n\"authorization\": basic\t\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n\"authorization\": basic\t[REDACTED]\r\nnext",
+            "total": 86
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n\"authorization\": basic\t[REDACTED]\r\nnext",
+            "total": 86
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\n\"authorization\": basic\t[REDACTED]\r\nnext",
+            "total": 86,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\n\"authorization\": basic\t[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_bearer_tab",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nx Bearer\t\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nx Bearer\t[REDACTED]\r\nnext",
+            "total": 72
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nx Bearer\t[REDACTED]\r\nnext",
+            "total": 72
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nx Bearer\t[REDACTED]\r\nnext",
+            "total": 72,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nx Bearer\t[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_long_whitespace_before_equals",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\ndb_password                                                                                                                                                                                    =\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\ndb_password                                                                                                                                                                                    =[REDACTED]\r\nnext",
+            "total": 255
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\ndb_password                                                                                                                                                                                    =[REDACTED]\r\nnext",
+            "total": 255
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\ndb_password                                                                                                                                                                                    =[REDACTED]\r\nnext",
+            "total": 255,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\ndb_password                                                                                                                                                                                    =[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_client_secret",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\nCLIENT_SECRET=\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nCLIENT_SECRET=[REDACTED]\r\nnext",
+            "total": 77
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nCLIENT_SECRET=[REDACTED]\r\nnext",
+            "total": 77
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\nCLIENT_SECRET=[REDACTED]\r\nnext",
+            "total": 77,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\nCLIENT_SECRET=[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "prefix_app_secret_key",
+        "input": "passwordless=yes mysecret=value BearerCount=2\r\napp_secret_key:\"synthetic value\"\r\nnext",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\napp_secret_key:[REDACTED]\r\nnext",
+            "total": 78
+          },
+          "terminal": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\napp_secret_key:[REDACTED]\r\nnext",
+            "total": 78
+          },
+          "paged": {
+            "display": "passwordless=yes mysecret=value BearerCount=2\r\napp_secret_key:[REDACTED]\r\nnext",
+            "total": 78,
+            "capture": "passwordless=yes mysecret=value BearerCount=2\r\napp_secret_key:[REDACTED]\r\nnext"
+          }
+        }
+      },
+      {
+        "name": "empty_prompts_and_late_value",
+        "input": "fake Password:\r\nBearer  \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t\nSECRET= \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \tvalue\nPassword: \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "fake Password:\r\nBearer  \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t\nSECRET= \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t[REDACTED]\nPassword: \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t",
+            "total": 591
+          },
+          "terminal": {
+            "display": "fake Password:\r\nBearer  \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t\nSECRET= \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t[REDACTED]\nPassword: \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t",
+            "total": 591
+          },
+          "paged": {
+            "display": "fake Password:\r\nBearer  \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t\nSECRET= \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t[REDACTED]\nPassword: \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t",
+            "total": 591,
+            "capture": "fake Password:\r\nBearer  \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t\nSECRET= \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t[REDACTED]\nPassword: \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t \t"
+          }
+        }
+      },
+      {
+        "name": "empty_password_prompt",
+        "input": "Password:\r\nnext line\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "Password:\r\nnext line\n",
+            "total": 21
+          },
+          "terminal": {
+            "display": "Password:\r\nnext line\n",
+            "total": 21
+          },
+          "paged": {
+            "display": "Password:\r\nnext line\n",
+            "total": 21,
+            "capture": "Password:\r\nnext line\n"
+          }
+        }
+      },
+      {
+        "name": "empty_bearer",
+        "input": "Bearer   \nnext line\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "Bearer   \nnext line\n",
+            "total": 20
+          },
+          "terminal": {
+            "display": "Bearer   \nnext line\n",
+            "total": 20
+          },
+          "paged": {
+            "display": "Bearer   \nnext line\n",
+            "total": 20,
+            "capture": "Bearer   \nnext line\n"
+          }
+        }
+      },
+      {
+        "name": "field_name_split_by_newline",
+        "input": "password\n=visible\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "password\n=visible\n",
+            "total": 18
+          },
+          "terminal": {
+            "display": "password\n=visible\n",
+            "total": 18
+          },
+          "paged": {
+            "display": "password\n=visible\n",
+            "total": 18,
+            "capture": "password\n=visible\n"
+          }
+        }
+      },
+      {
+        "name": "non_ascii_boundary",
+        "input": "密password=synthetic\n密码=可见\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "密password=[REDACTED]\n密码=可见\n",
+            "total": 27
+          },
+          "terminal": {
+            "display": "密password=[REDACTED]\n密码=可见\n",
+            "total": 27
+          },
+          "paged": {
+            "display": "密password=[REDACTED]\n密码=可见\n",
+            "total": 27,
+            "capture": "密password=[REDACTED]\n密码=可见\n"
+          }
+        }
+      },
+      {
+        "name": "dotted_and_dashed_boundary",
+        "input": "x.password=one\nx-api_token=two\nx1password=three\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "x.password=[REDACTED]\nx-api_token=[REDACTED]\nx1password=three\n",
+            "total": 62
+          },
+          "terminal": {
+            "display": "x.password=[REDACTED]\nx-api_token=[REDACTED]\nx1password=three\n",
+            "total": 62
+          },
+          "paged": {
+            "display": "x.password=[REDACTED]\nx-api_token=[REDACTED]\nx1password=three\n",
+            "total": 62,
+            "capture": "x.password=[REDACTED]\nx-api_token=[REDACTED]\nx1password=three\n"
+          }
+        }
+      },
+      {
+        "name": "two_fields_on_one_line",
+        "input": "user=dev password=one token=two\nafter\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "user=dev password=[REDACTED]\nafter\n",
+            "total": 35
+          },
+          "terminal": {
+            "display": "user=dev password=[REDACTED]\nafter\n",
+            "total": 35
+          },
+          "paged": {
+            "display": "user=dev password=[REDACTED]\nafter\n",
+            "total": 35,
+            "capture": "user=dev password=[REDACTED]\nafter\n"
+          }
+        }
+      },
+      {
+        "name": "carriage_return_ends_hidden_line",
+        "input": "password=one\rvisible\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "password=[REDACTED]\rvisible\n",
+            "total": 28
+          },
+          "terminal": {
+            "display": "visible\n",
+            "total": 8
+          },
+          "paged": {
+            "display": "visible\n",
+            "total": 8,
+            "capture": "visible\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_csi_in_field_name",
+        "input": "pass\u001b[31mword\u001b[0m=synthetic\nok\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "password=[REDACTED]\nok\n",
+            "total": 23
+          },
+          "terminal": {
+            "display": "password=[REDACTED]\nok\n",
+            "total": 23
+          },
+          "paged": {
+            "display": "password=[REDACTED]\nok\n",
+            "total": 23,
+            "capture": "password=[REDACTED]\nok\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_charset_escape_in_field_name",
+        "input": "passwo\u001b(Brd=synthetic\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "password=[REDACTED]\n",
+            "total": 20
+          },
+          "terminal": {
+            "display": "password=[REDACTED]\n",
+            "total": 20
+          },
+          "paged": {
+            "display": "password=[REDACTED]\n",
+            "total": 20,
+            "capture": "password=[REDACTED]\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_osc_st_terminated",
+        "input": "Bea\u001b]8;;url\u001b\\rer token\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "Bearer [REDACTED]\n",
+            "total": 18
+          },
+          "terminal": {
+            "display": "Bearer [REDACTED]\n",
+            "total": 18
+          },
+          "paged": {
+            "display": "Bearer [REDACTED]\n",
+            "total": 18,
+            "capture": "Bearer [REDACTED]\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_osc_bel_terminated",
+        "input": "\u001b]0;window title\u0007pass\u001b]0;t\u0007word=synthetic\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "password=[REDACTED]\n",
+            "total": 20
+          },
+          "terminal": {
+            "display": "password=[REDACTED]\n",
+            "total": 20
+          },
+          "paged": {
+            "display": "password=[REDACTED]\n",
+            "total": 20,
+            "capture": "password=[REDACTED]\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_osc_c1_st_terminated",
+        "input": "\u009d0;title\u009cBearer token\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "Bearer [REDACTED]\n",
+            "total": 18
+          },
+          "terminal": {
+            "display": "Bearer [REDACTED]\n",
+            "total": 18
+          },
+          "paged": {
+            "display": "Bearer [REDACTED]\n",
+            "total": 18,
+            "capture": "Bearer [REDACTED]\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_c1_csi",
+        "input": "\u009b1mpass\u009b0mword=synthetic\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "password=[REDACTED]\n",
+            "total": 20
+          },
+          "terminal": {
+            "display": "password=[REDACTED]\n",
+            "total": 20
+          },
+          "paged": {
+            "display": "password=[REDACTED]\n",
+            "total": 20,
+            "capture": "password=[REDACTED]\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_unterminated_csi_reset_by_newline",
+        "input": "a\u001b[31\nb\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "a\nb\n",
+            "total": 4
+          },
+          "terminal": {
+            "display": "a\nb\n",
+            "total": 4
+          },
+          "paged": {
+            "display": "a\nb\n",
+            "total": 4,
+            "capture": "a\nb\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_unterminated_osc_reset_by_newline",
+        "input": "a\u001b]0;title\nb\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "a\nb\n",
+            "total": 4
+          },
+          "terminal": {
+            "display": "a\nb\n",
+            "total": 4
+          },
+          "paged": {
+            "display": "a\nb\n",
+            "total": 4,
+            "capture": "a\nb\n"
+          }
+        }
+      },
+      {
+        "name": "ansi_non_ascii_aborts_escape",
+        "input": "a\u001b[31中b\u001b中c\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "a中b中c\n",
+            "total": 6
+          },
+          "terminal": {
+            "display": "a中b中c\n",
+            "total": 6
+          },
+          "paged": {
+            "display": "a中b中c\n",
+            "total": 6,
+            "capture": "a中b中c\n"
+          }
+        }
+      },
+      {
+        "name": "bell_and_backspace_dropped",
+        "input": "a\u0007b\bc\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "abc\n",
+            "total": 4
+          },
+          "terminal": {
+            "display": "abc\n",
+            "total": 4
+          },
+          "paged": {
+            "display": "abc\n",
+            "total": 4,
+            "capture": "abc\n"
+          }
+        }
+      },
+      {
+        "name": "esc_at_eof",
+        "input": "tail\u001b",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "tail",
+            "total": 4
+          },
+          "terminal": {
+            "display": "tail",
+            "total": 4
+          },
+          "paged": {
+            "display": "tail",
+            "total": 4,
+            "capture": "tail"
+          }
+        }
+      },
+      {
+        "name": "pem_standard",
+        "input": "before\n-----BEGIN RSA PRIVATE KEY-----\nAAAA\nBBBB\n-----END RSA PRIVATE KEY-----\nafter\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "before\n[REDACTED PRIVATE KEY]\nafter\n",
+            "total": 36
+          },
+          "terminal": {
+            "display": "before\n[REDACTED PRIVATE KEY]\nafter\n",
+            "total": 36
+          },
+          "paged": {
+            "display": "before\n[REDACTED PRIVATE KEY]\nafter\n",
+            "total": 36,
+            "capture": "before\n[REDACTED PRIVATE KEY]\nafter\n"
+          }
+        }
+      },
+      {
+        "name": "pem_openssh_inline",
+        "input": "x -----BEGIN OPENSSH PRIVATE KEY-----synthetic-----END OPENSSH PRIVATE KEY----- GITHUB_TOKEN=synthetic\nnext\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "x [REDACTED PRIVATE KEY] GITHUB_TOKEN=[REDACTED]\nnext\n",
+            "total": 54
+          },
+          "terminal": {
+            "display": "x [REDACTED PRIVATE KEY] GITHUB_TOKEN=[REDACTED]\nnext\n",
+            "total": 54
+          },
+          "paged": {
+            "display": "x [REDACTED PRIVATE KEY] GITHUB_TOKEN=[REDACTED]\nnext\n",
+            "total": 54,
+            "capture": "x [REDACTED PRIVATE KEY] GITHUB_TOKEN=[REDACTED]\nnext\n"
+          }
+        }
+      },
+      {
+        "name": "pem_pgp_block",
+        "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nxx\n-----END PGP PRIVATE KEY BLOCK-----\nok\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "terminal": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "paged": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26,
+            "capture": "[REDACTED PRIVATE KEY]\nok\n"
+          }
+        }
+      },
+      {
+        "name": "pem_plain",
+        "input": "-----BEGIN PRIVATE KEY-----\nxx\n-----END PRIVATE KEY-----\nok\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "terminal": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "paged": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26,
+            "capture": "[REDACTED PRIVATE KEY]\nok\n"
+          }
+        }
+      },
+      {
+        "name": "pem_mismatched_end_keeps_hiding",
+        "input": "-----BEGIN OPENSSH PRIVATE KEY-----\nxx\n-----END RSA PRIVATE KEY-----\nyy\n-----END OPENSSH PRIVATE KEY-----\nok\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "terminal": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "paged": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26,
+            "capture": "[REDACTED PRIVATE KEY]\nok\n"
+          }
+        }
+      },
+      {
+        "name": "pem_two_blocks",
+        "input": "-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----\nmid\n-----BEGIN RSA PRIVATE KEY-----\ny\n-----END RSA PRIVATE KEY-----\nend\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "[REDACTED PRIVATE KEY]\nmid\n[REDACTED PRIVATE KEY]\nend\n",
+            "total": 54
+          },
+          "terminal": {
+            "display": "[REDACTED PRIVATE KEY]\nmid\n[REDACTED PRIVATE KEY]\nend\n",
+            "total": 54
+          },
+          "paged": {
+            "display": "[REDACTED PRIVATE KEY]\nmid\n[REDACTED PRIVATE KEY]\nend\n",
+            "total": 54,
+            "capture": "[REDACTED PRIVATE KEY]\nmid\n[REDACTED PRIVATE KEY]\nend\n"
+          }
+        }
+      },
+      {
+        "name": "pem_public_key_visible",
+        "input": "-----BEGIN PUBLIC KEY-----\nxx\n-----END PUBLIC KEY-----\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "-----BEGIN PUBLIC KEY-----\nxx\n-----END PUBLIC KEY-----\n",
+            "total": 55
+          },
+          "terminal": {
+            "display": "-----BEGIN PUBLIC KEY-----\nxx\n-----END PUBLIC KEY-----\n",
+            "total": 55
+          },
+          "paged": {
+            "display": "-----BEGIN PUBLIC KEY-----\nxx\n-----END PUBLIC KEY-----\n",
+            "total": 55,
+            "capture": "-----BEGIN PUBLIC KEY-----\nxx\n-----END PUBLIC KEY-----\n"
+          }
+        }
+      },
+      {
+        "name": "pem_certificate_visible",
+        "input": "-----BEGIN CERTIFICATE-----\nxx\n-----END CERTIFICATE-----\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "-----BEGIN CERTIFICATE-----\nxx\n-----END CERTIFICATE-----\n",
+            "total": 57
+          },
+          "terminal": {
+            "display": "-----BEGIN CERTIFICATE-----\nxx\n-----END CERTIFICATE-----\n",
+            "total": 57
+          },
+          "paged": {
+            "display": "-----BEGIN CERTIFICATE-----\nxx\n-----END CERTIFICATE-----\n",
+            "total": 57,
+            "capture": "-----BEGIN CERTIFICATE-----\nxx\n-----END CERTIFICATE-----\n"
+          }
+        }
+      },
+      {
+        "name": "pem_ansi_interrupted",
+        "input": "-----BEGIN OPEN\u001b[0mSSH PRIVATE KEY-----\nsecret\n-----END \u001b[1mOPENSSH PRIVATE KEY-----\nok\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "terminal": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26
+          },
+          "paged": {
+            "display": "[REDACTED PRIVATE KEY]\nok\n",
+            "total": 26,
+            "capture": "[REDACTED PRIVATE KEY]\nok\n"
+          }
+        }
+      },
+      {
+        "name": "pem_unterminated_at_eof",
+        "input": "diagnostic -----BEGIN OPENSSH PRIVATE KEY-----\nunterminated-secret\nmore\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "diagnostic [REDACTED PRIVATE KEY]",
+            "total": 33
+          },
+          "terminal": {
+            "display": "diagnostic [REDACTED PRIVATE KEY]",
+            "total": 33
+          },
+          "paged": {
+            "display": "diagnostic [REDACTED PRIVATE KEY]",
+            "total": 33,
+            "capture": "diagnostic [REDACTED PRIVATE KEY]"
+          }
+        }
+      },
+      {
+        "name": "pem_redraw_inside_block",
+        "input": "-----BEGIN OPENSSH PRIVATE KEY-----\rframe\nsecret\r\nmore\rredraw\n-----END OPENSSH PRIVATE KEY-----\n旧\r完成\r",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "[REDACTED PRIVATE KEY]\n旧\r完成\r",
+            "total": 28
+          },
+          "terminal": {
+            "display": "[REDACTED PRIVATE KEY]\n完成",
+            "total": 25
+          },
+          "paged": {
+            "display": "[REDACTED PRIVATE KEY]\n完成",
+            "total": 25,
+            "capture": "[REDACTED PRIVATE KEY]\n完成"
+          }
+        }
+      },
+      {
+        "name": "pem_partial_header_at_eof",
+        "input": "text -----BEGIN OPENSSH PRIV",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "text -----BEGIN OPENSSH PRIV",
+            "total": 28
+          },
+          "terminal": {
+            "display": "text -----BEGIN OPENSSH PRIV",
+            "total": 28
+          },
+          "paged": {
+            "display": "text -----BEGIN OPENSSH PRIV",
+            "total": 28,
+            "capture": "text -----BEGIN OPENSSH PRIV"
+          }
+        }
+      },
+      {
+        "name": "pem_long_label_not_matched",
+        "input": "-----BEGIN AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA PRIVATE KEY-----\nvisible\n",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "-----BEGIN AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA PRIVATE KEY-----\nvisible\n",
+            "total": 107
+          },
+          "terminal": {
+            "display": "-----BEGIN AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA PRIVATE KEY-----\nvisible\n",
+            "total": 107
+          },
+          "paged": {
+            "display": "-----BEGIN AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA PRIVATE KEY-----\nvisible\n",
+            "total": 107,
+            "capture": "-----BEGIN AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA PRIVATE KEY-----\nvisible\n"
+          }
+        }
+      },
+      {
+        "name": "terminal_redraws_and_credentials",
+        "input": "历史\r\n进度 10%\r\u001b[2K进度 100%\r\npass\u001b[31mwo\u001b(Brd=synthetic\u001b[0m\nBea\u001b]8;;url\u001b\\rer token\n-----BEGIN OPEN\u001b[0mSSH PRIVATE KEY-----\rframe\nsecret\n-----END OPENSSH PRIVATE KEY-----\n旧\r完成\r",
+        "limit": 2000,
+        "chunk_widths": [
+          0,
+          1,
+          7
+        ],
+        "expected": {
+          "redacted": {
+            "display": "历史\r\n进度 10%\r进度 100%\r\npassword=[REDACTED]\nBearer [REDACTED]\n[REDACTED PRIVATE KEY]\n旧\r完成\r",
+            "total": 86
+          },
+          "terminal": {
+            "display": "历史\r\n进度 100%\r\npassword=[REDACTED]\nBearer [REDACTED]\n[REDACTED PRIVATE KEY]\n完成",
+            "total": 76
+          },
+          "paged": {
+            "display": "历史\r\n进度 100%\r\npassword=[REDACTED]\nBearer [REDACTED]\n[REDACTED PRIVATE KEY]\n完成",
+            "total": 76,
+            "capture": "历史\r\n进度 100%\r\npassword=[REDACTED]\nBearer [REDACTED]\n[REDACTED PRIVATE KEY]\n完成"
+          }
+        }
+      }
+    ]
+  }
+}
