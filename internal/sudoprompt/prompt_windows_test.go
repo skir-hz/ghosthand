@@ -1,0 +1,370 @@
+package sudoprompt
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	wmSetText = 0x000c
+	bmClick   = 0x00f5
+)
+
+var procPostMessage = user32.NewProc("PostMessageW")
+
+const (
+	rootPayload     = `{"wsl_distro":"Test","user":"root","run_as":"root","cwd":"/srv","argv":["/usr/bin/id","-u"],"timeout_seconds":30,"require_password":false}`
+	passwordPayload = `{"host":"::1","port":22,"user":"dev","run_as":"root","cwd":"/srv/a & b","argv":["/bin/echo","a b","x\u202ey\n"],"timeout_seconds":30}`
+)
+
+// ask runs the dialog and lets act play the user on another thread.
+func ask(t *testing.T, payload string, stdout io.Writer, timeout time.Duration, act func(ui user)) int {
+	t.Helper()
+	if !interactiveDesktop() {
+		t.Skip("needs an interactive desktop")
+	}
+	acted := make(chan struct{})
+	created, visible := false, false
+	code := runWithOptions(strings.NewReader(payload), stdout, options{DialogTimeout: timeout, OnCreated: func(hwnd windows.Handle) {
+		created, visible = true, hwnd != 0 && windows.IsWindowVisible(windows.HWND(hwnd))
+		go func() {
+			defer close(acted)
+			act(user{t, uintptr(hwnd)})
+		}()
+	}})
+	if created {
+		<-acted
+	}
+	if !visible {
+		t.Fatalf("no visible window, exit code %d", code)
+	}
+	return code
+}
+
+type user struct {
+	t    *testing.T
+	hwnd uintptr
+}
+
+func (u user) alive() bool { return windows.IsWindow(windows.HWND(u.hwnd)) }
+
+func (u user) item(id int) uintptr {
+	u.t.Helper()
+	hwnd := call(user32.NewProc("GetDlgItem"), u.hwnd, uintptr(id))
+	if hwnd == 0 {
+		u.t.Errorf("control %d is missing", id)
+	}
+	return hwnd
+}
+
+func (u user) focus() uintptr {
+	thread, _ := windows.GetWindowThreadProcessId(windows.HWND(u.hwnd), nil)
+	info := windows.GUIThreadInfo{Size: uint32(unsafe.Sizeof(windows.GUIThreadInfo{}))}
+	_ = windows.GetGUIThreadInfo(thread, &info)
+	return uintptr(info.Focus)
+}
+
+// press posts a key to the focused control.
+func (u user) press(key uintptr) { call(procPostMessage, u.focus(), wmKeyDown, key, 0) }
+
+func (u user) waitFor(what string, condition func() bool) {
+	u.t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); !condition(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			u.t.Errorf("timed out waiting for %s", what)
+			return
+		}
+	}
+}
+
+func (u user) text(id int) string {
+	hwnd := u.item(id)
+	units := make([]uint16, call(procGetWindowTextLength, hwnd)+1)
+	_, _, _ = procGetWindowText.Call(hwnd, uintptr(unsafe.Pointer(&units[0])), uintptr(len(units)))
+	return windows.UTF16ToString(units)
+}
+
+func (u user) enter(id int, units []uint16) {
+	units = append(units, 0)
+	_, _, _ = procSendMessage.Call(u.item(id), wmSetText, 0, uintptr(unsafe.Pointer(&units[0])))
+}
+
+func encode(text string) []uint16 {
+	return windows.StringToUTF16(text)[:len(windows.StringToUTF16(text))-1]
+}
+
+func TestDialogTimeout(t *testing.T) {
+	var out bytes.Buffer
+	started := time.Now()
+	code := ask(t, passwordPayload, &out, 250*time.Millisecond, func(user) {})
+	if elapsed := time.Since(started); code != ExitTimeout || out.Len() != 0 || elapsed < 250*time.Millisecond {
+		t.Errorf("exit code %d after %v, output %q", code, elapsed, out.String())
+	}
+}
+
+func TestDialogCancel(t *testing.T) {
+	for name, act := range map[string]func(u user){
+		"close button":  func(u user) { call(procPostMessage, u.hwnd, wmClose, 0, 0) },
+		"Esc":           func(u user) { u.press(vkEscape) },
+		"cancel button": func(u user) { call(procSendMessage, u.item(idCancel), bmClick, 0, 0) },
+		"Enter on cancel": func(u user) {
+			u.press(vkTab)
+			u.waitFor("focus on Cancel", func() bool { return u.focus() == u.item(idCancel) })
+			u.press(vkReturn)
+		},
+	} {
+		var out bytes.Buffer
+		code := ask(t, passwordPayload, &out, 10*time.Second, func(u user) {
+			u.enter(idPassword, encode("typed but not sent"))
+			act(u)
+		})
+		if code != ExitCancelled || out.Len() != 0 {
+			t.Errorf("%s: exit code %d, output %q", name, code, out.String())
+		}
+	}
+}
+
+func TestDialogWithoutPassword(t *testing.T) {
+	var out bytes.Buffer
+	code := ask(t, rootPayload, &out, 20*time.Second, func(u user) {
+		cancel, approve, command := u.item(idCancel), u.item(idApprove), u.item(idCommand)
+		if u.focus() != cancel {
+			t.Error("Cancel must have the initial focus")
+		}
+		// Posted keys are handled in order, so a focus change proves that the Enter before it had no effect.
+		for _, next := range []uintptr{approve, command, cancel, approve} {
+			for _, key := range []uintptr{vkReturn, vkExecute, vkReturn} {
+				u.press(key)
+			}
+			call(procPostMessage, u.hwnd, wmKeyDown, vkReturn, 0)
+			u.press(vkTab)
+			u.waitFor("the next control", func() bool { return u.focus() == next })
+		}
+		if !u.alive() {
+			t.Error("Enter closed the dialog")
+			return
+		}
+		// Windows sends IDOK without a control for some confirmation keys.
+		call(procSendMessage, u.hwnd, wmCommand, 1, 0)
+		call(procSendMessage, u.hwnd, wmCommand, idApprove, 0)
+		if !u.alive() || out.Len() != 0 {
+			t.Error("only the button itself may approve")
+			return
+		}
+		call(procSendMessage, approve, bmClick, 0, 0)
+	})
+	if code != ExitApproved || out.Len() != 0 {
+		t.Errorf("exit code %d, output %q", code, out.String())
+	}
+}
+
+func TestDialogPassword(t *testing.T) {
+	const password = " pä密😀\ufffd "
+	for name, approve := range map[string]func(u user){
+		"Enter": func(u user) { u.press(vkReturn) },
+		"click": func(u user) { call(procSendMessage, u.item(idApprove), bmClick, 0, 0) },
+	} {
+		var out bytes.Buffer
+		code := ask(t, passwordPayload, &out, 20*time.Second, func(u user) {
+			if u.focus() != u.item(idPassword) {
+				t.Error("the password must have the initial focus")
+			}
+			if char := call(procSendMessage, u.item(idPassword), 0x00d2 /* EM_GETPASSWORDCHAR */, 0, 0); char == 0 {
+				t.Error("the password must be masked")
+			}
+			for _, invalid := range [][]uint16{nil, encode(strings.Repeat("x", 128)), encode(strings.Repeat("密", 43)), {'a', 0xd83d}} {
+				u.enter(idPassword, invalid)
+				u.waitFor("no error", func() bool { return u.text(idError) == "" })
+				approve(u)
+				u.waitFor("an error", func() bool { return u.text(idError) == passwordError })
+			}
+			u.enter(idPassword, encode(password))
+			u.waitFor("the error to disappear", func() bool { return u.text(idError) == "" })
+			approve(u)
+		})
+		if code != ExitApproved || out.String() != password {
+			t.Errorf("%s: exit code %d, output %q", name, code, out.String())
+		}
+	}
+}
+
+func TestDialogShowsTheWholeRequest(t *testing.T) {
+	long := strings.Repeat("0123456789", 5000) + "&end"
+	payload := `{"host":"h","user":"a\tb","cwd":"/srv/x & y\u202e/` + strings.Repeat("d", 300) + `","argv":["/bin/sh","-c","` + long + `"]}`
+	ask(t, payload, io.Discard, 10*time.Second, func(u user) {
+		for id, want := range map[int]string{
+			idTarget: `a\tb@h`, idCWD: `/srv/x & y\u202e/` + strings.Repeat("d", 300), idCommand: "/bin/sh -c '" + long + "'",
+			idCountdown: "00:10",
+		} {
+			if got := u.text(id); got != want {
+				t.Errorf("control %d shows %.80q, %d characters", id, got, len(got))
+			}
+		}
+		call(procPostMessage, u.hwnd, wmClose, 0, 0)
+	})
+	ask(t, "not json\n\x00\x1b", io.Discard, 10*time.Second, func(u user) {
+		if got := u.text(idCommand); got != "not json\r\n\\x00\\x1b" {
+			t.Errorf("raw text %q", got)
+		}
+		_ = u.item(idPassword)
+		call(procPostMessage, u.hwnd, wmClose, 0, 0)
+	})
+}
+
+// hasQuitMessage reports whether WM_QUIT is waiting on this thread, and removes it.
+func hasQuitMessage() bool {
+	const wmQuit, pmRemove = 0x0012, 1
+	var msg message
+	found, _, _ := user32.NewProc("PeekMessageW").Call(uintptr(unsafe.Pointer(&msg)), 0, wmQuit, wmQuit, pmRemove)
+	return found != 0
+}
+
+func TestDialogEndsBeforeItsLoop(t *testing.T) {
+	if !interactiveDesktop() {
+		t.Skip("needs an interactive desktop")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var out bytes.Buffer
+	code := runWithOptions(strings.NewReader(rootPayload), &out, options{OnCreated: func(windows.Handle) {
+		t.Error("an expired dialog must not be shown")
+	}})
+	if code != ExitTimeout || out.Len() != 0 || hasQuitMessage() {
+		t.Errorf("expired at once: exit code %d, output %q, or a message is left", code, out.String())
+	}
+	code = runWithOptions(strings.NewReader(rootPayload), &out, options{DialogTimeout: 10 * time.Second, OnCreated: func(hwnd windows.Handle) {
+		call(procSendMessage, uintptr(hwnd), wmClose, 0, 0) // Handled right here, before the loop.
+	}})
+	if code != ExitCancelled || out.Len() != 0 || hasQuitMessage() {
+		t.Errorf("closed at once: exit code %d, output %q, or a message is left", code, out.String())
+	}
+
+	// Like showDialog when it gives up after creating the window.
+	dialogMu.Lock()
+	defer dialogMu.Unlock()
+	d := &dialog{review: ParsePayload([]byte(passwordPayload)), stdout: &out, result: ExitError}
+	active = d
+	defer func() { active = nil }()
+	defer d.deleteFonts()
+	if !d.create() {
+		t.Fatal("cannot create the dialog")
+	}
+	call(procDestroyWindow, d.hwnd)
+	if !d.closed || d.result != ExitError || hasQuitMessage() {
+		t.Errorf("destroyed: closed %v, result %d, or a message is left", d.closed, d.result)
+	}
+}
+
+func TestDialogIgnoresMalformedDPIChanges(t *testing.T) {
+	size := func(u user) (r windows.Rect) {
+		_, _, _ = procGetWindowRect.Call(u.hwnd, uintptr(unsafe.Pointer(&r)))
+		return r
+	}
+	code := ask(t, rootPayload, io.Discard, 10*time.Second, func(u user) {
+		before := size(u)
+		position := before
+		call(procSendMessage, u.hwnd, wmDpiChanged, 0, 0)
+		call(procSendMessage, u.hwnd, wmDpiChanged, 192|192<<16, 0)
+		_, _, _ = procSendMessage.Call(u.hwnd, wmDpiChanged, 0, uintptr(unsafe.Pointer(&position)))
+		if after := size(u); after != before {
+			t.Errorf("the window changed from %+v to %+v", before, after)
+		}
+		_, _, _ = procSendMessage.Call(u.hwnd, wmDpiChanged, 192|192<<16, uintptr(unsafe.Pointer(&position)))
+		_, _, _ = procSendMessage.Call(u.hwnd, wmDpiChanged, 96|96<<16, uintptr(unsafe.Pointer(&position)))
+		if after := size(u); after.Left != before.Left || after.Top != before.Top || after.Right <= after.Left {
+			t.Errorf("the window moved from %+v to %+v", before, after)
+		}
+		call(procPostMessage, u.hwnd, wmClose, 0, 0)
+	})
+	if code != ExitCancelled {
+		t.Errorf("exit code %d", code)
+	}
+}
+
+type brokenPipe struct{}
+
+func (brokenPipe) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+func (brokenPipe) Read([]byte) (int, error)  { return 0, errors.New("broken pipe") }
+
+func TestDialogPipeErrors(t *testing.T) {
+	code := ask(t, passwordPayload, brokenPipe{}, 10*time.Second, func(u user) {
+		u.enter(idPassword, encode("secret"))
+		u.press(vkReturn)
+	})
+	if code != ExitError {
+		t.Errorf("a password that was not delivered must not count as approval: exit code %d", code)
+	}
+	if code := Run(brokenPipe{}, io.Discard); code != ExitError {
+		t.Errorf("unreadable request: exit code %d", code)
+	}
+}
+
+// TestSubprocess runs the real binary the way the daemon does.
+func TestSubprocess(t *testing.T) {
+	if !interactiveDesktop() {
+		t.Skip("needs an interactive desktop")
+	}
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("the go command is not installed")
+	}
+	binary := filepath.Join(t.TempDir(), "ghosthand.exe")
+	build := exec.Command(goTool, "build", "-o", binary, "github.com/skir-hz/ghosthand/cmd/ghosthand")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var exit *exec.ExitError
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second) // It must not open a dialog and wait.
+	defer cancel()
+	out, err := exec.CommandContext(ctx, binary, "__sudo-prompt", "--timeout=1").Output()
+	if !errors.As(err, &exit) || exit.ExitCode() != ExitError || len(out) != 0 {
+		t.Errorf("extra argument: %v, output %q", err, out)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(t.Context(), binary, "__sudo-prompt")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(passwordPayload), &stdout, &stderr
+	// HideWindow asks the child to hide its first window; the dialog must ignore that.
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var hwnd windows.HWND
+	find := syscall.NewCallback(func(candidate windows.HWND, _ uintptr) uintptr {
+		var pid uint32
+		var name [64]uint16
+		_, _ = windows.GetWindowThreadProcessId(candidate, &pid)
+		_, _ = windows.GetClassName(candidate, &name[0], int32(len(name)))
+		if pid == uint32(cmd.Process.Pid) && windows.UTF16ToString(name[:]) == className && windows.IsWindowVisible(candidate) {
+			hwnd = candidate
+			return 0
+		}
+		return 1
+	})
+	for deadline := time.Now().Add(15 * time.Second); hwnd == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		_ = windows.EnumWindows(find, nil)
+	}
+	if hwnd == 0 {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("the dialog did not appear; stderr %q", stderr.String())
+	}
+	call(procPostMessage, uintptr(hwnd), wmClose, 0, 0)
+	err = cmd.Wait()
+	if code := cmd.ProcessState.ExitCode(); code != ExitCancelled || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("exit code %d (%v), stdout %q, stderr %q", code, err, stdout.String(), stderr.String())
+	}
+}
