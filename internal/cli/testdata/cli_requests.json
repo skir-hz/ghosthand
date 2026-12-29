@@ -1,0 +1,4031 @@
+{
+  "source_commit": "573afd5",
+  "generator": "go test ./internal/cli -run TestCLIParity -update",
+  "cases": {
+    "": {
+      "exit": 2,
+      "requests": []
+    },
+    "--": {
+      "exit": 2,
+      "requests": []
+    },
+    "-- bogus": {
+      "exit": 2,
+      "requests": []
+    },
+    "-- info": {
+      "exit": 2,
+      "requests": []
+    },
+    "--bogus info": {
+      "exit": 2,
+      "requests": []
+    },
+    "--env-file   info": {
+      "exit": 1,
+      "requests": []
+    },
+    "--env-file  info": {
+      "exit": 1,
+      "requests": []
+    },
+    "--env-file ../other/my.env exec x # truncated": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "env_file": "<root>/other/my.env"
+        }
+      ]
+    },
+    "--env-file ../other/my.env info": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "env_file": "<root>/other/my.env"
+        }
+      ]
+    },
+    "--env-file ../other/my.env job start x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "x",
+            "cwd": "."
+          },
+          "env_file": "<root>/other/my.env"
+        }
+      ]
+    },
+    "--env-file ../other/my.env read a.txt b.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read_files",
+          "params": {
+            "files": [
+              {
+                "path": "a.txt"
+              },
+              {
+                "path": "b.txt"
+              }
+            ]
+          },
+          "env_file": "<root>/other/my.env"
+        }
+      ]
+    },
+    "--env-file missing.env info": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "env_file": "<root>/work/missing.env"
+        }
+      ]
+    },
+    "--env-file x -C . --version": {
+      "exit": 1,
+      "requests": []
+    },
+    "--env-file x version": {
+      "exit": 1,
+      "requests": []
+    },
+    "--env-file x.env info -C ../other": {
+      "exit": 1,
+      "requests": []
+    },
+    "--json": {
+      "exit": 2,
+      "requests": []
+    },
+    "--json --version": {
+      "exit": 0,
+      "requests": []
+    },
+    "--json daemon status": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.status",
+          "params": {}
+        }
+      ]
+    },
+    "--json exec false # exit 255": {
+      "exit": 255,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "false",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "--json exec ls": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "ls",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "--json info": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "--json init ssh": {
+      "exit": 1,
+      "requests": []
+    },
+    "--json job start x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "x",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "--json ls /var/log": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": 100,
+            "rel_path": "/var/log"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "--json sudo -- /usr/bin/id": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/usr/bin/id"
+            ],
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "--project-dir=../other info": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "--version": {
+      "exit": 0,
+      "requests": []
+    },
+    "-1": {
+      "exit": 2,
+      "requests": []
+    },
+    "-C  info": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C --json info": {
+      "exit": 2,
+      "requests": []
+    },
+    "-C . --env-file x config path": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C . -V": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C . daemon status": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C . info -C ../other": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "-C . init wsl": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C . install": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C . skill status": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C . uninstall": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C . update": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C ../other --env-file x.env info": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C ../other exec x # truncated": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "-C ../other info": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "-C ../other read a.txt b.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read_files",
+          "params": {
+            "files": [
+              {
+                "path": "a.txt"
+              },
+              {
+                "path": "b.txt"
+              }
+            ]
+          },
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "-C in.txt info": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C missing info": {
+      "exit": 1,
+      "requests": []
+    },
+    "-C../other info": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "-V": {
+      "exit": 0,
+      "requests": []
+    },
+    "-V --env-file x": {
+      "exit": 1,
+      "requests": []
+    },
+    "-V --json": {
+      "exit": 0,
+      "requests": []
+    },
+    "-V extra": {
+      "exit": 1,
+      "requests": []
+    },
+    "-hx": {
+      "exit": 2,
+      "requests": []
+    },
+    "-中": {
+      "exit": 2,
+      "requests": []
+    },
+    "bogus": {
+      "exit": 2,
+      "requests": []
+    },
+    "config": {
+      "exit": 2,
+      "requests": []
+    },
+    "config bogus": {
+      "exit": 2,
+      "requests": []
+    },
+    "config path": {
+      "exit": 0,
+      "requests": []
+    },
+    "config path --json": {
+      "exit": 0,
+      "requests": []
+    },
+    "daemon": {
+      "exit": 2,
+      "requests": []
+    },
+    "daemon bogus": {
+      "exit": 2,
+      "requests": []
+    },
+    "daemon reload": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.reload",
+          "params": {}
+        }
+      ]
+    },
+    "daemon reload --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.reload",
+          "params": {}
+        }
+      ]
+    },
+    "daemon start": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.status",
+          "params": {}
+        }
+      ]
+    },
+    "daemon status": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.status",
+          "params": {}
+        }
+      ]
+    },
+    "daemon status --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.status",
+          "params": {}
+        }
+      ]
+    },
+    "daemon status -C .": {
+      "exit": 2,
+      "requests": []
+    },
+    "daemon stop": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.stop",
+          "params": {}
+        }
+      ]
+    },
+    "daemon stop --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.stop",
+          "params": {}
+        }
+      ]
+    },
+    "exec": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec ": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec -- -- x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "-- x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec -- ls -la": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "ls -la",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec -- ls -la | wc": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "ls -la | wc",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --argv": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --argv -- echo 中文 * ": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo '中文 *' ''",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --argv --shell x": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --argv one word": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "'one word'",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --bogus x": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --command-b64": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --command-b64 %%": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --command-b64 ZWNobyAn5Lit5paHJyAmJiBscw0K": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo '中文' && ls\n",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --command-b64 eA== x": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --cwd --json x": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --from-file bad.bin": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --from-file cmd.sh": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo 你好\nexit 3\n",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --from-file cmd.sh --shell": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --from-file cmd.sh x": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --from-file empty.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --input  cat": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "cat",
+            "cwd": ".",
+            "stdin": "",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input --json cat": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --input --unknown cat": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "cat",
+            "cwd": ".",
+            "stdin": "--unknown",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input -x cat": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "cat",
+            "cwd": ".",
+            "stdin": "-x",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input a --input-stdin cat": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --input data cat": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "cat",
+            "cwd": ".",
+            "stdin": "data",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input-file a --input-stdin-b64 cat": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --input-file in.txt --from-file cmd.sh": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo 你好\nexit 3\n",
+            "cwd": ".",
+            "stdin": "﻿内容 $x\r\n第二行\n",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input-file in.txt cat": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "cat",
+            "cwd": ".",
+            "stdin": "﻿内容 $x\r\n第二行\n",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input-file missing cat": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --input-stdin cat # BOM and CRLF": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "cat",
+            "cwd": ".",
+            "stdin": "一\r\n",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input-stdin-b64 -- python3 - # exact": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "python3 -",
+            "cwd": ".",
+            "stdin": "﻿一\r\n",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --input-stdin-b64 cat # invalid": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --json ls": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "ls",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --script-file cmd.sh": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --shell -- echo a;b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo a;b",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --shell echo $HOME | cat": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo $HOME | cat",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --stdin # BOM": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "ls",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --stdin # CRLF": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo 你好 \"q\"\nexit 0\n",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --stdin # empty": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --stdin -- # with dash": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --stdin --input x # both": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "cat",
+            "cwd": ".",
+            "stdin": "x",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --stdin --input-stdin": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --stdin --stdin-b64": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --stdin x # with words": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --stdin-b64 # command": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo 你好\n",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec --stdin-b64 --input-stdin-b64": {
+      "exit": 1,
+      "requests": []
+    },
+    "exec --timeout": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --timeout 1.5 x": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec --timeout 5 --max-output-chars 500 --cwd sub dir --merge-stderr make": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "make",
+            "cwd": "sub dir",
+            "max_output_chars": 500,
+            "merge_stderr": true,
+            "timeout": 5
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec -1": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "-1",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec -x": {
+      "exit": 2,
+      "requests": []
+    },
+    "exec a -- b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "a -- b",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec echo a b $HOME it's": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "echo 'a b' '$HOME' 'it'\"'\"'s'",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec false # exit 7": {
+      "exit": 7,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "false",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec false --json # exit 255": {
+      "exit": 255,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "false --json",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec ls -la --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "ls -la --json",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec make --timeout 5": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "make --timeout 5",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec uname -a": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "uname -a",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec x # clamped": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec x # signal": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec x # structured error": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec x # timed out": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec x # timeout": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "exec x # truncated": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "exec",
+          "params": {
+            "command": "x",
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "info": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "info --env-file": {
+      "exit": 2,
+      "requests": []
+    },
+    "info --env-file=../other/my.env": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "env_file": "<root>/other/my.env"
+        }
+      ]
+    },
+    "info --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "info --project-dir ../other --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "info -C": {
+      "exit": 2,
+      "requests": []
+    },
+    "info -C ../other": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "info",
+          "params": {},
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "info extra": {
+      "exit": 2,
+      "requests": []
+    },
+    "init": {
+      "exit": 2,
+      "requests": []
+    },
+    "init bogus": {
+      "exit": 2,
+      "requests": []
+    },
+    "init ssh --force --skip-existing": {
+      "exit": 2,
+      "requests": []
+    },
+    "init ssh --host a --alias b": {
+      "exit": 2,
+      "requests": []
+    },
+    "init ssh --json": {
+      "exit": 2,
+      "requests": []
+    },
+    "init ssh --workspace-mode bad": {
+      "exit": 2,
+      "requests": []
+    },
+    "init ssh a b": {
+      "exit": 2,
+      "requests": []
+    },
+    "init wsl --env-only --with-skill": {
+      "exit": 2,
+      "requests": []
+    },
+    "init wsl --host a": {
+      "exit": 2,
+      "requests": []
+    },
+    "install --bogus": {
+      "exit": 2,
+      "requests": []
+    },
+    "job": {
+      "exit": 2,
+      "requests": []
+    },
+    "job --json start x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "x",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job -C ../other start x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "x",
+            "cwd": "."
+          },
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "job bogus": {
+      "exit": 2,
+      "requests": []
+    },
+    "job kill": {
+      "exit": 2,
+      "requests": []
+    },
+    "job kill 0123456789abcdef0123456789abcdef": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_kill",
+          "params": {
+            "job_id": "0123456789abcdef0123456789abcdef"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job kill 0123456789abcdef0123456789abcdef --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_kill",
+          "params": {
+            "job_id": "0123456789abcdef0123456789abcdef"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job list": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_list",
+          "params": {
+            "max_results": 50,
+            "state": "all"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job list # empty": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_list",
+          "params": {
+            "max_results": 50,
+            "state": "all"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job list --state bad": {
+      "exit": 2,
+      "requests": []
+    },
+    "job list --state running --max-results 5 --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_list",
+          "params": {
+            "max_results": 5,
+            "state": "running"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job prune": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_prune",
+          "params": {
+            "prune_all": false
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job prune --all": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_prune",
+          "params": {
+            "prune_all": true
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job prune --all --keep 3": {
+      "exit": 1,
+      "requests": []
+    },
+    "job prune --all --older-than-days 1": {
+      "exit": 1,
+      "requests": []
+    },
+    "job prune --keep 3": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_prune",
+          "params": {
+            "keep": 3,
+            "prune_all": false
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job prune --older-than-days 7 --keep 0": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_prune",
+          "params": {
+            "keep": 0,
+            "older_than_days": 7,
+            "prune_all": false
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job prune --older-than-days 7.5": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_prune",
+          "params": {
+            "older_than_days": 7.5,
+            "prune_all": false
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job prune --older-than-days x": {
+      "exit": 2,
+      "requests": []
+    },
+    "job start": {
+      "exit": 1,
+      "requests": []
+    },
+    "job start --argv a b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "'a b'",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job start --command-b64 c2xlZXAgMQ==": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "sleep 1",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job start --cwd sub -- make -j4": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "make -j4",
+            "cwd": "sub"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job start --from-file cmd.sh": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "echo 你好\nexit 3\n",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job start --shell a && b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "a && b",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job start --stdin # CRLF": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "a\nb\n",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job start --stdin x # with words": {
+      "exit": 1,
+      "requests": []
+    },
+    "job start --timeout 3 x": {
+      "exit": 2,
+      "requests": []
+    },
+    "job start -C ../other x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "x",
+            "cwd": "."
+          },
+          "project_dir": "<root>/other"
+        }
+      ]
+    },
+    "job start make all": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_start",
+          "params": {
+            "command": "make all",
+            "cwd": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job status": {
+      "exit": 2,
+      "requests": []
+    },
+    "job status 0123456789abcdef0123456789abcdef": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_status",
+          "params": {
+            "job_id": "0123456789abcdef0123456789abcdef",
+            "offset": 0
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job status 0123456789abcdef0123456789abcdef --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_status",
+          "params": {
+            "job_id": "0123456789abcdef0123456789abcdef",
+            "offset": 0
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job status 0123456789abcdef0123456789abcdef --offset 5 --length 100": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_status",
+          "params": {
+            "job_id": "0123456789abcdef0123456789abcdef",
+            "length": 100,
+            "offset": 5
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job status 0123456789abcdef0123456789abcdef --tail-lines -1": {
+      "exit": 1,
+      "requests": []
+    },
+    "job status 0123456789abcdef0123456789abcdef --tail-lines 0": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_status",
+          "params": {
+            "job_id": "0123456789abcdef0123456789abcdef",
+            "tail_lines": 0
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "job status 0123456789abcdef0123456789abcdef --tail-lines 5 --length 9": {
+      "exit": 1,
+      "requests": []
+    },
+    "job status 0123456789abcdef0123456789abcdef --tail-lines 5 --offset 0": {
+      "exit": 1,
+      "requests": []
+    },
+    "job status 0123456789abcdef0123456789abcdef --tail-lines 50": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "job_status",
+          "params": {
+            "job_id": "0123456789abcdef0123456789abcdef",
+            "tail_lines": 50
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "ls": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": 100,
+            "rel_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "ls # empty": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": 100,
+            "rel_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "ls -- -dash": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": 100,
+            "rel_path": "-dash"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "ls --max-entries": {
+      "exit": 2,
+      "requests": []
+    },
+    "ls --max-entries -1": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": -1,
+            "rel_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "ls --max-entries 010": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": 10,
+            "rel_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "ls --max-entries x": {
+      "exit": 2,
+      "requests": []
+    },
+    "ls --max-entries=2 中文 目录": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": 2,
+            "rel_path": "中文 目录"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "ls -dash": {
+      "exit": 2,
+      "requests": []
+    },
+    "ls -hx": {
+      "exit": 2,
+      "requests": []
+    },
+    "ls a b": {
+      "exit": 2,
+      "requests": []
+    },
+    "ls src --max-entries 5": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "ls",
+          "params": {
+            "max_entries": 5,
+            "rel_path": "src"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "output": {
+      "exit": 2,
+      "requests": []
+    },
+    "output abc": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "output",
+          "params": {
+            "offset": 0,
+            "omitted_only": false,
+            "output_id": "abc",
+            "stream": "stdout"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "output abc --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "output",
+          "params": {
+            "offset": 0,
+            "omitted_only": false,
+            "output_id": "abc",
+            "stream": "stdout"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "output abc --offset -1": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "output",
+          "params": {
+            "offset": -1,
+            "omitted_only": false,
+            "output_id": "abc",
+            "stream": "stdout"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "output abc --omitted-only": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "output",
+          "params": {
+            "offset": 0,
+            "omitted_only": true,
+            "output_id": "abc",
+            "stream": "stdout"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "output abc --omitted-only # page": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "output",
+          "params": {
+            "offset": 0,
+            "omitted_only": true,
+            "output_id": "abc",
+            "stream": "stdout"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "output abc --stream both": {
+      "exit": 2,
+      "requests": []
+    },
+    "output abc --stream stderr --offset 10 --length 50": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "output",
+          "params": {
+            "length": 50,
+            "offset": 10,
+            "omitted_only": false,
+            "output_id": "abc",
+            "stream": "stderr"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --old a --new b": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 --old a --delete": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --edits-b64 W10=": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --edits-file change.diff --unified": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "ctx\n新\n",
+                "old_text": "ctx\n旧\n"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --edits-file edits.json --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "new\r\n",
+                "old_text": "旧 <a>"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --new b": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old -a --new --b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "--b",
+                "old_text": "-a"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old a": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old a --delete": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "",
+                "old_text": "a"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old a --new --delete": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old a --new b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "b",
+                "old_text": "a"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old a --new b --delete": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old a --old-b64 YQ== --delete": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old x --new-b64 !!": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old-b64 5penDQo= --new-b64 5paw": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "新",
+                "old_text": "旧\r\n"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old-b64 eA== --new ": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "",
+                "old_text": "x"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old-b64 é --delete": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --old=--new --new=--old": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "--old",
+                "old_text": "--new"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin # JSON with BOM": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "new\r\n",
+                "old_text": "旧 <a>"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin # empty array": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin # not JSON": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin # null": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin # object": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin --delete": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin --new b": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin --new-b64 Yg==": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --stdin-b64 # JSON": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "new\r\n",
+                "old_text": "旧 <a>"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --unified": {
+      "exit": 2,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --unified --old a --new b": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --unified --stdin # diff": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "ctx\n新\n",
+                "old_text": "ctx\n旧\n"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --unified --stdin # not a diff": {
+      "exit": 1,
+      "requests": []
+    },
+    "patch a.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --unified --stdin-b64 # diff": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "patch",
+          "params": {
+            "edits": [
+              {
+                "new_text": "ctx\n新\n",
+                "old_text": "ctx\n旧\n"
+              }
+            ],
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "pull": {
+      "exit": 2,
+      "requests": []
+    },
+    "pull --no-progress a.bin": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "pull a b c": {
+      "exit": 2,
+      "requests": []
+    },
+    "pull a.bin": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "pull a.bin ": {
+      "exit": 1,
+      "requests": []
+    },
+    "pull a.bin # quiet for short transfers": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "pull a.bin --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "pull a.bin --json --progress": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "pull a.bin --progress": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "pull a.bin --progress # progress": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "pull a.bin --progress --no-progress": {
+      "exit": 2,
+      "requests": []
+    },
+    "pull a.bin out.bin": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": false,
+            "local_path": "<root>/work/out.bin",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "pull a.bin src --force": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "pull",
+          "params": {
+            "force": true,
+            "local_path": "<root>/work/src",
+            "rel_path": "a.bin"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "push  r.txt": {
+      "exit": 1,
+      "requests": []
+    },
+    "push in.txt": {
+      "exit": 2,
+      "requests": []
+    },
+    "push in.txt r.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "local_path": "<root>/work/in.txt",
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "push in.txt r.txt --create-only": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": true,
+            "local_path": "<root>/work/in.txt",
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "push in.txt r.txt --force --create-only": {
+      "exit": 2,
+      "requests": []
+    },
+    "push in.txt r.txt --force --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": {
+      "exit": 2,
+      "requests": []
+    },
+    "push in.txt r.txt --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "local_path": "<root>/work/in.txt",
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "push in.txt r.txt --mode": {
+      "exit": 2,
+      "requests": []
+    },
+    "push in.txt r.txt --mode ": {
+      "exit": 1,
+      "requests": []
+    },
+    "push in.txt r.txt --mode -1": {
+      "exit": 1,
+      "requests": []
+    },
+    "push in.txt r.txt --mode 0644": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "local_path": "<root>/work/in.txt",
+            "mode": 420,
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "push in.txt r.txt --mode 0o600": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "local_path": "<root>/work/in.txt",
+            "mode": 384,
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "push in.txt r.txt --mode 755 --force": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "local_path": "<root>/work/in.txt",
+            "mode": 493,
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "push in.txt r.txt --mode 77777": {
+      "exit": 1,
+      "requests": []
+    },
+    "push in.txt r.txt --mode 888": {
+      "exit": 1,
+      "requests": []
+    },
+    "push in.txt r.txt --no-progress": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "local_path": "<root>/work/in.txt",
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "push in.txt r.txt --overwrite": {
+      "exit": 2,
+      "requests": []
+    },
+    "push in.txt r.txt --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "local_path": "<root>/work/in.txt",
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "push missing.txt r.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "push",
+          "params": {
+            "create_only": false,
+            "local_path": "<root>/work/missing.txt",
+            "rel_path": "r.txt"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "read": {
+      "exit": 2,
+      "requests": []
+    },
+    "read --json a.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": 1
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a b # one failed": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "read_files",
+          "params": {
+            "files": [
+              {
+                "path": "a"
+              },
+              {
+                "path": "b"
+              }
+            ]
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a b --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read_files",
+          "params": {
+            "files": [
+              {
+                "path": "a"
+              },
+              {
+                "path": "b"
+              }
+            ]
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a b --json # one failed": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "read_files",
+          "params": {
+            "files": [
+              {
+                "path": "a"
+              },
+              {
+                "path": "b"
+              }
+            ]
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a b --tail-lines 5": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.log --tail-bytes 0": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.log --tail-bytes 4096 --max-chars 200 # tail": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "max_chars": 200,
+            "rel_path": "a.log",
+            "tail_bytes": 4096
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.log --tail-bytes 5 --end-line 1": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.log --tail-lines -3": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.log --tail-lines 0": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.log --tail-lines 20 # tail": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.log",
+            "tail_lines": 20
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.log --tail-lines 5 --start-line 1": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.log --tail-lines 5 --tail-bytes 5": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.log --tail-lines 5 -n": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": 1
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt # long line": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": 1
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt --end-line --json": {
+      "exit": 2,
+      "requests": []
+    },
+    "read a.txt --max-chars 500": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "max_chars": 500,
+            "rel_path": "a.txt",
+            "start_line": 1
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt --max-chars 99": {
+      "exit": 1,
+      "requests": []
+    },
+    "read a.txt --start-line": {
+      "exit": 2,
+      "requests": []
+    },
+    "read a.txt --start-line -5": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": -5
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt --start-line 0": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": 0
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt --start-line 10 --end-line 20": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "end_line": 20,
+            "rel_path": "a.txt",
+            "start_line": 10
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt --start-line 9 # past end": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": 9
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt -n": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": 1
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt -n --start-line 9 # truncated": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read",
+          "params": {
+            "rel_path": "a.txt",
+            "start_line": 9
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt b c.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read_files",
+          "params": {
+            "files": [
+              {
+                "path": "a.txt"
+              },
+              {
+                "path": "b c.txt"
+              }
+            ]
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "read a.txt b c.txt -n --start-line 3 --end-line 9 --max-chars 1000": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "read_files",
+          "params": {
+            "files": [
+              {
+                "end_line": 9,
+                "path": "a.txt",
+                "start_line": 3
+              },
+              {
+                "end_line": 9,
+                "path": "b c.txt",
+                "start_line": 3
+              }
+            ],
+            "max_chars": 1000
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search": {
+      "exit": 1,
+      "requests": []
+    },
+    "search ": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -- -a -b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "-a",
+            "regex": false,
+            "sub_path": "-b"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search --json a": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search --pattern=-C src": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "-C",
+            "regex": false,
+            "sub_path": "src"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -Ei a|b src": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": true,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a|b",
+            "regex": true,
+            "sub_path": "src"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -Eie a|b src": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": true,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a|b",
+            "regex": true,
+            "sub_path": "src"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -Ex a": {
+      "exit": 2,
+      "requests": []
+    },
+    "search -E中 a": {
+      "exit": 2,
+      "requests": []
+    },
+    "search -e": {
+      "exit": 2,
+      "requests": []
+    },
+    "search -e  src": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "",
+            "regex": false,
+            "sub_path": "src"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -e --json": {
+      "exit": 2,
+      "requests": []
+    },
+    "search -e --needle src docs": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "paths": [
+              "src",
+              "docs"
+            ],
+            "pattern": "--needle",
+            "regex": false
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -e -C": {
+      "exit": 2,
+      "requests": []
+    },
+    "search -e -Cfoo": {
+      "exit": 2,
+      "requests": []
+    },
+    "search -e -needle src": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "-needle",
+            "regex": false,
+            "sub_path": "src"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -e x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "x",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -eneedle": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "needle",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -g*.py x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "globs": [
+              "*.py"
+            ],
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "x",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -hE": {
+      "exit": 0,
+      "requests": []
+    },
+    "search -iE a|b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": true,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a|b",
+            "regex": true,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search -ie x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": true,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "x",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a # failed": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a # no exit code": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a # none": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a # output limit": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a # timeout": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a --glob=*.go": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "globs": [
+              "*.go"
+            ],
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a --json # failed": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a --max-results": {
+      "exit": 2,
+      "requests": []
+    },
+    "search a --max-results 1.5": {
+      "exit": 2,
+      "requests": []
+    },
+    "search a --regex --ignore-case --include-hidden --max-results 7": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": true,
+            "include_hidden": true,
+            "max_results": 7,
+            "pattern": "a",
+            "regex": true,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a -g *.py -g !*_test.py": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "globs": [
+              "*.py",
+              "!*_test.py"
+            ],
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search a -g -x*": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "globs": [
+              "-x*"
+            ],
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "a",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search needle": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "needle",
+            "regex": false,
+            "sub_path": "."
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search needle src": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "pattern": "needle",
+            "regex": false,
+            "sub_path": "src"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "search needle src docs": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "search",
+          "params": {
+            "ignore_case": false,
+            "include_hidden": false,
+            "max_results": 50,
+            "paths": [
+              "src",
+              "docs"
+            ],
+            "pattern": "needle",
+            "regex": false
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "skill": {
+      "exit": 2,
+      "requests": []
+    },
+    "skill install -g --project": {
+      "exit": 2,
+      "requests": []
+    },
+    "skill status --force": {
+      "exit": 2,
+      "requests": []
+    },
+    "skill status --project a --dir b": {
+      "exit": 2,
+      "requests": []
+    },
+    "stat": {
+      "exit": 2,
+      "requests": []
+    },
+    "stat --no-sha256 a.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "stat",
+          "params": {
+            "include_sha256": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "stat a b": {
+      "exit": 2,
+      "requests": []
+    },
+    "stat a.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "stat",
+          "params": {
+            "include_sha256": true,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "stat a.txt --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "stat",
+          "params": {
+            "include_sha256": true,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "stat x # auth": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "stat",
+          "params": {
+            "include_sha256": true,
+            "rel_path": "x"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "stat x # directory": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "stat",
+          "params": {
+            "include_sha256": true,
+            "rel_path": "x"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "stat x # not found": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "stat",
+          "params": {
+            "include_sha256": true,
+            "rel_path": "x"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "stat x --json # not found": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "stat",
+          "params": {
+            "include_sha256": true,
+            "rel_path": "x"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "sudo": {
+      "exit": 1,
+      "requests": []
+    },
+    "sudo --": {
+      "exit": 1,
+      "requests": []
+    },
+    "sudo -- /bin/false # approval": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/bin/false"
+            ],
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sudo -- /bin/false # exit 4": {
+      "exit": 4,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/bin/false"
+            ],
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sudo -- /bin/id # disabled": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/bin/id"
+            ],
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sudo -- /usr/bin/id -u": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/usr/bin/id",
+              "-u"
+            ],
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sudo --cwd /etc --timeout 60 -- /bin/ls a b": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/bin/ls",
+              "a b"
+            ],
+            "cwd": "/etc",
+            "timeout": 60
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sudo --json -- /usr/bin/id # JSON has no events": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/usr/bin/id"
+            ],
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "sudo --shell id": {
+      "exit": 2,
+      "requests": []
+    },
+    "sudo --timeout x /bin/id": {
+      "exit": 2,
+      "requests": []
+    },
+    "sudo /usr/bin/id -u": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sudo",
+          "params": {
+            "argv": [
+              "/usr/bin/id",
+              "-u"
+            ],
+            "cwd": ".",
+            "timeout": 30
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sync   dist": {
+      "exit": 1,
+      "requests": []
+    },
+    "sync src": {
+      "exit": 2,
+      "requests": []
+    },
+    "sync src dist": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sync",
+          "params": {
+            "concurrency": 4,
+            "delete": false,
+            "dry_run": false,
+            "local_dir": "<root>/work/src",
+            "rel_path": "dist"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sync src dist --chown": {
+      "exit": 2,
+      "requests": []
+    },
+    "sync src dist --chown :web": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sync",
+          "params": {
+            "chown": ":web",
+            "concurrency": 4,
+            "delete": false,
+            "dry_run": false,
+            "local_dir": "<root>/work/src",
+            "rel_path": "dist"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sync src dist --concurrency 0": {
+      "exit": 1,
+      "requests": []
+    },
+    "sync src dist --concurrency 17": {
+      "exit": 1,
+      "requests": []
+    },
+    "sync src dist --concurrency x": {
+      "exit": 2,
+      "requests": []
+    },
+    "sync src dist --delete --dry-run --exclude *.map --exclude node_modules --chown www:www --mode 644 --concurrency 8 --no-progress --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sync",
+          "params": {
+            "chown": "www:www",
+            "concurrency": 8,
+            "delete": true,
+            "dry_run": true,
+            "excludes": [
+              "*.map",
+              "node_modules"
+            ],
+            "local_dir": "<root>/work/src",
+            "mode": 420,
+            "rel_path": "dist"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "sync src dist --dry-run # dry run": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sync",
+          "params": {
+            "concurrency": 4,
+            "delete": false,
+            "dry_run": true,
+            "local_dir": "<root>/work/src",
+            "rel_path": "dist"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sync src dist --exclude -x": {
+      "exit": 2,
+      "requests": []
+    },
+    "sync src dist --exclude=-x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sync",
+          "params": {
+            "concurrency": 4,
+            "delete": false,
+            "dry_run": false,
+            "excludes": [
+              "-x"
+            ],
+            "local_dir": "<root>/work/src",
+            "rel_path": "dist"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sync src dist --mode 9": {
+      "exit": 1,
+      "requests": []
+    },
+    "sync src dist --progress # files": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "sync",
+          "params": {
+            "concurrency": 4,
+            "delete": false,
+            "dry_run": false,
+            "local_dir": "<root>/work/src",
+            "rel_path": "dist"
+          },
+          "project_dir": "<root>/work",
+          "events": true
+        }
+      ]
+    },
+    "sync src dist --progress --no-progress": {
+      "exit": 2,
+      "requests": []
+    },
+    "uninstall x": {
+      "exit": 2,
+      "requests": []
+    },
+    "update --force --check": {
+      "exit": 1,
+      "requests": []
+    },
+    "update --force --no-skill": {
+      "exit": 1,
+      "requests": []
+    },
+    "update --with-skill --no-skill": {
+      "exit": 2,
+      "requests": []
+    },
+    "version": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.status",
+          "params": {}
+        }
+      ]
+    },
+    "version --env-file x": {
+      "exit": 2,
+      "requests": []
+    },
+    "version --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "daemon.status",
+          "params": {}
+        }
+      ]
+    },
+    "write --content x": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content ": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --content --": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content --flag": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "--flag",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --content --json": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content --sha256": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content -x": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "-x",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --content x # conflict": {
+      "exit": 1,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "x",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --content x --create-only --json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "x",
+            "create_only": true,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --content x --create-only --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content x --overwrite": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content x --sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "x",
+            "create_only": false,
+            "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --content x --stdin": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content 你好 <b>\n": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "你好 <b>\n",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --content-b64 eA==": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --content=--json": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "--json",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --from-file": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --from-file --create-only": {
+      "exit": 2,
+      "requests": []
+    },
+    "write a.txt --from-file bad.bin": {
+      "exit": 1,
+      "requests": []
+    },
+    "write a.txt --from-file in.txt": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "﻿内容 $x\r\n第二行\n",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --from-file missing.txt": {
+      "exit": 1,
+      "requests": []
+    },
+    "write a.txt --stdin # BOM and CRLF": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "一\r\n二\n",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --stdin # empty": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --stdin # invalid UTF-8": {
+      "exit": 1,
+      "requests": []
+    },
+    "write a.txt --stdin-b64 # BOM before payload": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "x",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --stdin-b64 # empty": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --stdin-b64 # exact": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "﻿一\r\n",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    },
+    "write a.txt --stdin-b64 # invalid": {
+      "exit": 1,
+      "requests": []
+    },
+    "write a.txt --stdin-b64 # no padding": {
+      "exit": 1,
+      "requests": []
+    },
+    "write a.txt --stdin-b64 # not ASCII": {
+      "exit": 1,
+      "requests": []
+    },
+    "write a.txt --stdin-b64 # not UTF-8": {
+      "exit": 1,
+      "requests": []
+    },
+    "write a.txt --stdin-b64 # wrapped": {
+      "exit": 0,
+      "requests": [
+        {
+          "action": "write",
+          "params": {
+            "content": "hello",
+            "create_only": false,
+            "rel_path": "a.txt"
+          },
+          "project_dir": "<root>/work"
+        }
+      ]
+    }
+  }
+}
