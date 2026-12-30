@@ -1,9 +1,9 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：M5 开发与全量自动化/隔离实机验收已完成；待用户确认版本号、归档 tag、切换 `main` 及本机启动器/全局 Skill 更新
-分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
-参考基线提交：`573afd5`（Python `v0.9.2`）
-目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
+状态：已完成（`main` 已切换至 Go `0.10.0`，Python 最终版 `573afd5` 已打 `v0.9.2-python` 归档 tag）
+分支：`main`（原开发分支 `rewrite/go`）
+参考基线提交：`573afd5`（Python `v0.9.2`，归档 tag `v0.9.2-python`）
+当前版本：`0.10.0`
 
 ## 1. 重构目标与边界
 
@@ -145,7 +145,7 @@
 | **M3b** | 已完成 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
 | **M4a** | 已完成 | `internal/backend/wsl` 完整实现（`wsl.exe` 全部契约 + 常驻 `wsl_fs.py` RPC + 异常破坏重建） | 本机 WSL2 端到端集成测试全绿（含 SIGKILL 杀 `wsl_fs.py` 后只读重连、DrvFs 语义、WSL sync 并发=1） |
 | **M4b** | 已完成 | `internal/ops/sudo.go`（逐字节门控 + `config.toml` 热加载）+ `internal/sudoprompt` 完整 Win32 审批弹窗 | 第 4 节第 7/8 条全过；真机交互桌面审批 + WSL 隔离 SSH `sudo` 端到端测试通过 |
-| **M5** | 开发完成，待切换 | 自管理命令（`init`/`skill`/`config`/`install`/`update`）、三平台 GitHub Releases 打包与校验文件流水线、双壳全量回归、文档与模板同步、切换 `main` | 干净 Windows 环境安装演练 + 旧 Python Daemon 共存平滑切换 + 模板预算校验全绿；经用户确认后打 `v0.9.2-python` 归档 tag 并切换 `main` |
+| **M5** | 已完成 | 自管理命令（`init`/`skill`/`config`/`install`/`update`）、三平台 GitHub Releases 打包与校验文件流水线、双壳全量回归、文档与模板同步、切换 `main` | 全量硬门槛、双壳实测、隔离安装/切换演练与模板预算校验全绿；已打 `v0.9.2-python` 归档 tag、定版 `0.10.0` 并切换 `main` |
 
 ## 6. 双版本对照与防漂移机制
 

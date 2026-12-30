@@ -1,4 +1,4 @@
-# 项目规则（ghosthand - Go 重构分支）
+# 项目规则（ghosthand）
 
 ## 文档加载与适用范围
 - 本文件是项目通用规则，纳入版本控制，不绑定特定机器、绝对路径、Agent 宿主、CLI 或技能。
@@ -22,7 +22,7 @@
 - 开发期运行态隔离：本机联调 Go 二进制时须使用临时 `GHOSTHAND_STATE_DIR`（避免干扰日常运行的 Python Daemon），切勿覆盖本机已安装的全局 Skill 或 Python 启动器，除非进入最终切换阶段并经用户确认。
 
 ## 版本号与 Go 静态检查规范
-- 版本号单一事实来源为 `internal/version/version.go`（`Version`，遵循 `0.x.y` 语义化版本；重构期为 `0.10.0-dev`）。
+- 版本号单一事实来源为 `internal/version/version.go`（`Version`，遵循 `0.x.y` 语义化版本）。
 - 升次版本 `0.(x+1).0`：新增面向用户的 CLI 子命令/重要选项、显著能力、默认行为变更或 Skill 结构变更；升修订号 `0.x.(y+1)`：Bug/兼容性修复或小幅打磨；不升版本号：纯内部重构、仅补测试、文档/注释微调或同一交付内的 WIP 提交；升主版本 `1.0.0` 须经用户明确确认。
 - Go 校验基线：
   - 每次改动必跑：`gofmt` 检查、`go vet ./...`、`CGO_ENABLED=0 go test ./...`

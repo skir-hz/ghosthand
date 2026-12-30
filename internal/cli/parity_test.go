@@ -563,15 +563,19 @@ func comparePrinted(t *testing.T, c parityCase, got, want outcome) {
 	}
 }
 
-// findPython locates the baseline virtual environment in the sibling checkout, or returns "".
+// findPython locates the baseline virtual environment in a sibling Python checkout, or returns "".
 func findPython() string {
 	if runtime.GOOS != "windows" {
 		return ""
 	}
-	path, err := filepath.Abs("../../../ghosthand/.venv/Scripts/python.exe")
+	base, err := filepath.Abs("../../../ghosthand")
 	if err != nil {
 		return ""
 	}
+	if _, err := os.Stat(filepath.Join(base, "ghosthand", "cli.py")); err != nil {
+		return ""
+	}
+	path := filepath.Join(base, ".venv", "Scripts", "python.exe")
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
