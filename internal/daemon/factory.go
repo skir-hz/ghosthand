@@ -67,6 +67,13 @@ func (s *projectSession) Call(ctx context.Context, action string, args Args) (an
 		})
 	case "pull":
 		return s.project.Pull(ctx, args["rel_path"].(string), args["local_path"].(string), args["force"].(bool))
+	case "sync":
+		excludes, _ := args["excludes"].([]string)
+		return s.project.Sync(ctx, ops.SyncRequest{
+			LocalDir: args["local_dir"].(string), Path: args["rel_path"].(string),
+			Delete: args["delete"].(bool), DryRun: args["dry_run"].(bool), Excludes: excludes,
+			Chown: args.optionalString("chown"), Mode: args.optionalInt("mode"), Concurrency: args["concurrency"].(int),
+		})
 	case "exec":
 		return s.project.Exec(ctx, ops.ExecRequest{
 			Command: args["command"].(string), CWD: args["cwd"].(string), Timeout: args["timeout"].(int),

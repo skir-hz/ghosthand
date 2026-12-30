@@ -1,7 +1,13 @@
 package ops
 
 import (
+	"compress/zlib"
+	"encoding/base64"
+	"io"
+	"strings"
 	"testing"
+
+	"github.com/skir-hz/ghosthand/internal/embedassets"
 )
 
 func TestGoldenReadOnlyCommands(t *testing.T) {
@@ -82,5 +88,70 @@ func TestGoldenTruncateMatchText(t *testing.T) {
 		if got := newMatchWindow(tc.Pattern, tc.Regex, tc.IgnoreCase).truncate(tc.Text, tc.PartialEOF); got != tc.Expected {
 			t.Errorf("%s:\n got %q\nwant %q", tc.Name, got, tc.Expected)
 		}
+	}
+}
+
+func TestGoldenSyncCommands(t *testing.T) {
+	var cases struct {
+		Manifest []struct {
+			TargetDir string `json:"target_dir"`
+			CleanPath string `json:"clean_path"`
+			Files     map[string]int64
+			Command   string
+			Stdin     string
+		} `json:"sync_manifest"`
+		Chown []struct {
+			Owner     string
+			CleanPath string `json:"clean_path"`
+			Paths     []string
+			Command   string
+			Stdin     string
+		} `json:"sync_chown"`
+		Bundle []struct {
+			TargetDir string `json:"target_dir"`
+			CleanPath string `json:"clean_path"`
+			Chown     *string
+			Mode      *int
+			Payload   string
+			Command   string
+		} `json:"sync_bundle"`
+	}
+	loadGolden(t, "remote_commands.json", &cases)
+	if len(cases.Manifest) != 2 || len(cases.Chown) != 2 || len(cases.Bundle) != 3 {
+		t.Fatal("golden cases are missing")
+	}
+	check := func(got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("\n got %s\nwant %s", got, want)
+		}
+	}
+	for _, tc := range cases.Manifest {
+		files := map[string]*syncFile{}
+		for name, size := range tc.Files {
+			files[name] = &syncFile{size: size}
+		}
+		stdin, err := syncManifestInput(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(buildSyncManifestCommand(tc.TargetDir, tc.CleanPath), tc.Command)
+		check(stdin, tc.Stdin)
+	}
+	for _, tc := range cases.Chown {
+		check(buildSyncChownCommand(tc.Owner, tc.CleanPath), tc.Command)
+		check(string(syncChownInput(tc.Paths)), tc.Stdin)
+	}
+	for _, tc := range cases.Bundle {
+		check(buildSyncStreamCommand(tc.Payload, tc.TargetDir, tc.CleanPath, tc.Chown, tc.Mode), tc.Command)
+	}
+
+	unpacked, err := zlib.NewReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(syncReceiver())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := io.ReadAll(unpacked)
+	if err != nil || string(source) != embedassets.MustScript("linux_sync.py") {
+		t.Errorf("the receiver does not survive packing: %v", err)
 	}
 }

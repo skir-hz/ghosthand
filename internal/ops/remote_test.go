@@ -33,6 +33,8 @@ type remote struct {
 	exec   func(cmd *sshtest.Command) int // Runs after the handshake.
 	cancel func(cmd *sshtest.Command) int // Ends a process group.
 	job    func(cmd *sshtest.Command) int // Runs the job helper.
+	// Steps of a sync.
+	manifest, bundle, chown func(cmd *sshtest.Command) int
 }
 
 func newRemote(t *testing.T, change func(*config.Settings)) *remote {
@@ -49,6 +51,12 @@ func newRemote(t *testing.T, change func(*config.Settings)) *remote {
 				return 125
 			}
 			answer = r.search
+		case strings.Contains(cmd.Line, "zlib.decompress("):
+			answer = r.bundle
+		case strings.Contains(cmd.Line, "xargs -0 chown"):
+			answer = r.chown
+		case strings.Contains(cmd.Line, "exec(base64.b64decode("):
+			answer = r.manifest
 		case strings.Contains(cmd.Line, "sha256sum"), strings.Contains(cmd.Line, "GH_USER="):
 			answer = r.stat
 		case cmd.Line == jobHelperCommand():

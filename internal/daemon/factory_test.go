@@ -83,14 +83,14 @@ func TestReadOnlyActionsOverSSH(t *testing.T) {
 		t.Errorf("%d connections, want a shared one", server.Accepted())
 	}
 	for action, params := range validParams {
-		want := errs.NotImplemented
+		var want string
 		switch action {
 		case "info", "ls", "stat", "search", "read", "read_files", "write", "patch", "push", "pull",
 			"exec", "job_start", "job_list", "job_prune":
 			continue
 		case "output":
 			want = errs.OutputNotFound
-		case "job_status", "job_kill":
+		case "job_status", "job_kill", "sync": // Invalid job ID or local directory.
 			want = errs.InvalidArgument
 		case "sudo":
 			want = errs.SudoDisabled
@@ -456,5 +456,89 @@ func TestDisconnectDuringCommand(t *testing.T) {
 	eventually(t, "the job requests to end", func() bool { return h.status().ActiveRequests == 0 })
 	if completed.Load() != 3 {
 		t.Errorf("%d helpers completed, want 3", completed.Load())
+	}
+}
+
+func TestSyncOverIPC(t *testing.T) {
+	h, server := newRemoteHarness(t, func(*sshtest.Command) int { return 1 })
+	local := t.TempDir()
+	writeFile(t, filepath.Join(local, "new"), "new")
+	writeFile(t, filepath.Join(local, "skip.map"), "x")
+	server.FS.File("/srv/app/dist/old", "x")
+	params := obj{"local_dir": local, "rel_path": "dist", "delete": true, "dry_run": true, "excludes": []string{"*.map"}, "mode": 0o600, "concurrency": 2}
+	const lists = `,"created":["new"],"updated":[],"deleted":["old"],"deleted_dirs":[],"unchanged_count":0,"skipped_symlinks":0,`
+	got := h.request("sync", params, nil)
+	if got.code() != "" || !strings.Contains(string(got.Result), `"dry_run":true,"delete":true`+lists+`"bytes_transferred":0,"files_transferred":0,"transfer_mode":"none"`) {
+		t.Fatalf("dry run: %+v, %s", got.Error, got.Result)
+	}
+	if len(server.FS.Changes()) != 0 {
+		t.Errorf("a dry run changed %q", server.FS.Changes())
+	}
+	params["dry_run"] = false
+	got = h.request("sync", params, nil)
+	if got.code() != "" || !strings.Contains(string(got.Result), `"dry_run":false,"delete":true`+lists+`"bytes_transferred":3,"files_transferred":1,"transfer_mode":"sftp"`) {
+		t.Fatalf("sync: %+v, %s", got.Error, got.Result)
+	}
+	if node := server.FS.Get("/srv/app/dist/new"); node == nil || node.Mode != 0o600 || server.FS.Get("/srv/app/dist/old") != nil {
+		t.Errorf("%+v", node)
+	}
+	params["chown"] = "www"
+	if got = h.request("sync", params, nil); got.code() != errs.IOError || got.Error.Details["path"] != "/srv/app/dist" {
+		t.Errorf("the owner is not used: %+v", got.Error)
+	}
+}
+
+// TestDisconnectDuringSync checks that only a dry run ends when nobody waits for it anymore.
+func TestDisconnectDuringSync(t *testing.T) {
+	started, release, closed := make(chan struct{}, 10), make(chan struct{}), make(chan struct{}, 10)
+	var manifests atomic.Int32
+	h, server := newRemoteHarness(t, func(cmd *sshtest.Command) int {
+		if strings.Contains(cmd.Line, "zlib") {
+			return 127 // Continue with SFTP.
+		}
+		manifests.Add(1)
+		started <- struct{}{}
+		select {
+		case <-cmd.Closed:
+			closed <- struct{}{}
+			return sshtest.NoStatus
+		case <-release:
+			return 1
+		}
+	})
+	local := t.TempDir()
+	writeFile(t, filepath.Join(local, "a"), "a")
+	writeFile(t, filepath.Join(local, "b"), "b")
+	server.FS.File("/srv/app/dist/old", "x")
+	params := obj{"local_dir": local, "rel_path": "dist", "delete": true, "dry_run": true}
+
+	c := h.start("sync", params, nil)
+	<-started
+	_ = c.conn.Close()
+	select {
+	case <-closed: // The helper does not go on either.
+	case <-time.After(testTimeout):
+		t.Fatal("the dry run was not canceled")
+	}
+	eventually(t, "the dry run to end", func() bool { return h.status().ActiveRequests == 0 })
+	if len(server.FS.Changes()) != 0 || manifests.Load() != 1 {
+		t.Errorf("%q, %d attempts", server.FS.Changes(), manifests.Load())
+	}
+
+	params["dry_run"] = false
+	c = h.start("sync", params, nil)
+	<-started
+	_ = c.conn.Close()
+	time.Sleep(100 * time.Millisecond) // Enough to notice the disconnect.
+	if h.status().ActiveRequests != 1 || len(closed) != 0 {
+		t.Error("the sync ended early")
+	}
+	close(release)
+	eventually(t, "the sync to end", func() bool { return h.status().ActiveRequests == 0 })
+	if server.FS.Get("/srv/app/dist/a") == nil || server.FS.Get("/srv/app/dist/b") == nil || server.FS.Get("/srv/app/dist/old") != nil {
+		t.Errorf("the sync was not completed: %q", server.FS.Changes())
+	}
+	if manifests.Load() != 2 || server.Accepted() != 1 {
+		t.Errorf("%d attempts on %d connections", manifests.Load(), server.Accepted())
 	}
 }

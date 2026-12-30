@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -105,6 +106,20 @@ func (f *FS) Filecmd(r *sftp.Request) error {
 				delete(f.nodes, name)
 			}
 			return "", err
+		})
+	case "Rmdir":
+		return f.change(Rmdir, r.Filepath, func() (string, error) {
+			name, node, err := f.existing(r.Filepath, false)
+			if err != nil {
+				return "", err
+			}
+			for child := range f.nodes {
+				if path.Dir(child) == name && child != name || !node.Mode.IsDir() {
+					return "", Failure // SFTP v3 has no code for a directory that is not empty.
+				}
+			}
+			delete(f.nodes, name)
+			return "", nil
 		})
 	case "Rename":
 		return f.move(Rename, r, true, false)

@@ -42,6 +42,9 @@ type Server struct {
 	FS         *FS
 	// Exec runs one command and returns its exit status. It must be set before the first command.
 	Exec func(cmd *Command) int
+	// RealFiles makes SFTP serve the files of this machine instead of FS. It must be set before the first
+	// connection.
+	RealFiles bool
 
 	accepted atomic.Int32
 	mu       sync.Mutex
@@ -155,7 +158,7 @@ func (s *Server) session(request ssh.NewChannel) {
 		case request.Type == "subsystem" && payload.Value == "sftp":
 			_ = request.Reply(true, nil)
 			go func() {
-				_ = sftp.NewRequestServer(channel, s.FS.Handlers()).Serve()
+				s.serveFiles(channel)
 				_ = channel.Close()
 			}()
 		case request.Type == "exec":
@@ -167,6 +170,16 @@ func (s *Server) session(request ssh.NewChannel) {
 		default:
 			_ = request.Reply(false, nil)
 		}
+	}
+}
+
+func (s *Server) serveFiles(channel ssh.Channel) {
+	if !s.RealFiles {
+		_ = sftp.NewRequestServer(channel, s.FS.Handlers()).Serve()
+		return
+	}
+	if server, err := sftp.NewServer(channel); err == nil {
+		_ = server.Serve()
 	}
 }
 

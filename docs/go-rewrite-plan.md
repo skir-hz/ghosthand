@@ -1,6 +1,6 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：M3a 已完成并验收通过，待进入 M3b
+状态：M3b 已完成并验收通过，待进入 M4a
 分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
 参考基线提交：`573afd5`（Python `v0.9.2`）
 目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
@@ -64,7 +64,7 @@
 | `remote_files.py` + `unified_diff.py` | `internal/ops`（`files.go`、`stat.go`、`read.go`、`lines.go`、`tail.go`、`paths.go` 等） | `ls`/`stat`/`read`（批量+tail）/`write`/`patch`/`pull`/`push` 与路径边界 |
 | `remote_exec.py`（`search` 部分） | `internal/ops/search.go` + `search_command.go` + `glob.go` | 远端 rg/git grep/grep 命令生成、输出解析与 glob 判定 |
 | `remote_jobs.py` | `internal/ops/jobs.go` | 对接嵌入 `linux_job.py`，实现 `job start/status/kill/list/prune` |
-| `remote_sync.py` + `sync_stream.py` | `internal/ops/sync.go` | Go 多核本地扫描哈希 + 远端 manifest + 嵌入 `linux_sync.py` 单通道二进制帧流式推送 + SFTP 回退 |
+| `remote_sync.py` + `sync_stream.py` | `internal/ops/sync.go` + `sync_glob.go` + `sync_local.go` + `sync_target.go` + `sync_remote.go` + `sync_stream.go` | Go 多核本地扫描哈希 + 远端 manifest + 嵌入 `linux_sync.py` 单通道二进制帧流式推送 + SFTP 回退 |
 | `sudo.py` + `sudo_prompt.py` | `internal/ops/sudo.go` + `internal/sudoprompt` | 远端逐字节门控握手 + Windows 纯 Win32 API 独立审批子进程 |
 | `cli.py` | `internal/cli` | `pflag` 完整命令树、PowerShell 5.1/7 正交输入、文本/JSON 渲染与退出码 |
 | `init.py` + `skill.py` + `install.py` + `update.py` | `internal/manage` | `init`/`skill`/`config`/`version` 与精简版单二进制 `install`/`update` |
@@ -142,7 +142,7 @@
 | **M2a** | 已完成 | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
 | **M2b** | 已完成 | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
 | **M3a** | 已完成 | 对外命令：`exec`、`output` 分页持久化、`job start/status/kill/list/prune` | 大输出截断续读、脱敏、超时 `process_state` 与 `job` 全生命周期测试全绿 |
-| **M3b** | 待开始 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
+| **M3b** | 已完成 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
 | **M4a** | 待开始 | `internal/backend/wsl` 完整实现（`wsl.exe` 全部契约 + 常驻 `wsl_fs.py` RPC + 异常破坏重建） | 本机 WSL2 端到端集成测试全绿（含 SIGKILL 杀 `wsl_fs.py` 后只读重连、DrvFs 语义、WSL sync 并发=1） |
 | **M4b** | 待开始 | `internal/ops/sudo.go`（逐字节门控 + `config.toml` 热加载）+ `internal/sudoprompt` 完整 Win32 审批弹窗 | 第 4 节第 7/8 条全过；真机交互桌面审批 + WSL 隔离 SSH `sudo` 端到端测试通过 |
 | **M5** | 待开始 | 自管理命令（`init`/`skill`/`config`/`install`/`update`）、三平台 GitHub Releases 打包与校验文件流水线、双壳全量回归、文档与模板同步、切换 `main` | 干净 Windows 环境安装演练 + 旧 Python Daemon 共存平滑切换 + 模板预算校验全绿；经用户确认后打 `v0.9.2-python` 归档 tag 并切换 `main` |
@@ -178,12 +178,13 @@
 | D-11 | `ls` 排序 | 按 `casefold` 排序 | 按 `strings.ToLower` 排序 | 仅 `ß` 等少数字符的先后不同，不为此引入 `x/text` |
 | D-12 | `patch` 缺失单级父目录与 `pull` 本地防护 | OpenSSH SFTP 下 `realpath` 容忍末级缺失，导致 `patch` 缺失 1 级父目录误报 `SHA256_CONFLICT`（2 级缺失及 WSL 报 `PATH_NOT_FOUND`）；`pull` 自动目标名未拦截 Windows 保留设备名，且 `--force` 替换未重试短暂共享占用 | `patch` 在全部后端与缺失层级统一报 `PATH_NOT_FOUND`；`pull` 目录自动目标名拒绝 Windows 设备名（如 `NUL`），`--force` 在 Windows 对短暂共享冲突做 ~0.5s 重试 | 消除 OpenSSH 后端特有分歧并增强 Windows 稳定性 |
 | D-13 | 输出缓存目录 | 缓存目录为符号链接或 junction 时不落盘 | Windows 上缓存目录为任意重解析点时均不落盘，退化为仅内存缓存 | 重解析点判定从严且实现更简单 |
+| D-14 | `sync` 流式收尾与本地非 UTF-8 文件名 | 流式收到 `DONE` 且文件数一致时放行 `returncode is None` 及 `wait_closed()` 超时；本地非 UTF-8 文件名依赖 PEP 383 `surrogateescape` 流转 | 流式 `DONE` 后缺失退出码或关闭超时按错误处理；本地非 UTF-8 文件名显式报 `INVALID_ARGUMENT` | 落实第 3.2(7) 条“缺失退出码绝不当作 0”约束，避免 JSON 静默替换 `U+FFFD` 损坏远端文件名 |
 
 ## 8. 待评估优化池（基于实测事实决策，不抢跑）
 
 - [ ] 优化 `BurntSushi/toml` 包 `init()` 在 Windows 上查询系统时区带来的 ~15–18ms 冷启动开销（M0b 实测 `-V` 中位 ~23ms、裸 Go 可执行文件 ~5.7ms；暂维持依赖白名单，后续按需评估轻量化 TOML 解析）。
 
-- [ ] 流式 `sync` 增加可选压缩（Go `gzip`/`zstd` + `linux_sync.py` 可选解压，自动跳过已压缩后缀），在 M3b 实测高 RTT 收益后决定。
+- [ ] 流式 `sync` 增加可选压缩（Go `compress/zlib` + `linux_sync.py` 标准库 `zlib` 可选解压，自动跳过已压缩后缀；无需引入 `zstd` 依赖）。M3b 双机实测：高 RTT `<target-a>` 下未压缩流式 `sync` 已显著快于 Python 基线（4 MiB 可压缩 1729ms vs 2375ms = `1.37x`、4 MiB 不可压缩 1770ms / 2.26 MiB/s vs 2359ms / 1.70 MiB/s = `1.33x`、80×10KiB 小文件 2050ms vs 2172ms = `1.06x`）；由于高 RTT 下 4 文件流式协议固定握手/往返开销约 1.3s，4 MiB 高压缩比文本加 `zlib-1` 预计从 1729ms 降至 ~1330ms（约省 23%，CPU 开销仅 17+6=23ms），而在低 RTT `<target-b>` 下 4 MiB 预计从 674ms 降至 ~340ms（~2.0x）。对 < 1–2 MiB 日常部署收益有限，对 >= 10 MiB 可压缩构建产物（如前端 `dist/`）收益显著；重构期暂保持 `linux_sync.py` 与 `573afd5` 逐字节一致，列为 M5 切换后的高优先二期优化。
 - [ ] `stat` 支持多路径批量查询（对齐 `read` 批量能力），减少 Agent 连续探查回合。
 - [x] M2b 实测高 RTT 下 `pull`/`push` 吞吐与 SSH 接收窗口（采用 6 槽位 × 256 KiB 并发 `WriteAt`/`ReadAt` 滑窗 + `UseConcurrentWrites(true)`；4 MiB 实测高 RTT `<target-a>` PUSH `1.64x`、PULL `1.18x` 于 Python 基线，低 RTT `<target-b>` PUSH `1.31x`、PULL 均打满主机下行带宽，暂无需进一步调参）。
 - [ ] 二期视觉打磨：为 Win32 `sudo` 审批弹窗补齐 DWM 深浅色主题与 Parsed/Raw 切换。

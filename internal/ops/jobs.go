@@ -392,7 +392,13 @@ func jobHelperInput(request map[string]any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Python decodes its input with the encoding of the remote locale, so everything has to be ASCII.
+	source := embedassets.MustScript("linux_job.py")
+	return fmt.Appendf(nil, "%d\n%s%s", utf8.RuneCountInString(source), source, escapeNonASCII(data)), nil
+}
+
+// escapeNonASCII keeps JSON readable for a Python that decodes its input with the encoding of the remote
+// locale.
+func escapeNonASCII(data []byte) string {
 	var ascii strings.Builder
 	for _, r := range string(data) {
 		if r < utf8.RuneSelf {
@@ -403,8 +409,7 @@ func jobHelperInput(request map[string]any) ([]byte, error) {
 			fmt.Fprintf(&ascii, `\u%04x`, unit)
 		}
 	}
-	source := embedassets.MustScript("linux_job.py")
-	return fmt.Appendf(nil, "%d\n%s%s", utf8.RuneCountInString(source), source, ascii.String()), nil
+	return ascii.String()
 }
 
 // runJobHelper runs linux_job.py on the target and decodes its answer into reply.

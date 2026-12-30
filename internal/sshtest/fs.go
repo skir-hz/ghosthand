@@ -32,6 +32,7 @@ const (
 	Chmod       = "chmod"
 	Chown       = "chown"
 	Mkdir       = "mkdir"
+	Rmdir       = "rmdir"
 	Remove      = "remove"
 	Rename      = "rename"
 	PosixRename = "posix-rename"
