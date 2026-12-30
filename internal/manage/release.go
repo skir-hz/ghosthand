@@ -143,6 +143,9 @@ func ParseChecksums(data []byte) (map[string]string, error) {
 // maxBinaryBytes bounds the size of the unpacked binary.
 const maxBinaryBytes = 256 << 20
 
+// maxTarPadding bounds the zeros after the end marker of a tar archive; tar pads to blocks of 10 KiB by default.
+const maxTarPadding = 1 << 20
+
 // extractBinary copies the only file of a release archive to dst. It rejects archives that contain
 // anything else, so no path from the archive is ever used.
 func extractBinary(archive io.ReaderAt, size int64, name, goos string, dst io.Writer) error {
@@ -200,6 +203,14 @@ func extractBinary(archive io.ReaderAt, size int64, name, goos string, dst io.Wr
 			return fmt.Errorf("cannot read %s: %w", name, err)
 		}
 		return fmt.Errorf("%s contains more than %s", name, want)
+	}
+	// tar stops at its end marker, but gzip only verifies its checksum at the end of the stream.
+	padding, err := io.Copy(io.Discard, io.LimitReader(unzipped, maxTarPadding+1))
+	if err != nil {
+		return fmt.Errorf("cannot read %s: %w", name, err)
+	}
+	if padding > maxTarPadding {
+		return fmt.Errorf("%s contains data after the end of the archive", name)
 	}
 	return nil
 }

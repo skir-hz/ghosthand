@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io/fs"
 	"strings"
 	"testing"
@@ -155,8 +156,23 @@ func TestExtractBinary(t *testing.T) {
 			}
 		}
 		if data := makeArchive(t, target.archive, good); target.goos == "linux" {
-			if _, err := extract(data[:len(data)-12]); err == nil {
-				t.Error("accepted a truncated archive")
+			// How many bytes the compressor needs for the end differs between Go versions.
+			for cut := 1; cut <= 24; cut++ {
+				if _, err := extract(data[:len(data)-cut]); err == nil {
+					t.Errorf("accepted an archive without its last %d bytes", cut)
+				}
+			}
+			damaged := bytes.Clone(data)
+			damaged[len(damaged)-8] ^= 1
+			if _, err := extract(damaged); !errors.Is(err, gzip.ErrChecksum) {
+				t.Errorf("wrong checksum: %v", err)
+			}
+			var padded bytes.Buffer
+			w := gzip.NewWriter(&padded)
+			_, _ = w.Write(make([]byte, maxTarPadding+1))
+			_ = w.Close()
+			if _, err := extract(append(bytes.Clone(data), padded.Bytes()...)); err == nil {
+				t.Error("accepted data after the end of the archive")
 			}
 			if _, err := extract(makeArchive(t, target.archive, archiveEntry{name: target.binary, link: "x"})); err == nil {
 				t.Error("accepted a hard link")
