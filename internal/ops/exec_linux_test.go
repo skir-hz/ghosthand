@@ -194,6 +194,11 @@ func TestLinuxExecRoundTrip(t *testing.T) {
 			if err != nil || !strings.HasPrefix(got.Stdout, "start\n中文\nstart\n") || !strings.HasSuffix(got.Stdout, "中文\nend\n") || got.Stderr != "" {
 				t.Errorf("%v, stdout ends with %q, stderr %q", err, got.Stdout[max(0, len(got.Stdout)-30):], got.Stderr)
 			}
+			const text = "\n  a\\\n\tb \\n $x 'q' \"\r\n\n中 "
+			got, err = e.Exec(t.Context(), ExecRequest{CWD: ".", Command: "\ncat <<'EOF'\n" + text + "\nEOF\ncat\n\n", Timeout: 20, Stdin: new("in\\put")})
+			if err != nil || got.Stdout != text+"\nin\\put" || got.Stderr != "" {
+				t.Errorf("the command must arrive unchanged: %v, %+v", err, got)
+			}
 			got, err = e.Exec(t.Context(), ExecRequest{CWD: ".", Command: "head -n 1", Timeout: 20, Stdin: &input})
 			if err != nil || *got.ExitCode != 0 || got.Stdout != "start\n" {
 				t.Errorf("a command that ignores most of its input must succeed: %v, %+v", err, got)
@@ -227,17 +232,22 @@ echo "[${GHOSTHAND_COMMAND-unset}] $#"
 	}
 }
 
-// TestLinuxExecNeedsTheWholeCommand cuts the connection while the command is being sent.
+// TestLinuxExecNeedsTheWholeCommand cuts the connection at every point while the command is being sent.
 func TestLinuxExecNeedsTheWholeCommand(t *testing.T) {
 	for name, searchPath := range launchers(t) {
-		root := t.TempDir()
-		cmd := (&localSession{path: searchPath}).shell(BuildExecCommand(root, ExecCommandOptions{}))
-		input := launchInput("echo > started\necho > \"$HOME/important\"")
-		cmd.Stdin = strings.NewReader(input[:len(input)-len(`/important"`)-1])
-		_ = cmd.Run()
-		if files, err := os.ReadDir(root); cmd.ProcessState.ExitCode() != 125 || err != nil || len(files) != 0 {
-			t.Errorf("%s: %v, %v, %v", name, cmd.ProcessState, files, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			input := launchInput("echo > a\necho > b")
+			for end := range len(input) {
+				cmd := (&localSession{path: searchPath}).shell(BuildExecCommand(root, ExecCommandOptions{}))
+				cmd.Stdin = strings.NewReader(input[:end])
+				_ = cmd.Run()
+				if files, err := os.ReadDir(root); cmd.ProcessState.ExitCode() != 125 || err != nil || len(files) != 0 {
+					t.Errorf("after %q: %v, %v, %v", input[:end], cmd.ProcessState, files, err)
+				}
+			}
+		})
 	}
 }
 

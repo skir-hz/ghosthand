@@ -90,7 +90,7 @@
 
 ## 5. 命令执行（`exec`）、分页缓存（`output`）与后台任务（`job`）
 
-- **Shell 与流行为**：`exec` 与 `job start` 均优先使用远端 POSIX 登录 Shell（`$SHELL` 基名属于 `sh`/`dash`/`bash`/`zsh`/`ash`/`ksh` 等受支持列表时启用，`fish`/`csh` 等非 POSIX Shell 自动回退 `/bin/sh`）。`exec` 支持 `util-linux setsid --wait` → `python3 -I` → BusyBox `setsid` 三级独立进程组回退（三者均不可用时拒绝启动报 `EXEC_START_FAILED`），超时/中断优先通过 `/proc`（回退 `ps`）与自适应 `sleep` 发 `TERM` -> `KILL` 回收，若清理未确认结束可能返回 `process_state=still_running` 或 `unknown`。默认分离 `stdout`/`stderr`（CLI 先刷 `stdout` 再写 `stderr`；Windows 下按原始 LF 输出不做 `\r\n` 转换）；`exec --merge-stderr` 在 PGID 握手后于远端合并 `2>&1`。
+- **Shell 与流行为**：`exec` 与 `job start` 均优先使用远端 POSIX 登录 Shell（`$SHELL` 基名属于 `sh`/`dash`/`bash`/`zsh`/`ash`/`ksh` 等受支持列表时启用，`fish`/`csh` 等非 POSIX Shell 自动回退 `/bin/sh`）。命令正文不出现在执行它的 Shell 的进程参数中，命令内 `pgrep -f`/`pkill -f` 不会匹配到自身；Shell 报错可能带 `eval:` 前缀。`exec` 支持 `util-linux setsid --wait` → `python3 -I` → BusyBox `setsid` 三级独立进程组回退（三者均不可用时拒绝启动报 `EXEC_START_FAILED`），超时/中断优先通过 `/proc`（回退 `ps`）与自适应 `sleep` 发 `TERM` -> `KILL` 回收，若清理未确认结束可能返回 `process_state=still_running` 或 `unknown`。默认分离 `stdout`/`stderr`（CLI 先刷 `stdout` 再写 `stderr`；Windows 下按原始 LF 输出不做 `\r\n` 转换）；`exec --merge-stderr` 在 PGID 握手后于远端合并 `2>&1`。
 - **截断句柄与落盘缓存（`output_id`）**：
   - 未截断且 `exit_code=0` 的 `exec` 保持纯原始 `stdout`；发生截断时在首行打印 `[truncated ... output_id=...]`，`output`/`job status` 也在正文前首行打印 `# ...` 分页头，避免外层终端尾部截断丢失句柄。
   - `ghosthand output <id> [--stream stderr] --omitted-only [--offset N] [--length 8000]` 仅分页读取中间省略段（按行边界对齐）。

@@ -98,7 +98,9 @@ def exercise(home: Path, source: str) -> None:
     assert not (home / ".ghosthand-jobs").exists()
     first = call(
         "start",
-        command="cat; pwd; echo started; for i in $(seq 120); do [ -f done ] && break; sleep .05; done; exit 17",
+        command="cat; pwd; grep -qa GHOSTHAND_COMMAND /proc/$$/cmdline && ! grep -qa 'seq 120' /proc/$$/cmdline"
+        ' && [ "${GHOSTHAND_COMMAND-unset}" = unset ] && echo started;'
+        " for i in $(seq 120); do [ -f done ] && break; sleep .05; done; exit 17",
     )
     assert first["state"] == "running"
     log = Path(call("status")["log_path"])

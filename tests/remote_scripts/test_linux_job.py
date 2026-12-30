@@ -301,8 +301,8 @@ class SuperviseTests(TempDirTestCase):
                 ("CLD_EXITED", 1),
             ):
                 stack.enter_context(mock.patch.object(os, name, value, create=True))
-            stack.enter_context(
-                mock.patch.object(linux_job.subprocess, "Popen", lambda *_a, **_k: child)
+            popen = stack.enter_context(
+                mock.patch.object(linux_job.subprocess, "Popen", return_value=child)
             )
             stack.enter_context(
                 mock.patch.object(linux_job.select, "select", lambda *_a: ([99], [], []))
@@ -316,7 +316,10 @@ class SuperviseTests(TempDirTestCase):
                 mock.patch.object(linux_job, "_group_has_live_process", lambda _pgid: None)
             )
             stack.enter_context(mock.patch.object(Path, "read_text", read_text))
-            linux_job.supervise(job_dir, "true", "/workspace", ready=42, job_umask=0o022)
+            linux_job.supervise(job_dir, "make needle", "/workspace", ready=42, job_umask=0o022)
+        # "pkill -f" in a command must not match the shell of its own job.
+        self.assertNotIn("needle", " ".join(popen.call_args.args[0]))
+        self.assertEqual(popen.call_args.kwargs["env"]["GHOSTHAND_COMMAND"], "make needle")
         saved = json.loads((job_dir / "state").read_text())
         self.assertEqual(saved["state"], "lost")
         self.assertIsNone(saved["exit_code"])

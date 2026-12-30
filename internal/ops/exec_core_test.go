@@ -48,12 +48,42 @@ func TestGoldenCancelGroupCommands(t *testing.T) {
 }
 
 func TestBuildExecCommand(t *testing.T) {
-	for _, opts := range []ExecCommandOptions{{}, {Search: true}, {MergeStderr: true}, {ReadyMarker: "GH-STDIN-0", CleanPath: "/my tools:/bin"}} {
-		launch := BuildExecCommand("/srv/it's 目录", opts)
-		// csh expands "!" even in single quotes, and rejects a quoted line break.
-		if strings.ContainsAny(launch, "\n!") {
-			t.Errorf("%+v: not safe for csh: %s", opts, launch)
+	const (
+		received = `export GHOSTHAND_COMMAND; `
+		marker   = `printf "%s\n" "GH-STDIN-0" >&2; `
+		inLogin  = `exec "$sh_bin" -c 'eval "unset GHOSTHAND_COMMAND;$GHOSTHAND_COMMAND"'`
+	)
+	for _, tc := range []struct {
+		opts ExecCommandOptions
+		end  string // What the wrapper does once it has the command.
+	}{
+		{ExecCommandOptions{}, posixShellExec},
+		{ExecCommandOptions{Search: true}, `exec /bin/sh -c 'eval "unset GHOSTHAND_COMMAND;$GHOSTHAND_COMMAND"'`},
+		{ExecCommandOptions{MergeStderr: true}, posixShellExec + " 2>&1"},
+		// The marker must stay on stderr, so it comes before the redirection.
+		{ExecCommandOptions{MergeStderr: true, ReadyMarker: "GH-STDIN-0"}, marker + posixShellExec + " 2>&1"},
+		{ExecCommandOptions{ReadyMarker: "GH-STDIN-0", CleanPath: "/my tools:/bin"}, marker + posixShellExec},
+	} {
+		launch := BuildExecCommand("/srv/it's 目录", tc.opts)
+		// csh expands "!" even in single quotes, and rejects a quoted line break. fish unescapes \\ and \'.
+		if strings.ContainsAny(launch, "\n!") || strings.Contains(launch, `\\`) || strings.Contains(launch, `\'`) {
+			t.Errorf("%+v: not safe for all login shells: %s", tc.opts, launch)
 		}
+		// Undo the two levels of quoting around the wrapper. Only closing quotes may follow it.
+		plain := strings.ReplaceAll(strings.ReplaceAll(launch, `'"'"'`, "'"), `'"'"'`, "'")
+		if _, end, _ := strings.Cut(plain, received); strings.TrimRight(end, "'") != strings.TrimRight(tc.end, "'") {
+			t.Errorf("%+v: the wrapper ends with %s, want %s", tc.opts, end, tc.end)
+		}
+		want := 0
+		if tc.opts.CleanPath != "" {
+			want = 2 // For setsid and python3.
+		}
+		if n := strings.Count(plain, `$(PATH='/my tools:/bin'; command -v `); n != want {
+			t.Errorf("%+v: %d lookups with the clean PATH, want %d", tc.opts, n, want)
+		}
+	}
+	if !strings.HasSuffix(posixShellExec, inLogin) {
+		t.Errorf("the login shell is started with %s", posixShellExec)
 	}
 	search := ExecCommandOptions{Search: true}
 	merged := ExecCommandOptions{Search: true, MergeStderr: true}
