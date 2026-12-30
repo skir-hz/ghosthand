@@ -30,13 +30,36 @@ The CLI, the daemon, and the approval dialog are the same executable. Helper scr
 - Local host: Windows, Linux, or macOS; no runtime to install. `sudo` approval requires an interactive Windows desktop.
 - Target Linux (SSH or WSL): POSIX shell, `/proc` (or `ps`), `awk`, `sleep`, and an isolated process-group launcher (util-linux `setsid --wait`, `python3`, or plain/BusyBox `setsid`); search supports `rg`, `git`, or `grep` (`.gitignore` filtering and `globs` require `rg` or `git`). Background jobs and WSL mode require Python 3.9+ on the Linux side (background jobs inspect `/proc` directly without requiring `procps`).
 
-Download the archive for your system and `SHA256SUMS` from [GitHub Releases](https://github.com/skir-hz/ghosthand/releases). Prebuilt targets: Windows x64 (`.zip`); Linux and macOS x64/arm64 (`.tar.gz`). Windows PowerShell:
+Install the latest release with one line. It downloads the archive for your system, verifies its SHA-256 checksum, and runs `ghosthand install --with-skill`:
+
+```powershell
+irm https://raw.githubusercontent.com/skir-hz/ghosthand/main/scripts/install.ps1 | iex   # Windows PowerShell 5.1 or 7
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/skir-hz/ghosthand/main/scripts/install.sh | sh   # Linux / macOS
+```
+
+It needs no administrator rights and only installs for the current user: the program goes to `~/.local/bin`, together with the global Skill. On Windows that directory is added to the user `PATH`; on Linux/macOS, add the printed line to your shell profile if the directory is not on `PATH` yet. Open a new terminal afterwards, and upgrade with `ghosthand update`.
+
+### Manual Installation
+
+To inspect everything before you run it, download the archive for your system and `SHA256SUMS` from [GitHub Releases](https://github.com/skir-hz/ghosthand/releases). The archive contains a single executable. Prebuilt targets: Windows x64 (`.zip`); Linux and macOS x64/arm64 (`.tar.gz`). Windows PowerShell:
 
 ```powershell
 $asset = 'ghosthand_0.10.0_windows_amd64.zip'
 (Get-FileHash $asset -Algorithm SHA256).Hash   # compare with the line in SHA256SUMS
 Expand-Archive $asset -DestinationPath .\ghosthand-release
 .\ghosthand-release\ghosthand.exe install --with-skill   # copy to ~/.local/bin, add it to PATH, install the global Skill
+```
+
+Linux / macOS:
+
+```sh
+asset=ghosthand_0.10.0_linux_amd64.tar.gz
+sha256sum "$asset"   # compare with the line in SHA256SUMS; on macOS use shasum -a 256
+tar -xzf "$asset"
+./ghosthand install --with-skill
 ```
 
 Or build from source with Go 1.26+:

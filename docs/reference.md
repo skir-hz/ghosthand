@@ -163,6 +163,7 @@ Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `
 
 ### Installation & `ghosthand init` Behavior
 
+- The one-line scripts `scripts/install.ps1` (Windows) and `scripts/install.sh` (Linux/macOS) download the latest GitHub release, verify it against `SHA256SUMS`, run `ghosthand install --with-skill`, and remove their temporary files. The checksum detects damaged downloads; it does not prove where they come from.
 - `ghosthand install [--with-skill] [--force]` atomically copies the running binary to `~/.local/bin/ghosthand` (`%USERPROFILE%\.local\bin\ghosthand.exe` on Windows). On Windows it appends that directory to the user `PATH` (`HKCU\Environment`) if missing; on Linux/macOS it only prints the line to add to your shell profile. It creates a commented default user `config.toml` (`enable_sudo = false`) if absent and never overwrites an existing one. `--with-skill` also installs the global Skill, and `--force` lets it overwrite a locally modified one.
 - If the installed binary is in use on Windows, `install` stops the daemon and, if needed, renames the old file to `ghosthand.exe.old`, which a later run deletes.
 - `install` and `uninstall` refuse a target that is a symlink or directory (`INSTALL_FAILED`). The Python version created a symlink on Linux/macOS; remove `~/.local/bin/ghosthand` by hand before installing.

@@ -163,6 +163,7 @@
 
 ### 安装与 `ghosthand init` 行为
 
+- 一键脚本 `scripts/install.ps1`（Windows）与 `scripts/install.sh`（Linux/macOS）下载 GitHub 最新 Release，按 `SHA256SUMS` 校验后运行 `ghosthand install --with-skill`，并清理临时文件。校验只能发现下载损坏，不能证明来源。
 - `ghosthand install [--with-skill] [--force]` 将当前运行的二进制原子复制到 `~/.local/bin/ghosthand`（Windows 为 `%USERPROFILE%\.local\bin\ghosthand.exe`）。Windows 上在用户级 `PATH`（`HKCU\Environment`）缺少该目录时追加；Linux/macOS 上只提示需要加入 shell 配置的语句。用户级 `config.toml` 不存在时生成带注释的默认模板（`enable_sudo = false`），绝不覆盖已有文件。`--with-skill` 同时安装全局 Skill，`--force` 允许覆盖被本地修改过的 Skill。
 - Windows 上已安装的二进制被占用时，`install` 会停止 Daemon；若仍被占用则把旧文件改名为 `ghosthand.exe.old`，由后续运行删除。
 - 目标路径为符号链接或目录时，`install` 与 `uninstall` 会拒绝执行（`INSTALL_FAILED`）。Python 版本在 Linux/macOS 上创建的是符号链接，安装前请手动删除 `~/.local/bin/ghosthand`。

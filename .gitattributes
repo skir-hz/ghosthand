@@ -4,5 +4,6 @@ go.mod text eol=lf
 go.sum text eol=lf
 internal/embedassets/** text eol=lf
 tests/fixtures/*.sh text eol=lf
+scripts/*.sh text eol=lf
 **/testdata/** -text
 internal/ops/testdata/sudo_sshd.sh text eol=lf

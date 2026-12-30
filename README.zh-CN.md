@@ -30,13 +30,36 @@ CLI、Daemon 与审批窗口是同一个可执行文件，Linux 端辅助脚本�
 - 本机环境：Windows、Linux 或 macOS，无需安装运行时；`sudo` 审批需要交互式 Windows 桌面。
 - 目标 Linux（SSH 或 WSL）：POSIX shell、`/proc`（或 `ps`）、`awk`、`sleep`，以及独立进程组启动工具（util-linux `setsid --wait`、`python3` 或 BusyBox `setsid` 三选一）；搜索支持 `rg`、`git` 或 `grep`（`-g`/`--glob` 与 `.gitignore` 规则需 `rg` 或 `git`）。后台任务与 WSL 模式要求目标 Linux 装有 Python 3.9+（后台任务直接读 `/proc`，不依赖 `procps`）。
 
-从 [GitHub Releases](https://github.com/skir-hz/ghosthand/releases) 下载对应系统的压缩包与 `SHA256SUMS`。预编译目标：Windows x64（`.zip`），Linux 与 macOS 的 x64/arm64（`.tar.gz`）。Windows PowerShell：
+一行命令安装最新版（自动下载对应系统的压缩包、校验 SHA-256，并执行 `ghosthand install --with-skill`）：
+
+```powershell
+irm https://raw.githubusercontent.com/skir-hz/ghosthand/main/scripts/install.ps1 | iex   # Windows PowerShell 5.1 或 7
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/skir-hz/ghosthand/main/scripts/install.sh | sh   # Linux / macOS
+```
+
+无需管理员权限，只安装给当前用户：程序复制到 `~/.local/bin`，并安装全局 Skill。Windows 会自动加入用户 `PATH`；Linux/macOS 上若该目录不在 `PATH`，按提示把那一行加入 shell 配置。之后新开终端即可使用，升级用 `ghosthand update`。
+
+### 手动安装
+
+如需先检查再运行，可从 [GitHub Releases](https://github.com/skir-hz/ghosthand/releases) 下载对应系统的压缩包与 `SHA256SUMS`，压缩包内只有一个可执行文件。预编译目标：Windows x64（`.zip`），Linux 与 macOS 的 x64/arm64（`.tar.gz`）。Windows PowerShell：
 
 ```powershell
 $asset = 'ghosthand_0.10.0_windows_amd64.zip'
 (Get-FileHash $asset -Algorithm SHA256).Hash   # 与 SHA256SUMS 中对应行比对
 Expand-Archive $asset -DestinationPath .\ghosthand-release
 .\ghosthand-release\ghosthand.exe install --with-skill   # 复制到 ~/.local/bin、加入 PATH 并安装全局 Skill
+```
+
+Linux / macOS：
+
+```sh
+asset=ghosthand_0.10.0_linux_amd64.tar.gz
+sha256sum "$asset"   # 与 SHA256SUMS 中对应行比对；macOS 用 shasum -a 256
+tar -xzf "$asset"
+./ghosthand install --with-skill
 ```
 
 或用 Go 1.26+ 从源码构建：

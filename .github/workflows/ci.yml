@@ -80,3 +80,31 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m unittest discover -s tests/remote_scripts
+
+  # Installs the latest published release the way the README describes, but with the scripts of this commit.
+  install-scripts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: install.sh
+        if: runner.os != 'Windows'
+        run: |
+          sh < scripts/install.sh
+          ~/.local/bin/ghosthand version
+      - name: install.ps1 in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Get-Content -Raw scripts/install.ps1 | Invoke-Expression
+          & "$HOME\.local\bin\ghosthand.exe" version
+      - name: install.ps1 in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-Content -Raw scripts/install.ps1 | Invoke-Expression
+          & "$HOME\.local\bin\ghosthand.exe" version
