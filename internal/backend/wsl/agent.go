@@ -56,10 +56,11 @@ func (b *tailBuffer) fill(r io.Reader) {
 	}
 }
 
-func (b *tailBuffer) bytes() []byte {
+// bytes returns what was read until the stream ended or ctx is done.
+func (b *tailBuffer) bytes(ctx context.Context) []byte {
 	select {
 	case <-b.eof:
-	case <-time.After(killGrace):
+	case <-ctx.Done():
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -132,7 +133,7 @@ type failureReply struct {
 type helloReply struct {
 	Distro      string   `json:"distro"`
 	User        string   `json:"user"`
-	UID         int      `json:"uid"`
+	UID         *int     `json:"uid"` // Never default to 0, which is root.
 	Root        string   `json:"root"`
 	RootIsDir   bool     `json:"root_isdir"`
 	DrvFSMounts []string `json:"drvfs_mounts"`
@@ -154,6 +155,9 @@ func (a *agent) exchange(request map[string]any, payload []byte, reply any) ([]b
 	rawReply, data, err := readFrame(a.child.stdout)
 	if err != nil {
 		return nil, err
+	}
+	if !bytes.HasPrefix(bytes.TrimSpace(rawReply), []byte("{")) { // null would decode without an error.
+		return nil, &frameError{rawReply, errors.New("frame metadata must be a JSON object")}
 	}
 	var failure failureReply
 	if err := json.Unmarshal(rawReply, &failure); err != nil {

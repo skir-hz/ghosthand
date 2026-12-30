@@ -20,7 +20,11 @@ import (
 
 const (
 	// killGrace bounds the wait for a killed wsl.exe and for output still held open by its children.
-	killGrace       = 3 * time.Second
+	killGrace = 3 * time.Second
+	// explainLimit is how long a failed wsl.exe may take to exit on its own before it is killed.
+	explainLimit = 2 * time.Second
+	// drainLimit bounds the wait for the last output of a process that has ended.
+	drainLimit      = time.Second
 	diagnosticLimit = 64 * 1024
 )
 
@@ -116,9 +120,11 @@ func (p *child) waitExit(limit time.Duration) bool {
 	}
 }
 
-// terminate kills the process if needed and releases the pipes. The pipes are only closed after the
-// exit, because closing a file does not interrupt a blocked read on Windows, but the exit does.
+// terminate kills the process if needed and releases the pipes. Stdin goes first, so that a Linux command
+// waiting for input sees its end. The output pipes are only closed after the exit, because it reliably
+// ends a blocked read on Windows, unlike closing the file.
 func (p *child) terminate() {
+	_ = p.stdin.Close()
 	if !p.exited() {
 		p.kill()
 	}
@@ -140,24 +146,29 @@ func (c *connection) IsClosed() bool           { return c.agent.isClosed() }
 func (c *connection) Close() error             { return c.agent.Close() }
 
 // explainExit collects what a failed process still has to say and classifies the failure. stdout is what
-// was already read from that stream; stderr is called after the process had time to exit.
-func (c *connection) explainExit(p *child, stdout []byte, stderr func() []byte) error {
+// was already read from that stream; stderr is called after the process has ended, and must return when its
+// context is done. A process that does not exit by itself is killed, and then its exit code means nothing.
+func (c *connection) explainExit(p *child, stdout []byte, stderr func(context.Context) []byte) error {
 	_ = p.stdin.Close()
 	rest := make(chan []byte, 1)
 	go func() {
 		data, _ := io.ReadAll(io.LimitReader(p.stdout, diagnosticLimit))
 		rest <- data
 	}()
+	code := 0
+	if p.waitExit(explainLimit) {
+		code = p.cmd.ProcessState.ExitCode()
+	} else {
+		p.kill()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), drainLimit)
+	defer cancel()
 	select {
 	case data := <-rest:
 		stdout = append(stdout, data...)
-	case <-time.After(killGrace):
+	case <-ctx.Done():
 	}
-	code := 0
-	if p.waitExit(killGrace) {
-		code = p.cmd.ProcessState.ExitCode()
-	}
-	return classifyExit(code, c.explicitUser, stdout, stderr())
+	return classifyExit(code, c.explicitUser, stdout, stderr(ctx))
 }
 
 // Run executes a helper command with the PATH reduced to Linux directories, so tools such as python3
@@ -176,10 +187,18 @@ func (c *connection) Run(ctx context.Context, command string, stdin []byte) (bac
 	if err := cmd.Start(); err != nil {
 		return none, launchFailure(err)
 	}
-	stop := context.AfterFunc(ctx, func() { _ = cmd.Process.Kill() })
-	_ = cmd.Wait() // The exit code below tells everything a caller can act on.
-	if !stop() {
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		_ = cmd.Process.Kill()
+		<-done // WaitDelay bounds this.
 		return none, ctx.Err()
+	}
+	// The exit code covers an ExitError. Anything else, such as ErrWaitDelay, means incomplete output.
+	if exit := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exit) {
+		return none, backend.Failure(nil, errs.ConnectionFailed, "WSL connection or process failed", err)
 	}
 	code := cmd.ProcessState.ExitCode()
 	if code < 0 || code > 255 {
@@ -191,7 +210,9 @@ func (c *connection) Run(ctx context.Context, command string, stdin []byte) (bac
 // CreateProcess starts a user command with its normal PATH. The wrapper script prints a random marker
 // first, which separates start-up warnings of wsl.exe from the stderr of the command.
 //
-// shortcut: Close ends wsl.exe only, not the Linux process group; M4a adds the full process contract.
+// Closing the process ends wsl.exe but not the Linux processes behind it, as closing an SSH channel does.
+// Whoever starts something that can outlive wsl.exe has to end it first: ops/exec_core.go runs each command
+// in its own process group, which it ends with cancelGroup before it calls Close.
 func (c *connection) CreateProcess(ctx context.Context, command string) (backend.Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -207,7 +228,12 @@ func (c *connection) CreateProcess(ctx context.Context, command string) (backend
 	select {
 	case err = <-started:
 	case <-ctx.Done():
-		err = ctx.Err()
+		p.terminate()
+		select { // The exit ends all reads of awaitMarker, so nothing stays behind.
+		case <-started:
+		case <-time.After(killGrace):
+		}
+		return nil, ctx.Err()
 	}
 	if err != nil {
 		p.terminate()
@@ -229,7 +255,7 @@ func (c *connection) awaitMarker(p *child, stderr *bufio.Reader, marker string) 
 				"WSL process emitted an oversized pre-startup diagnostic line", nil)
 		}
 		if err != nil {
-			return c.explainExit(p, nil, func() []byte { return before })
+			return c.explainExit(p, nil, func(context.Context) []byte { return before })
 		}
 	}
 }
@@ -248,12 +274,14 @@ func (p *process) Stderr() io.Reader     { return p.stderr }
 
 func (p *process) Wait() (*int, error) {
 	<-p.child.done
-	code := p.child.cmd.ProcessState.ExitCode()
+	if p.closed.Load() {
+		// Killed by Close, so there is no Linux exit status. On Windows, the code of a killed process is 1
+		// and looks like a real one.
+		return nil, nil
+	}
+	code := p.child.cmd.ProcessState.ExitCode() // -1 if waiting failed and there is no state.
 	if code >= 0 && code <= 255 {
 		return &code, nil
-	}
-	if p.closed.Load() {
-		return nil, nil // Killed by Close, so there is no Linux exit status.
 	}
 	return nil, classifyExit(code, p.explicitUser, nil, nil)
 }

@@ -5,13 +5,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -24,6 +27,7 @@ import (
 	"github.com/skir-hz/ghosthand/internal/backend"
 	"github.com/skir-hz/ghosthand/internal/config"
 	"github.com/skir-hz/ghosthand/internal/errs"
+	"github.com/skir-hz/ghosthand/internal/wsltest"
 )
 
 const helperEnv = "GHOSTHAND_WSL_TEST_HELPER"
@@ -41,7 +45,7 @@ func TestMain(m *testing.M) {
 		_, _ = io.WriteString(os.Stdout, args[1])
 		_, _ = io.WriteString(os.Stderr, args[2])
 		code, _ := strconv.Atoi(args[0])
-		os.Exit(code)
+		exitWith(code)
 	case "exit-utf16":
 		// args: stdout, encoded like wsl.exe does; stderr
 		_, _ = io.WriteString(os.Stdout, utf16le(args[0]))
@@ -49,23 +53,81 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	case "hang":
 		time.Sleep(time.Minute)
+	case "mute":
+		_ = os.Stderr.Close() // The reader sees the end, although the process goes on.
+		time.Sleep(time.Minute)
+	case "noise":
+		_, _ = io.WriteString(os.Stderr, strings.Repeat("x", diagnosticLimit+1000))
+		time.Sleep(time.Minute)
+	case "orphan":
+		// args: file that keeps the child running, which holds the output of this process open
+		child := helper("await", args[0])
+		child.Stdout = os.Stdout
+		if child.Start() != nil {
+			os.Exit(1)
+		}
+	case "await":
+		for range 2000 {
+			if _, err := os.Stat(args[0]); err != nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	case "agent":
+		// args: metadata of the first reply; metadata of all others
+		runScriptedAgent(args[0], args[1])
 	case "linux":
 		runLinuxCommand(args)
 	}
 	os.Exit(0)
 }
 
+// exitWith ends this process with any code. Only Windows can report one outside of 0 to 255; elsewhere, a
+// signal has the same effect on the parent.
+func exitWith(code int) {
+	if runtime.GOOS != "windows" && (code < 0 || code > 255) {
+		self, _ := os.FindProcess(os.Getpid())
+		_ = self.Kill()
+		select {}
+	}
+	os.Exit(code)
+}
+
+// runScriptedAgent speaks the protocol of wsl_fs.py with fixed replies.
+func runScriptedAgent(hello, reply string) {
+	in := bufio.NewReader(os.Stdin)
+	line, _ := in.ReadString('\n')
+	size, _ := strconv.Atoi(strings.TrimSpace(line))
+	_, _ = io.CopyN(io.Discard, in, int64(size))
+	for {
+		if _, _, err := readFrame(in); err != nil {
+			return
+		}
+		_, _ = os.Stdout.Write(frame(hello, ""))
+		hello = reply
+	}
+}
+
+func frame(meta, payload string) []byte {
+	out := binary.BigEndian.AppendUint32(nil, uint32(len(meta)))
+	out = binary.BigEndian.AppendUint32(append(out, meta...), uint32(len(payload)))
+	return append(out, payload...)
+}
+
 // runLinuxCommand imitates the two command forms the backend runs, for hosts without /bin/sh. The
-// command "N" copies stdin to stdout and exits with status N.
+// command "exit N" copies stdin to stdout and exits with status N, and "hang" ignores stdin.
 func runLinuxCommand(args []string) {
 	command := args[len(args)-1]
 	if args[0] == "/bin/sh" {
 		_, _ = fmt.Fprintf(os.Stderr, "wsl: start-up warning\n\n%s\n", args[len(args)-2])
 	}
+	if command == "hang" {
+		time.Sleep(time.Minute)
+	}
 	_, _ = io.Copy(os.Stdout, os.Stdin)
 	_, _ = io.WriteString(os.Stderr, "linux stderr")
-	code, _ := strconv.Atoi(strings.TrimPrefix(command, "cat; printf 'linux stderr' >&2; exit "))
-	os.Exit(code)
+	code, _ := strconv.Atoi(command[strings.LastIndexByte(command, ' ')+1:])
+	exitWith(code)
 }
 
 func helper(mode string, args ...string) *exec.Cmd {
@@ -473,12 +535,27 @@ func TestKilledAgentReconnects(t *testing.T) {
 	}
 }
 
-func TestReadFrame(t *testing.T) {
-	frame := func(meta, payload string) []byte {
-		out := binary.BigEndian.AppendUint32(nil, uint32(len(meta)))
-		out = binary.BigEndian.AppendUint32(append(out, meta...), uint32(len(payload)))
-		return append(out, payload...)
+// TestChangesAreNotRepeated covers the path of all operations that change something.
+func TestChangesAreNotRepeated(t *testing.T) {
+	m, root, launches := managed(t)
+	calls := 0
+	create := func(s backend.Session) error {
+		if calls++; calls == 1 {
+			killAgent(s)
+		}
+		return s.FS().Mkdir(t.Context(), root+"/new")
 	}
+	err := m.WithSession(t.Context(), create)
+	wantCode(t, err, backend.ErrConnectionLost, errs.ConnectionFailed)
+	if calls != 1 || launches.Load() != 1 {
+		t.Errorf("%d calls and %d launches, want no second attempt", calls, launches.Load())
+	}
+	if err := m.WithSession(t.Context(), create); err != nil || calls != 2 || launches.Load() != 2 {
+		t.Errorf("next operation: %v after %d calls and %d launches", err, calls, launches.Load())
+	}
+}
+
+func TestReadFrame(t *testing.T) {
 	meta, payload, err := readFrame(bytes.NewReader(frame("{}", "data")))
 	if err != nil || string(meta) != "{}" || string(payload) != "data" {
 		t.Errorf("got %q %q %v", meta, payload, err)
@@ -522,6 +599,9 @@ func TestLaunchDiagnostics(t *testing.T) {
 		"no python":      {127, "", "", "", errs.ConnectionFailed, "python3"},
 		"old python":     {126, "", "", "", errs.ConnectionFailed, "3.9"},
 		"service down":   {1, "Wsl/Service/0x80040326", "", "", errs.ConnectionFailed, "service"},
+		"no component":   {1, "Wsl/WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED", "", "", errs.ConnectionFailed, "optional component"},
+		"no hypervisor":  {1, "Wsl/HCS_E_HYPERV_NOT_INSTALLED", "", "", errs.ConnectionFailed, "optional component"},
+		"default user":   {1, "", "getpwnam(nobody2) failed", "", errs.ConnectionFailed, "connection or process failed"},
 		"other":          {1, "", "boom", "", errs.ConnectionFailed, "connection or process failed"},
 	} {
 		t.Run(title, func(t *testing.T) {
@@ -604,6 +684,51 @@ func TestCommandLine(t *testing.T) {
 	}
 }
 
+func TestFindWSL(t *testing.T) {
+	missing := errors.New("missing")
+	regular, err := os.Stat(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := os.Stat(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sysnative := func(root string) string { return filepath.Join(root, "Sysnative", "wsl.exe") }
+	for title, tc := range map[string]struct {
+		inPath     bool
+		info       os.FileInfo // nil if the alias does not exist.
+		systemRoot string
+		want       string // Empty if nothing is found.
+	}{
+		"in PATH":         {true, regular, `X:\Win`, "found.exe"},
+		"32-bit process":  {false, regular, `X:\Win`, sysnative(`X:\Win`)},
+		"no SystemRoot":   {false, regular, "", sysnative(`C:\Windows`)},
+		"not a file":      {false, folder, `X:\Win`, ""},
+		"WSL not present": {false, nil, `X:\Win`, ""},
+	} {
+		lookPath := func(name string) (string, error) {
+			if name != "wsl.exe" || !tc.inPath {
+				return "", missing
+			}
+			return "found.exe", nil
+		}
+		stat := func(name string) (os.FileInfo, error) {
+			if tc.info == nil || tc.want != "" && name != tc.want {
+				return nil, missing
+			}
+			return tc.info, nil
+		}
+		got, err := findWSLWith(lookPath, stat, tc.systemRoot)
+		if got != tc.want || (err == nil) != (tc.want != "") {
+			t.Errorf("%s: %q, %v", title, got, err)
+		}
+		if err != nil {
+			wantCode(t, err, nil, errs.ConnectionFailed)
+		}
+	}
+}
+
 func TestOnlyOnWindows(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("checks other hosts")
@@ -615,15 +740,357 @@ func TestOnlyOnWindows(t *testing.T) {
 	}
 }
 
+// TestGoldenCommandLines compares the complete command lines and the environment with the Python baseline.
+func TestGoldenCommandLines(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "golden", "remote_commands.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var golden struct {
+		Cases struct {
+			Args []struct {
+				Distro, User  string
+				Command, Args []string
+			} `json:"wsl_args"`
+			Env []struct{ Environ, Expected map[string]string } `json:"wsl_env"`
+			// Kind is the function of the baseline.
+			Launch []struct {
+				Kind, Distro, User, Command, Sentinel string
+				CleanPath                             string `json:"clean_path"`
+				Args                                  []string
+			} `json:"wsl_launch"`
+		}
+	}
+	if err := json.Unmarshal(data, &golden); err != nil {
+		t.Fatal(err)
+	}
+	cases := golden.Cases
+	if len(cases.Args) < 4 || len(cases.Env) < 3 || len(cases.Launch) < 6 {
+		t.Fatal("golden cases are missing")
+	}
+	for _, tc := range cases.Args {
+		if got := append([]string{"wsl.exe"}, wslArgs(tc.Distro, tc.User, tc.Command...)...); !slices.Equal(got, tc.Args) {
+			t.Errorf("arguments:\n got %q\nwant %q", got, tc.Args)
+		}
+	}
+	for _, tc := range cases.Env {
+		var environ []string
+		for name, value := range tc.Environ {
+			environ = append(environ, name+"="+value)
+		}
+		got := map[string]string{}
+		for _, entry := range wslEnv(environ) {
+			name, value, _ := strings.Cut(entry, "=")
+			got[name] = value
+		}
+		if !maps.Equal(got, tc.Expected) {
+			t.Errorf("environment: got %v, want %v", got, tc.Expected)
+		}
+	}
+	marker := regexp.MustCompile(`^GH-WSL-START-[0-9A-Za-z]{26,}$`)
+	for _, tc := range cases.Launch {
+		cfg := &config.Settings{WSLDistro: tc.Distro, WSLUser: tc.User, Root: "/home/dev/app"}
+		var got []string
+		launch := func(argv ...string) (*exec.Cmd, error) {
+			cmd, err := wslLauncher("wsl.exe", cfg)(argv...)
+			if err != nil {
+				return nil, err
+			}
+			got = cmd.Args
+			return nil, errors.New("not started")
+		}
+		conn := &connection{launch: launch, env: backend.EnvInfo{CleanPath: tc.CleanPath}}
+		switch tc.Kind {
+		case "create_process":
+			_, err = conn.CreateProcess(t.Context(), tc.Command)
+			if i := len(got) - 2; i < 0 || !marker.MatchString(got[i]) {
+				t.Errorf("no random marker in %q", got)
+			} else {
+				got[i] = tc.Sentinel
+			}
+		case "run":
+			_, err = conn.Run(t.Context(), tc.Command, nil)
+		case "open_session":
+			_, err = NewOpener(cfg, WithLauncher(launch)).Open(t.Context())
+		default:
+			t.Fatalf("unknown kind %q", tc.Kind)
+		}
+		wantCode(t, err, nil, errs.ConnectionFailed)
+		if !slices.Equal(got, tc.Args) {
+			t.Errorf("%s:\n got %q\nwant %q", tc.Kind, got, tc.Args)
+		}
+	}
+}
+
+// TestOnlyHelpersUseTheCleanPath checks that a user command keeps the PATH that WSL gives it.
+func TestOnlyHelpersUseTheCleanPath(t *testing.T) {
+	t.Setenv("PATH", "original"+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WSLENV", "PATH/l")
+	var cmd *exec.Cmd
+	c := &connection{env: backend.EnvInfo{CleanPath: "/clean"}, launch: func(argv ...string) (*exec.Cmd, error) {
+		cmd = helper("linux", argv...)
+		return cmd, nil
+	}}
+	check := func(name string, want bool) {
+		t.Helper()
+		if slices.Contains(cmd.Args, "PATH=/clean") != want {
+			t.Errorf("%s: arguments %q", name, cmd.Args)
+		}
+		if !slices.Contains(cmd.Env, "PATH="+os.Getenv("PATH")) || slices.Contains(cmd.Env, "WSLENV=PATH/l") {
+			t.Errorf("%s: the environment of wsl.exe is wrong", name)
+		}
+	}
+	if _, err := c.Run(t.Context(), "exit 0", nil); err != nil {
+		t.Fatal(err)
+	}
+	check("Run", true)
+	p, err := c.CreateProcess(t.Context(), "hang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = p.Close()
+	check("CreateProcess", false)
+}
+
+// linuxConnection runs all commands in runLinuxCommand, on every host.
+func linuxConnection() *connection {
+	return &connection{launch: func(argv ...string) (*exec.Cmd, error) { return helper("linux", argv...), nil }}
+}
+
+func helperConnection(mode string, args ...string) *connection {
+	return &connection{launch: func(...string) (*exec.Cmd, error) { return helper(mode, args...), nil }}
+}
+
+func TestProcessExitStatus(t *testing.T) {
+	start := func(command string) backend.Process {
+		t.Helper()
+		p, err := linuxConnection().CreateProcess(t.Context(), command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Close() })
+		return p
+	}
+
+	p := start("hang")
+	waited := make(chan error, 1)
+	go func() {
+		status, err := p.Wait()
+		if status != nil {
+			err = fmt.Errorf("concurrent Wait: status %d, %v", *status, err)
+		}
+		waited <- err
+	}()
+	_ = p.Close()
+	if status, err := p.Wait(); status != nil || err != nil {
+		t.Errorf("killed by Close: status %v, %v, want an unknown status", status, err)
+	}
+	if err := <-waited; err != nil {
+		t.Error(err)
+	}
+	if code := p.(*process).child.cmd.ProcessState.ExitCode(); runtime.GOOS == "windows" && code != 1 {
+		t.Errorf("exit code %d, so this test does not cover TerminateProcess", code)
+	}
+
+	p = start("exit 7")
+	_ = p.Stdin().Close()
+	<-p.(*process).child.done
+	_ = p.Close()
+	if status, err := p.Wait(); err != nil || status == nil || *status != 7 {
+		t.Errorf("ended before Close: status %v, %v, want 7", status, err)
+	}
+
+	for _, code := range []string{"256", "-1"} {
+		p := start("exit " + code)
+		_ = p.Stdin().Close()
+		status, err := p.Wait()
+		wantCode(t, err, nil, errs.ConnectionFailed)
+		if status != nil {
+			t.Errorf("exit code %s: status %d", code, *status)
+		}
+		result, err := linuxConnection().Run(t.Context(), "exit "+code, nil)
+		wantCode(t, err, nil, errs.ConnectionFailed)
+		if result.ExitStatus != nil || err != nil && !strings.Contains(err.Error(), "WSL runtime failed to start") {
+			t.Errorf("Run, exit code %s: %+v, %v", code, result, err)
+		}
+	}
+}
+
+// TestCloseDuringWrite covers a command that does not read its input, so that a write to it is blocked.
+func TestCloseDuringWrite(t *testing.T) {
+	p, err := linuxConnection().CreateProcess(t.Context(), "hang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() {
+		_, err := p.Stdin().Write(make([]byte, 16<<20))
+		written <- err
+	}()
+	time.Sleep(200 * time.Millisecond) // Until the pipe is full.
+	closed := make(chan error, 1)
+	go func() { closed <- p.Close() }()
+	for name, done := range map[string]chan error{"Write": written, "Close": closed} {
+		select {
+		case err := <-done:
+			if (err != nil) != (name == "Write") {
+				t.Errorf("%s: %v", name, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s is blocked", name)
+		}
+	}
+}
+
+func TestRunEndsWithItsContext(t *testing.T) {
+	input := make([]byte, 4<<20) // More than a pipe holds, so that writing it is interrupted as well.
+	for _, want := range []error{context.Canceled, context.DeadlineExceeded} {
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		if want == context.Canceled {
+			ctx, cancel = context.WithCancel(t.Context())
+			time.AfterFunc(300*time.Millisecond, cancel)
+		}
+		started := time.Now()
+		result, err := linuxConnection().Run(ctx, "hang", input)
+		if err != want || result.ExitStatus != nil {
+			t.Errorf("got %+v, %v, want %v", result, err, want)
+		}
+		if elapsed := time.Since(started); elapsed > killGrace {
+			t.Errorf("returned after %v", elapsed)
+		}
+		cancel()
+	}
+}
+
+// TestRunReportsIncompleteOutput covers a child of wsl.exe that keeps the output open.
+func TestRunReportsIncompleteOutput(t *testing.T) {
+	running := filepath.Join(t.TempDir(), "running") // Its removal at the end of the test ends the child.
+	if err := os.WriteFile(running, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := helperConnection("orphan", running).Run(t.Context(), "", nil)
+	wantCode(t, err, nil, errs.ConnectionFailed)
+	if err == nil || !strings.Contains(err.Error(), exec.ErrWaitDelay.Error()) || result.ExitStatus != nil {
+		t.Errorf("got %+v, %v", result, err)
+	}
+}
+
+// noStartGoroutines fails if anything of CreateProcess is still running.
+func noStartGoroutines(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		stacks := make([]byte, 1<<20)
+		stacks = stacks[:runtime.Stack(stacks, true)]
+		if !bytes.Contains(stacks, []byte("wsl.(*connection).")) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("goroutines are left:\n%s", stacks)
+		}
+	}
+}
+
+func TestStartFailuresAreBounded(t *testing.T) {
+	for title, tc := range map[string]struct {
+		mode    string
+		message string
+		limit   time.Duration
+	}{
+		"oversized line": {"noise", "oversized pre-startup diagnostic line", 2 * time.Second},
+		"hung wsl.exe":   {"mute", "WSL connection or process failed", 4 * time.Second},
+	} {
+		t.Run(title, func(t *testing.T) {
+			c := helperConnection(tc.mode)
+			started := time.Now()
+			_, err := c.CreateProcess(t.Context(), "true")
+			elapsed := time.Since(started)
+			wantCode(t, err, nil, errs.ConnectionFailed)
+			if err != nil && !strings.Contains(err.Error(), tc.message) || elapsed > tc.limit {
+				t.Errorf("got %v after %v", err, elapsed)
+			}
+			noStartGoroutines(t)
+		})
+	}
+	// The process hangs before the marker, with stderr open or closed.
+	for _, mode := range []string{"hang", "mute"} {
+		t.Run("canceled/"+mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+			defer cancel()
+			started := time.Now()
+			_, err := helperConnection(mode).CreateProcess(ctx, "true")
+			if elapsed := time.Since(started); err != context.DeadlineExceeded || elapsed > 2*time.Second {
+				t.Errorf("got %v after %v", err, elapsed)
+			}
+			noStartGoroutines(t)
+		})
+	}
+}
+
+func scripted(cfg *config.Settings, hello, reply string) *Opener {
+	return NewOpener(cfg, WithLauncher(func(...string) (*exec.Cmd, error) { return helper("agent", hello, reply), nil }))
+}
+
+func TestIncompleteHello(t *testing.T) {
+	const root = `"root":"/srv","root_isdir":true`
+	for title, tc := range map[string]struct {
+		cfg   config.Settings
+		hello string
+		want  backend.WSLInfo
+		path  string
+	}{
+		"no uid":         {config.Settings{WSLDistro: "*"}, `{` + root + `,"distro":"D","user":"u","clean_path":"/bin"}`, backend.WSLInfo{Distro: "D", User: "u", UID: -1}, "/bin"},
+		"null uid":       {config.Settings{WSLDistro: "*"}, `{` + root + `,"distro":"D","user":"u","uid":null}`, backend.WSLInfo{Distro: "D", User: "u", UID: -1}, defaultCleanPath},
+		"root":           {config.Settings{WSLDistro: "*"}, `{` + root + `,"distro":"D","user":"root","uid":0}`, backend.WSLInfo{Distro: "D", User: "root"}, defaultCleanPath},
+		"default names":  {config.Settings{WSLDistro: "*"}, `{` + root + `,"distro":"","user":"","uid":5}`, backend.WSLInfo{Distro: "default", User: "unknown", UID: 5}, defaultCleanPath},
+		"explicit names": {config.Settings{WSLDistro: "X", WSLUser: "me"}, `{` + root + `,"uid":5}`, backend.WSLInfo{Distro: "X", User: "me", UID: 5}, defaultCleanPath},
+	} {
+		s, err := scripted(&tc.cfg, tc.hello, "{}").Open(t.Context())
+		if err != nil {
+			t.Errorf("%s: %v", title, err)
+			continue
+		}
+		info := s.Conn().EnvInfo()
+		if *info.WSL != tc.want || info.CleanPath != tc.path || s.Target() != "wsl:"+tc.want.User+"@"+tc.want.Distro {
+			t.Errorf("%s: %q, %+v, CleanPath %q", title, s.Target(), *info.WSL, info.CleanPath)
+		}
+		_ = s.Close()
+	}
+}
+
+func TestRepliesMustBeObjects(t *testing.T) {
+	const hello = `{"root":"/srv","root_isdir":true,"uid":1}`
+	for _, reply := range []string{"null", "[]", " null ", "1", `"x"`, "", "{", "{}x"} {
+		s, err := scripted(&config.Settings{WSLDistro: "*"}, hello, reply).Open(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.FS().Stat(t.Context(), "/srv")
+		wantCode(t, err, backend.ErrConnectionLost, errs.ConnectionFailed)
+		if !s.Conn().IsClosed() {
+			t.Errorf("reply %q: the pipe must not be used anymore", reply)
+		}
+		_ = s.Close()
+
+		_, err = scripted(&config.Settings{WSLDistro: "*"}, reply, "{}").Open(t.Context())
+		wantCode(t, err, nil, errs.ConnectionFailed)
+	}
+	var broken *frameError
+	s, err := scripted(&config.Settings{WSLDistro: "*"}, hello, "null").Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, err := s.FS().(*agent).exchange(map[string]any{"op": "x"}, nil, nil); !errors.As(err, &broken) || string(broken.received) != "null" {
+		t.Errorf("got %v, want a frameError", err)
+	}
+}
+
 // TestRealWSL runs the same checks through wsl.exe in the distribution named by GHOSTHAND_TEST_WSL.
 func TestRealWSL(t *testing.T) {
-	distro := os.Getenv("GHOSTHAND_TEST_WSL")
-	if distro == "" || runtime.GOOS != "windows" {
-		t.Skip("set GHOSTHAND_TEST_WSL to a WSL2 distribution on Windows")
-	}
+	distro := wsltest.Distro(t)
+	dir := wsltest.Dir(t, distro)
 	m := backend.NewManager(NewOpener(&config.Settings{WSLDistro: distro, Root: "/tmp"}))
 	t.Cleanup(func() { _ = m.Close() })
-	dir := fmt.Sprintf("/tmp/ghosthand-go-test-%d", time.Now().UnixNano())
 	err := m.WithSession(t.Context(), func(s backend.Session) error {
 		info := s.Conn().EnvInfo()
 		if info.WSL.Distro != distro || s.Target() != "wsl:"+info.WSL.User+"@"+distro || info.WSL.UID < 0 {
@@ -632,15 +1099,12 @@ func TestRealWSL(t *testing.T) {
 		if strings.Contains(info.CleanPath, "/mnt/c") {
 			t.Error("CleanPath contains Windows directories")
 		}
-		if err := s.FS().Mkdir(t.Context(), dir); err != nil {
-			return err
-		}
 		exercise(t, s, dir, true)
 		result, err := s.Conn().Run(t.Context(), "printf %s \"$PATH\"", nil)
 		if err != nil || string(result.Stdout) != info.CleanPath {
 			t.Errorf("helper commands must use CleanPath: %v", err)
 		}
-		return s.FS().Rmdir(t.Context(), dir)
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)

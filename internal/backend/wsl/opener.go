@@ -26,6 +26,8 @@ import (
 const (
 	defaultHandshakeTimeout = 15 * time.Second
 	defaultDistro           = "*"
+	defaultCleanPath        = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	unknownUID              = -1
 )
 
 // Launcher builds the local command that executes a Linux argv in the target distribution.
@@ -82,9 +84,7 @@ func (o *Opener) Open(ctx context.Context) (backend.Session, error) {
 		if err != nil {
 			return nil, err
 		}
-		launch = func(argv ...string) (*exec.Cmd, error) {
-			return exec.Command(exe, wslArgs(o.cfg.WSLDistro, o.cfg.WSLUser, argv...)...), nil
-		}
+		launch = wslLauncher(exe, o.cfg)
 	}
 	conn := &connection{launch: launch, explicitUser: o.cfg.WSLUser != ""}
 	child, err := conn.spawn("/bin/sh", "-c", embedassets.MustScript("wsl_fs_bootstrap.sh"))
@@ -102,7 +102,10 @@ func (o *Opener) Open(ctx context.Context) (backend.Session, error) {
 		return nil, backend.Failure(backend.ErrNotFound, errs.PathNotFound,
 			"REMOTE_PROJECT_ROOT must resolve to a directory", nil)
 	}
-	info := &backend.WSLInfo{Distro: hello.Distro, User: hello.User, UID: hello.UID}
+	info := &backend.WSLInfo{Distro: hello.Distro, User: hello.User, UID: unknownUID}
+	if hello.UID != nil {
+		info.UID = *hello.UID
+	}
 	if info.Distro == "" {
 		info.Distro = "default"
 		if o.cfg.WSLDistro != defaultDistro {
@@ -115,8 +118,12 @@ func (o *Opener) Open(ctx context.Context) (backend.Session, error) {
 			info.User = o.cfg.WSLUser
 		}
 	}
+	cleanPath := hello.CleanPath
+	if cleanPath == "" {
+		cleanPath = defaultCleanPath // Run would clear PATH otherwise.
+	}
 	conn.env = backend.EnvInfo{
-		Transport: backend.TransportWSL, CleanPath: hello.CleanPath, DrvFSMounts: hello.DrvFSMounts, WSL: info,
+		Transport: backend.TransportWSL, CleanPath: cleanPath, DrvFSMounts: hello.DrvFSMounts, WSL: info,
 	}
 	target := o.cfg.TargetName
 	if target == "" {
@@ -161,18 +168,27 @@ func (o *Opener) handshake(ctx context.Context, conn *connection) (*helloReply, 
 	}
 }
 
-func findWSL() (string, error) {
-	exe, err := exec.LookPath("wsl.exe")
+// wslLauncher runs commands through exe in the configured distribution.
+func wslLauncher(exe string, cfg *config.Settings) Launcher {
+	return func(argv ...string) (*exec.Cmd, error) {
+		return exec.Command(exe, wslArgs(cfg.WSLDistro, cfg.WSLUser, argv...)...), nil
+	}
+}
+
+func findWSL() (string, error) { return findWSLWith(exec.LookPath, os.Stat, os.Getenv("SystemRoot")) }
+
+// findWSLWith is findWSL with replaceable access to the system, so that tests can cover all hosts.
+func findWSLWith(lookPath func(string) (string, error), stat func(string) (os.FileInfo, error), systemRoot string) (string, error) {
+	exe, err := lookPath("wsl.exe")
 	if err == nil {
 		return exe, nil
 	}
 	// A 32-bit process only sees the real System32 through the Sysnative alias.
-	systemRoot := os.Getenv("SystemRoot")
 	if systemRoot == "" {
 		systemRoot = `C:\Windows`
 	}
 	exe = filepath.Join(systemRoot, "Sysnative", "wsl.exe")
-	if info, statErr := os.Stat(exe); statErr == nil && info.Mode().IsRegular() {
+	if info, statErr := stat(exe); statErr == nil && info.Mode().IsRegular() {
 		return exe, nil
 	}
 	return "", backend.Failure(nil, errs.ConnectionFailed, "wsl.exe was not found on this Windows host", err)
