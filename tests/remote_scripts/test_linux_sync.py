@@ -14,7 +14,7 @@ import sys
 import threading
 import unittest
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any
 from unittest import mock
 
 from _support import (
@@ -191,7 +191,7 @@ class WireProtocolTests(SyncTestCase):
         *frames: bytes,
         chown: str = "",
         mode: str = "",
-        target: Optional[str] = None,
+        target: str | None = None,
         end: bytes = SYNC_END,
     ) -> list[Reply]:
         # argv[1] is the bootstrap's compressed payload slot and is ignored by the receiver.
@@ -390,8 +390,8 @@ class OwnershipTests(SyncTestCase):
         use_dir_fd: bool,
         chown: str = "",
         mode: str = "",
-        existing: Optional[tuple[int, int, int]] = None,
-        fchown_error: Optional[Any] = None,
+        existing: tuple[int, int, int] | None = None,
+        fchown_error: Any | None = None,
         extra: tuple[Any, ...] = (),
     ) -> list[Reply]:
         """existing=(mode, uid, gid) fakes the lstat result of files named *.txt."""

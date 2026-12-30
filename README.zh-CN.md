@@ -180,6 +180,8 @@ go vet ./...
 $env:CGO_ENABLED='0'; go test ./...
 $env:CGO_ENABLED='1'; go test -race ./...   # 需要 C 编译器
 python -m unittest discover -s tests/remote_scripts   # 内嵌的 Python 辅助脚本
+uvx ruff format --check . ; uvx ruff check .   # 格式与 lint，配置见 pyproject.toml
+uvx --from "pyright[nodejs]" pyright   # 类型检查
 ```
 
 指定发行版后才会运行针对真实 WSL2 的测试，覆盖 WSL 文件、命令与 `sudo`：

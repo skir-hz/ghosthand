@@ -180,6 +180,8 @@ go vet ./...
 $env:CGO_ENABLED='0'; go test ./...
 $env:CGO_ENABLED='1'; go test -race ./...   # requires a C compiler
 python -m unittest discover -s tests/remote_scripts   # embedded Python helpers
+uvx ruff format --check . ; uvx ruff check .   # formatting and lint, configured in pyproject.toml
+uvx --from "pyright[nodejs]" pyright   # type check
 ```
 
 Tests against a real WSL2 distribution run only when it is named. They include WSL files, commands, and `sudo`:

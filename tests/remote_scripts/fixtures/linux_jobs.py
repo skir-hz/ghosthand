@@ -167,9 +167,7 @@ def exercise(home: Path, source: str) -> None:
     job_id = uuid4().hex
     call("start", command="head -c 500000 /dev/zero")
     result = wait_for("exited")
-    assert (
-        result["log_size"] == Path(result["log_path"]).stat().st_size == 256 * 1024 + 1
-    )
+    assert result["log_size"] == Path(result["log_path"]).stat().st_size == 256 * 1024 + 1
 
     # Verify list metadata, legacy compatibility, symlink/junk skipping, sorting, and prune rules.
     store_project = Path(result["log_path"]).parent.parent

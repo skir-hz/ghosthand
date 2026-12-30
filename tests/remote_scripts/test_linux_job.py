@@ -13,7 +13,7 @@ import unittest
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Optional, Union
+from typing import Any
 from unittest import mock
 
 from _support import IS_LINUX, SCRIPTS_DIR, TempDirTestCase, load_script
@@ -41,7 +41,7 @@ class StartCwdTests(TempDirTestCase):
         # Registered after the temp dir cleanup, so the cwd is restored before removal.
         self.addCleanup(os.chdir, os.getcwd())
 
-    def start(self, cwd: Path, *, chdir_target: Optional[Path] = None, **fields: Any) -> None:
+    def start(self, cwd: Path, *, chdir_target: Path | None = None, **fields: Any) -> None:
         request = {
             "action": "start",
             "job_id": "a" * 32,
@@ -155,14 +155,14 @@ class GroupLiveProcessTests(TempDirTestCase):
         write_stat(self.proc / str(pid) / "stat", pid, state, pgrp, comm)
         write_stat(self.proc / str(pid) / "task" / str(pid) / "stat", pid, state, pgrp, comm)
 
-    def live(self, pgid: int) -> Optional[bool]:
+    def live(self, pgid: int) -> bool | None:
         return linux_job._group_has_live_process(pgid, proc_root=self.proc)
 
     @contextlib.contextmanager
     def restricted(
         self,
         unreadable: tuple[Path, ...] = (),
-        owners: Optional[dict[Path, Union[int, Exception]]] = None,
+        owners: dict[Path, int | Exception] | None = None,
     ) -> Iterator[None]:
         """Deny reads/listing of the given paths and fake the owner (or stat error) of others."""
         real_read, real_stat, real_scandir = Path.read_bytes, os.stat, os.scandir
@@ -242,7 +242,7 @@ class GroupLiveProcessTests(TempDirTestCase):
         self.add(500, "Z", 500)
         self.add(501, "S", 501)
         blocked = self.proc / "501"
-        cases: tuple[tuple[str, Union[int, Exception], Optional[bool]], ...] = (
+        cases: tuple[tuple[str, int | Exception, bool | None], ...] = (
             ("same user", MY_UID, None),
             ("other user", OTHER_UID, False),
             ("owner unknown", PermissionError("denied"), None),

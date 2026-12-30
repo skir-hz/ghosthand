@@ -22,6 +22,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import importlib
 import io
 import json
 import logging
@@ -31,6 +32,7 @@ import shlex
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator
+from functools import partial
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -38,6 +40,23 @@ from unittest import mock
 
 GENERATOR = "scripts/export_golden.py"
 REPO_ROOT = Path(__file__).resolve().parents[1]
+BASELINE_MODULES = (
+    "cli",
+    "errors",
+    "exec_output",
+    "init",
+    "ipc",
+    "remote_exec",
+    "remote_files",
+    "remote_info",
+    "remote_jobs",
+    "remote_sync",
+    "settings",
+    "sudo",
+    "sync_stream",
+    "unified_diff",
+    "wsl_backend",
+)
 STANDALONE_SCRIPTS = ("linux_job.py", "linux_sync.py", "wsl_fs.py")
 
 FIXED_HEX = "0123456789abcdef0123456789abcdef"
@@ -73,43 +92,12 @@ def verify_baseline(repo: Path, expected: str) -> None:
 
 def import_baseline(repo: Path) -> SimpleNamespace:
     sys.path.insert(0, str(repo))
-    import ghosthand  # pyright: ignore[reportMissingImports]
-    from ghosthand import (  # pyright: ignore[reportMissingImports]
-        cli,
-        errors,
-        exec_output,
-        init,
-        ipc,
-        remote_exec,
-        remote_files,
-        remote_info,
-        remote_jobs,
-        remote_sync,
-        settings,
-        sudo,
-        sync_stream,
-        unified_diff,
-        wsl_backend,
-    )
-
-    if Path(str(ghosthand.__file__)).resolve().parent != (repo / "ghosthand").resolve():
-        sys.exit(f"error: imported ghosthand from {ghosthand.__file__}, not from {repo}")
+    # Loaded by name, because the package only exists in the baseline checkout.
+    package = importlib.import_module("ghosthand")
+    if Path(str(package.__file__)).resolve().parent != (repo / "ghosthand").resolve():
+        sys.exit(f"error: imported ghosthand from {package.__file__}, not from {repo}")
     return SimpleNamespace(
-        cli=cli,
-        errors=errors,
-        exec_output=exec_output,
-        init=init,
-        ipc=ipc,
-        remote_exec=remote_exec,
-        remote_files=remote_files,
-        remote_info=remote_info,
-        remote_jobs=remote_jobs,
-        remote_sync=remote_sync,
-        settings=settings,
-        sudo=sudo,
-        sync_stream=sync_stream,
-        unified_diff=unified_diff,
-        wsl_backend=wsl_backend,
+        **{name: importlib.import_module(f"ghosthand.{name}") for name in BASELINE_MODULES}
     )
 
 
@@ -554,11 +542,13 @@ def build_redaction(gh: SimpleNamespace) -> Cases:
         ("pem_long_label_not_matched", f"-----BEGIN {'A' * 70} PRIVATE KEY-----\nvisible\n"),
         (
             "terminal_redraws_and_credentials",
-            "历史\r\n进度 10%\r\x1b[2K进度 100%\r\n"
-            "pass\x1b[31mwo\x1b(Brd=synthetic\x1b[0m\n"
-            "Bea\x1b]8;;url\x1b\\rer token\n"
-            "-----BEGIN OPEN\x1b[0mSSH PRIVATE KEY-----\rframe\nsecret\n"
-            f"{end}\n旧\r完成\r",
+            (
+                "历史\r\n进度 10%\r\x1b[2K进度 100%\r\n"
+                "pass\x1b[31mwo\x1b(Brd=synthetic\x1b[0m\n"
+                "Bea\x1b]8;;url\x1b\\rer token\n"
+                "-----BEGIN OPEN\x1b[0mSSH PRIVATE KEY-----\rframe\nsecret\n"
+                f"{end}\n旧\r完成\r"
+            ),
         ),
     ]
 
@@ -1208,13 +1198,17 @@ def _build_parse_unified(gh: SimpleNamespace) -> list[dict[str, Any]]:
         ),
         (
             "crlf_diff_u_headers",
-            "--- a.py\t2026-01-01\r\n+++ a.py\t2026-01-02\r\n@@ -1,2 +1,4 @@\r\n"
-            " header\r\n+inserted1\r\n+\r\n footer\r\n",
+            (
+                "--- a.py\t2026-01-01\r\n+++ a.py\t2026-01-02\r\n@@ -1,2 +1,4 @@\r\n"
+                " header\r\n+inserted1\r\n+\r\n footer\r\n"
+            ),
         ),
         (
             "body_lines_look_like_headers",
-            "@@ -1,6 +1,5 @@\n ---\n +++\n @@ -1,2 +1,2 @@\n--- old banner\n"
-            "+++ new banner\n-@@ old marker\n+@@ new marker\n-removed line\n",
+            (
+                "@@ -1,6 +1,5 @@\n ---\n +++\n @@ -1,2 +1,2 @@\n--- old banner\n"
+                "+++ new banner\n-@@ old marker\n+@@ new marker\n-removed line\n"
+            ),
         ),
         ("single_line_counts", "@@ -5 +5 @@\n-old\n+new\n"),
         ("pure_deletion", "@@ -1,2 +1 @@\n keep\n-drop\n"),
@@ -1970,9 +1964,9 @@ def _build_wsl_commands(gh: SimpleNamespace) -> Cases:
             "", user or "", PurePosixPath("/home/dev/app"), "", wsl_distro=distro, wsl_user=user
         )
         for kind, command, coro in (
-            ("create_process", "echo 'hi'", lambda: connection.create_process("echo 'hi'")),
-            ("run", "command -v rg", lambda: connection.run("command -v rg")),
-            ("open_session", None, lambda: wsl.open_wsl_session(settings)),
+            ("create_process", "echo 'hi'", partial(connection.create_process, "echo 'hi'")),
+            ("run", "command -v rg", partial(connection.run, "command -v rg")),
+            ("open_session", None, partial(wsl.open_wsl_session, settings)),
         ):
             launches.append(
                 {

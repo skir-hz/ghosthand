@@ -1,0 +1,19 @@
+# Settings for checking the Python helpers. This project is not a Python package.
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+src = ["tests/remote_scripts"]
+
+[tool.ruff.format]
+# Go tests compare these scripts byte by byte with the Python baseline.
+exclude = ["internal/embedassets/scripts/*.py"]
+
+[tool.ruff.lint.per-file-ignores]
+"internal/embedassets/scripts/*.py" = ["I001"] # Sorting imports would change those bytes as well.
+
+[tool.pyright]
+include = ["internal/embedassets/scripts", "scripts", "tests"]
+extraPaths = ["tests/remote_scripts"]
+pythonVersion = "3.9"
+pythonPlatform = "Linux" # The helpers only run there.

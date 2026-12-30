@@ -14,7 +14,7 @@ import unittest
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any, BinaryIO, Optional
+from typing import Any, BinaryIO, final
 from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "internal" / "embedassets" / "scripts"
@@ -30,7 +30,7 @@ def load_script(name: str) -> ModuleType:
     path = SCRIPTS_DIR / f"{name}.py"
     module = ModuleType(name)
     module.__file__ = str(path)
-    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)  # noqa: S102
     return module
 
 
@@ -93,6 +93,7 @@ class RemoteError(Exception):
         self.kind = reply.get("error")
 
 
+@final
 class WslFsClient:
     """Minimal synchronous client for the wsl_fs.py frame protocol, backed by a real subprocess."""
 
@@ -114,7 +115,7 @@ class WslFsClient:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def close(self) -> tuple[Optional[int], bytes]:
+    def close(self) -> tuple[int | None, bytes]:
         """Send EOF and return (exit code, stderr); repeated calls return the same result."""
         if not self._closed:
             self._closed = True
