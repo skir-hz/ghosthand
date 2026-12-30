@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/skir-hz/ghosthand/internal/daemon"
+	"github.com/skir-hz/ghosthand/internal/sudoprompt"
 )
 
 // reexecEnv makes the test binary act as the CLI, for hosts without a Go toolchain.
@@ -24,6 +25,9 @@ var goCLI string
 
 func TestMain(m *testing.M) {
 	if os.Getenv(reexecEnv) != "" {
+		if len(os.Args) == 2 && os.Args[1] == "__sudo-prompt" {
+			os.Exit(sudoprompt.Run(os.Stdin, os.Stdout))
+		}
 		if len(os.Args) > 1 && os.Args[1] == "__daemon" {
 			if err := daemon.Run(context.Background()); err != nil {
 				os.Exit(1)

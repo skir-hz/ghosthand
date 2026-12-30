@@ -32,11 +32,23 @@ func Distro(t *testing.T) string {
 // Output runs a /bin/sh script with positional parameters and returns its stdout without the final line
 // break. The distribution "*" is the default one.
 func Output(distro, script string, args ...string) (string, error) {
+	return output(distro, "", script, args...)
+}
+
+// OutputAsRoot is Output for root instead of the default user.
+func OutputAsRoot(distro, script string, args ...string) (string, error) {
+	return output(distro, "root", script, args...)
+}
+
+func output(distro, user, script string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 	argv := []string{"--cd", "/", "--exec", "/bin/sh", "-c", script, "sh"}
 	if distro != "*" {
 		argv = append([]string{"--distribution", distro}, argv...)
+	}
+	if user != "" {
+		argv = append([]string{"--user", user}, argv...)
 	}
 	cmd := exec.CommandContext(ctx, "wsl.exe", append(argv, args...)...)
 	cmd.Env = append(os.Environ(), "WSLENV=", "WSL_UTF8=1")

@@ -277,6 +277,14 @@ func (p *process) waitOnce() (*int, error) {
 	return nil, backend.Wrap(backend.ErrIO, err)
 }
 
+// Terminate implements backend.Terminator. Whether the signal reaches the command is up to the server.
+func (p *process) Terminate() error {
+	if err := p.session.Signal(xssh.SIGTERM); err != nil {
+		return backend.Wrap(backend.ErrIO, err)
+	}
+	return nil
+}
+
 // Close abandons the command. The server decides what happens to it, so callers that need it gone must
 // kill its process group first.
 func (p *process) Close() error {

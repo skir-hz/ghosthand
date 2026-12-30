@@ -5,10 +5,12 @@ import (
 	"io"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -287,6 +289,18 @@ func (d *dialog) control(class, text string, style, id uintptr) uintptr {
 	return hwnd
 }
 
+// setDetail fills a read-only edit control. It reports whether the control has taken the whole text, since
+// nobody may approve a request of which a part is missing.
+func setDetail(hwnd uintptr, text string) bool {
+	call(procSendMessage, hwnd, emSetLimitText, 0, 0) // As much as possible, instead of 32 KiB.
+	setText(hwnd, text)
+	units := 0
+	for _, r := range text {
+		units += utf16.RuneLen(r)
+	}
+	return call(procGetWindowTextLength, hwnd) == uintptr(units)
+}
+
 func (d *dialog) create() bool {
 	class, title := utf16Text(className), utf16Text(windowTitle)
 	hwnd, _, _ := procCreateWindowEx.Call(wsExTopmost|wsExAppWindow, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)),
@@ -299,6 +313,7 @@ func (d *dialog) create() bool {
 	d.heading = d.control("STATIC", "Authorize root execution", ssNoPrefix, 0)
 	d.clock = d.control("STATIC", "", ssNoPrefix|ssRight, idCountdown)
 	d.subtitle = d.control("STATIC", "Review target host and command before granting one-time sudo access.", ssNoPrefix, 0)
+	complete := true
 	for _, row := range []struct {
 		label, value string
 		id           uintptr
@@ -315,7 +330,9 @@ func (d *dialog) create() bool {
 		if len(value) > detailScrollLength {
 			style |= wsVScroll | wsTabStop
 		}
-		d.rows = append(d.rows, detailRow{d.control("STATIC", row.label, ssNoPrefix, 0), d.control("EDIT", value, style, row.id)})
+		control := detailRow{d.control("STATIC", row.label, ssNoPrefix, 0), d.control("EDIT", "", style, row.id)}
+		d.rows = append(d.rows, control)
+		complete = setDetail(control.value, value) && complete
 	}
 	d.command = d.control("EDIT", "",
 		esMultiline|esReadOnly|esAutoVScroll|wsVScroll|wsBorder|wsTabStop, idCommand)
@@ -332,15 +349,16 @@ func (d *dialog) create() bool {
 	d.hint = d.control("STATIC", hint, ssNoPrefix, 0)
 	d.cancel = d.control("BUTTON", "Cancel", bsPushButton|wsTabStop, idCancel)
 	d.approve = d.control("BUTTON", "Approve && Run Once", bsPushButton|wsTabStop, idApprove) // "&&" shows as "&".
-	for _, control := range d.controls() {
-		if control == 0 {
-			call(procDestroyWindow, d.hwnd)
-			return false
-		}
+	complete = complete && !slices.Contains(d.controls(), 0)
+	if complete {
+		d.layout(windowDPI(d.hwnd))
+		// Only now, because wrapping a long command again for each change of font and size takes seconds.
+		complete = setDetail(d.command, strings.ReplaceAll(d.review.commandText(), "\n", "\r\n"))
 	}
-	d.layout(windowDPI(d.hwnd))
-	// Only now, because wrapping a long command again for each change of font and size takes seconds.
-	setText(d.command, strings.ReplaceAll(d.review.commandText(), "\n", "\r\n"))
+	if !complete {
+		call(procDestroyWindow, d.hwnd)
+		return false
+	}
 	d.center()
 	d.focus = d.cancel
 	if d.password != 0 {

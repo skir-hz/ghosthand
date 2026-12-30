@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // IsSpace matches Python str.isspace and Unicode regex \s, which also cover U+001C..U+001F.
@@ -131,6 +133,42 @@ func JSONString(s string) string {
 			} else {
 				b.WriteRune(r)
 			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// ASCIIJSONString is Python json.dumps(str), which escapes everything but printable ASCII. A byte that is
+// not valid UTF-8 becomes a lone surrogate, as Python decodes it with errors="surrogateescape".
+func ASCIIJSONString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i, r := range s {
+		if r == utf8.RuneError && !strings.HasPrefix(s[i:], string(utf8.RuneError)) {
+			r = 0xdc00 + rune(s[i])
+		}
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\b':
+			b.WriteString(`\b`)
+		case r == '\f':
+			b.WriteString(`\f`)
+		case r >= ' ' && r <= '~':
+			b.WriteRune(r)
+		case r > 0xffff:
+			high, low := utf16.EncodeRune(r)
+			fmt.Fprintf(&b, `\u%04x\u%04x`, high, low)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
 		}
 	}
 	b.WriteByte('"')

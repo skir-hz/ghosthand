@@ -176,6 +176,12 @@ type Process interface {
 	Close() error
 }
 
+// Terminator is implemented by a Process that can ask the remote side to end its command. It sends SIGTERM
+// and neither waits for the command to end nor closes the process.
+type Terminator interface {
+	Terminate() error
+}
+
 // Connection runs commands on the target.
 type Connection interface {
 	// Run executes a helper command to completion. stdin may be nil.

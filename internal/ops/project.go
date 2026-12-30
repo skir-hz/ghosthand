@@ -22,6 +22,10 @@ type Project struct {
 	jobLogs     jobLogCache
 	sudoEnabled bool
 
+	// sudoSlot admits one sudo request at a time, so that there is never more than one approval dialog.
+	sudoSlot    chan struct{}
+	approveSudo sudoApprover
+
 	writeMu sync.Mutex // Held while an operation changes files. Taken before anything in sessions.
 
 	mu        sync.Mutex
@@ -36,6 +40,7 @@ func NewProject(settings *config.Settings, sessions *backend.Manager, sudoEnable
 	executor.outputs = NewOutputCache(outputCacheDir)
 	return &Project{
 		settings: settings, sessions: sessions, executor: executor, outputs: executor.outputs, sudoEnabled: sudoEnabled,
+		sudoSlot: make(chan struct{}, 1), approveSudo: approveOnDesktop,
 	}
 }
 
@@ -135,14 +140,17 @@ func (p *Project) explain(env envelope, err *error) {
 	if *err == nil || errors.Is(*err, context.Canceled) {
 		return
 	}
-	transport := backend.TransportSSH
-	if p.settings.IsWSL() {
-		transport = backend.TransportWSL
-	}
-	public := backend.ToGhosthandError(*err, transport)
+	public := backend.ToGhosthandError(*err, p.transport())
 	details := env.details()
 	maps.Copy(details, public.Details)
 	*err = errs.WithDetails(public.ErrorCode, public.Message, details)
+}
+
+func (p *Project) transport() string {
+	if p.settings.IsWSL() {
+		return backend.TransportWSL
+	}
+	return backend.TransportSSH
 }
 
 // invalidArgument reports bad request parameters by name.

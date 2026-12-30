@@ -6,15 +6,13 @@ import (
 	"github.com/skir-hz/ghosthand/internal/backend"
 	"github.com/skir-hz/ghosthand/internal/backend/ssh"
 	"github.com/skir-hz/ghosthand/internal/backend/wsl"
+	"github.com/skir-hz/ghosthand/internal/errs"
 	"github.com/skir-hz/ghosthand/internal/ops"
 	"github.com/skir-hz/ghosthand/internal/unifieddiff"
 )
 
 // projectSession runs actions on the real target of a project.
-type projectSession struct {
-	placeholderSession // Answers the actions that ops does not implement yet.
-	project            *ops.Project
-}
+type projectSession struct{ project *ops.Project }
 
 // newProjectSession is the ProjectFactory of the running daemon. The first action connects.
 func newProjectSession(options SessionOptions) (Session, error) {
@@ -25,7 +23,7 @@ func newProjectSession(options SessionOptions) (Session, error) {
 		opener = ssh.NewOpener(options.Settings)
 	}
 	project := ops.NewProject(options.Settings, backend.NewManager(opener), options.SudoEnabled, options.OutputCacheDir)
-	return &projectSession{placeholderSession{options}, project}, nil
+	return &projectSession{project}, nil
 }
 
 func (s *projectSession) Call(ctx context.Context, action string, args Args) (any, error) {
@@ -100,8 +98,12 @@ func (s *projectSession) Call(ctx context.Context, action string, args Args) (an
 		return s.project.JobPrune(ctx, ops.JobPruneRequest{
 			Keep: args.optionalInt("keep"), OlderThanDays: args.optionalFloat64("older_than_days"), All: args["prune_all"].(bool),
 		})
+	case "sudo":
+		return s.project.Sudo(ctx, ops.SudoRequest{
+			Argv: args["argv"].([]string), CWD: args["cwd"].(string), Timeout: args["timeout"].(int),
+		})
 	}
-	return s.placeholderSession.Call(ctx, action, args)
+	return nil, errs.New(errs.InvalidArgument, "Unknown action")
 }
 
 func (s *projectSession) Status() SessionStatus {

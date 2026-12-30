@@ -199,7 +199,7 @@ func (e *Executor) exec(ctx context.Context, req ExecRequest, progress func(s ba
 			return err
 		}
 		result, err = e.runCommand(ctx, s.Conn(), dir, req.Command, runOptions{
-			timeout: min(time.Duration(req.Timeout), math.MaxInt64/time.Second) * time.Second,
+			timeout: secondsOf(req.Timeout),
 			limit:   limit, mergeStderr: req.MergeStderr, stdin: req.Stdin,
 		})
 		if err != nil {
@@ -213,6 +213,11 @@ func (e *Executor) exec(ctx context.Context, req ExecRequest, progress func(s ba
 		return nil, err
 	}
 	return result, nil
+}
+
+// secondsOf converts a time limit. It must not overflow, or a huge limit would expire at once.
+func secondsOf(seconds int) time.Duration {
+	return min(time.Duration(seconds), math.MaxInt64/time.Second) * time.Second
 }
 
 // parseWritePath validates a path before a connection is needed.
@@ -283,7 +288,7 @@ func (e *Executor) runCommand(ctx context.Context, conn backend.Connection, cwd,
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, opts.timeout)
-	exitCode, err := run.start(runCtx, conn, BuildExecCommand(cwd, command, launch))
+	exitCode, err := run.start(runCtx, conn, BuildExecCommand(cwd, command, launch), run.interact)
 	// The time limit covers the command only; it must not expire during the cleanup and hide another error.
 	expired := errors.Is(runCtx.Err(), context.DeadlineExceeded)
 	cancel()
@@ -426,8 +431,8 @@ type execution struct {
 	aborted bool
 }
 
-// start launches the process and waits for its end, or until ctx is done.
-func (x *execution) start(ctx context.Context, conn backend.Connection, launch string) (*int, error) {
+// start launches the process, lets interact control it, and waits for the result, or until ctx is done.
+func (x *execution) start(ctx context.Context, conn backend.Connection, launch string, interact func() (*int, error)) (*int, error) {
 	proc, err := conn.CreateProcess(ctx, launch)
 	if err != nil {
 		return nil, err
@@ -442,7 +447,7 @@ func (x *execution) start(ctx context.Context, conn backend.Connection, launch s
 	x.settled = make(chan struct{})
 	go func() {
 		defer close(x.settled)
-		exitCode, err := x.interact()
+		exitCode, err := interact()
 		done <- outcome{exitCode, err}
 		x.readers.Wait()
 	}()

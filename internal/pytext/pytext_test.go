@@ -52,6 +52,11 @@ func TestQuoting(t *testing.T) {
 	if got, want := ShellJoin([]string{"echo", "", "a b", "it's", "中", "x=1"}), `echo '' 'a b' 'it'"'"'s' '中' x=1`; got != want {
 		t.Errorf("ShellJoin = %s, want %s", got, want)
 	}
+	// Verified with Python json.dumps; the invalid bytes with os.fsdecode.
+	if got, want := ASCIIJSONString("\"\\\b\f\n\r\t\x01\x7f/<é中😀\u202e\ufffd\xff\xed\xa0\x80"),
+		`"\"\\\b\f\n\r\t\u0001\u007f/<\u00e9\u4e2d\ud83d\ude00\u202e\ufffd\udcff\udced\udca0\udc80"`; got != want {
+		t.Errorf("ASCIIJSONString = %s, want %s", got, want)
+	}
 	if got, want := JSONString("\"\\\n\x01\u2028<中>"), "\"\\\"\\\\\\n\\u0001\u2028<中>\""; got != want {
 		t.Errorf("JSONString = %q, want %q", got, want)
 	}

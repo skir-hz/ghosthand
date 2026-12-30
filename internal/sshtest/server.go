@@ -50,6 +50,7 @@ type Server struct {
 	mu       sync.Mutex
 	conns    []net.Conn
 	commands []string
+	signals  []string
 }
 
 // Start serves until the test ends. It also points the home directory of the process to an empty one, so
@@ -121,6 +122,14 @@ func (s *Server) Commands() []string {
 	return slices.Clone(s.commands)
 }
 
+// Signals returns the names of the signals received so far, such as "TERM". A signal that was sent before a
+// channel was closed is included once Command.Closed is closed.
+func (s *Server) Signals() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.signals)
+}
+
 // DotEnv returns the content of a .ghosthand.env that targets this server.
 func (s *Server) DotEnv(root string) string {
 	return fmt.Sprintf("SSH_HOST=127.0.0.1\nSSH_PORT=%d\nSSH_USER=%s\nSSH_KNOWN_HOSTS='%s'\nREMOTE_PROJECT_ROOT=%s\n",
@@ -167,6 +176,11 @@ func (s *Server) session(request ssh.NewChannel) {
 			s.mu.Unlock()
 			_ = request.Reply(true, nil)
 			go s.run(channel, &Command{payload.Value, channel, channel, channel.Stderr(), closed})
+		case request.Type == "signal":
+			s.mu.Lock()
+			s.signals = append(s.signals, payload.Value)
+			s.mu.Unlock()
+			_ = request.Reply(true, nil)
 		default:
 			_ = request.Reply(false, nil)
 		}

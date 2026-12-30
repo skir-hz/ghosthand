@@ -129,10 +129,13 @@ func (p *pool) acquire(key sessionKey, policy userPolicy) (session, outdated *po
 	// Taken before the settings are read, so an edit in between triggers a rebuild. WSL projects do not
 	// use the file and must work without it.
 	sshConfig, sshErr := sshConfigFingerprint()
+	sudoEnabled := policy.SudoAllowed(key.root)
 	index := slices.IndexFunc(p.active, func(s *pooledSession) bool { return s.key == key })
 	if index >= 0 {
 		current := p.active[index]
-		if current.env == env && current.policy == policy.fingerprint &&
+		// The grant is checked on its own as well: it can change without an edit of config.toml, if a junction
+		// or symlink in sudo_projects gets another target.
+		if current.env == env && current.policy == policy.fingerprint && current.sudoEnabled == sudoEnabled &&
 			(current.isWSL || sshErr == nil && current.sshConfig == sshConfig && current.includesUnchanged()) {
 			current.leases++
 			return current, nil, nil
@@ -141,7 +144,7 @@ func (p *pool) acquire(key sessionKey, policy userPolicy) (session, outdated *po
 			outdated = current
 		}
 	}
-	session, err = p.build(key, policy, sshErr)
+	session, err = p.build(key, sudoEnabled, sshErr)
 	if err != nil {
 		return nil, outdated, err
 	}
@@ -207,7 +210,7 @@ func loadStable(load func() (*config.Settings, error)) (*config.Settings, map[st
 	return nil, nil, errs.New(errs.ConfigInvalid, "Cannot read OpenSSH client configuration")
 }
 
-func (p *pool) build(key sessionKey, policy userPolicy, sshErr error) (*pooledSession, error) {
+func (p *pool) build(key sessionKey, sudoEnabled bool, sshErr error) (*pooledSession, error) {
 	settings, includes, err := loadProject(key)
 	if err != nil {
 		return nil, err
@@ -219,13 +222,13 @@ func (p *pool) build(key sessionKey, policy userPolicy, sshErr error) (*pooledSe
 	if err != nil {
 		return nil, err
 	}
-	options := SessionOptions{Settings: settings, SudoEnabled: policy.SudoAllowed(key.root), OutputCacheDir: cacheDir}
+	options := SessionOptions{Settings: settings, SudoEnabled: sudoEnabled, OutputCacheDir: cacheDir}
 	session, err := p.factory(options)
 	if err != nil {
 		return nil, err
 	}
 	return &pooledSession{
-		Session: session, key: key, sudoEnabled: options.SudoEnabled, isWSL: settings.IsWSL(),
+		Session: session, key: key, sudoEnabled: sudoEnabled, isWSL: settings.IsWSL(),
 		sshIncludes: includes, closed: make(chan struct{}),
 	}, nil
 }

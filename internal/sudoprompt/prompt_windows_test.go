@@ -16,6 +16,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/skir-hz/ghosthand/internal/pytext"
 )
 
 const (
@@ -222,6 +224,30 @@ func TestDialogShowsTheWholeRequest(t *testing.T) {
 		_ = u.item(idPassword)
 		call(procPostMessage, u.hwnd, wmClose, 0, 0)
 	})
+}
+
+func TestDialogNeverCutsText(t *testing.T) {
+	// More than 64 KiB, and more characters than an edit control takes by default.
+	argument := strings.Repeat("0123456789", 20_000) + "中😀&end"
+	cwd := "/srv/" + strings.Repeat("目录/", 25_000) + "end"
+	payload := `{"host":"h","cwd":` + pytext.ASCIIJSONString(cwd) + `,"argv":["/bin/echo",` + pytext.ASCIIJSONString(argument) + `]}`
+	code := ask(t, payload, io.Discard, 60*time.Second, func(u user) {
+		if got := u.text(idCommand); got != "/bin/echo '"+argument+"'" {
+			t.Errorf("the command has %d bytes, want %d", len(got), len(argument)+12)
+		}
+		if got := u.text(idCWD); got != cwd {
+			t.Errorf("the directory has %d bytes, want %d", len(got), len(cwd))
+		}
+		for _, id := range []int{idCommand, idCWD, idTarget} {
+			if limit := call(procSendMessage, u.item(id), 0x00d5 /* EM_GETLIMITTEXT */, 0, 0); limit < 1<<30 {
+				t.Errorf("control %d is limited to %d characters", id, limit)
+			}
+		}
+		call(procPostMessage, u.hwnd, wmClose, 0, 0)
+	})
+	if code != ExitCancelled {
+		t.Errorf("exit code %d", code)
+	}
 }
 
 // hasQuitMessage reports whether WM_QUIT is waiting on this thread, and removes it.

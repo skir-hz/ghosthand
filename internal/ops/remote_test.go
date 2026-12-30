@@ -33,6 +33,7 @@ type remote struct {
 	exec   func(cmd *sshtest.Command) int // Runs after the handshake.
 	cancel func(cmd *sshtest.Command) int // Ends a process group.
 	job    func(cmd *sshtest.Command) int // Runs the job helper.
+	sudo   func(cmd *sshtest.Command) int // Plays sudo and the gate.
 	// Steps of a sync.
 	manifest, bundle, chown func(cmd *sshtest.Command) int
 }
@@ -44,6 +45,8 @@ func newRemote(t *testing.T, change func(*config.Settings)) *remote {
 	r.Server.Exec = func(cmd *sshtest.Command) int {
 		var answer func(*sshtest.Command) int
 		switch {
+		case strings.Contains(cmd.Line, "GH-READY-"):
+			answer = r.sudo
 		case strings.Contains(cmd.Line, "root_exists="):
 			answer = r.info
 		case strings.Contains(cmd.Line, "GHOSTHAND_PATTERN"):

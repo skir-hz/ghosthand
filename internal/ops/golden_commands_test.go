@@ -70,6 +70,29 @@ func TestGoldenReadOnlyCommands(t *testing.T) {
 	}
 }
 
+func TestGoldenSudoCommands(t *testing.T) {
+	var cases struct {
+		Sudo []struct {
+			RequirePassword bool `json:"require_password"`
+			CWD             string
+			Argv            []string
+			Auth            string `json:"auth_marker"`
+			Ready           string `json:"ready_marker"`
+			Release         string `json:"release_token"`
+			Command         string
+		}
+	}
+	loadGolden(t, "remote_commands.json", &cases)
+	if len(cases.Sudo) != 4 {
+		t.Fatal("golden cases are missing")
+	}
+	for _, tc := range cases.Sudo {
+		if got := BuildSudoCommand(tc.RequirePassword, tc.CWD, tc.Auth, tc.Ready, tc.Release, tc.Argv); got != tc.Command {
+			t.Errorf("\n got %s\nwant %s", got, tc.Command)
+		}
+	}
+}
+
 func TestGoldenTruncateMatchText(t *testing.T) {
 	var cases struct {
 		Truncate []struct {
