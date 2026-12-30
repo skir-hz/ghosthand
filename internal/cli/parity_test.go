@@ -430,7 +430,7 @@ func (r cliRunner) run(t *testing.T, c parityCase, usePython bool) (contract, ou
 	name, args, extra := goCLI, c.args, []string(nil)
 	if usePython {
 		name, args = r.python, append([]string{"-m", "ghosthand.cli"}, c.args...)
-		// Without this encoding Python prints to pipes in the ANSI code page (deviation D-02).
+		// Without this encoding Python prints to pipes in the ANSI code page.
 		extra = []string{"PYTHONDONTWRITEBYTECODE=1", "PYTHONIOENCODING=utf-8"}
 	}
 	got := execute(t, filepath.Join(r.files, "work"), isolatedEnv(root, extra...), c.stdin, name, args...)

@@ -196,7 +196,7 @@ func TestGoldenLoadSettings(t *testing.T) {
 					t.Fatalf("got error %v, want %+v", err, tc.Error)
 				}
 				message, want := normalize(got.Message), normalize(tc.Error.Message)
-				// Deviation D-01: an uncompilable rule is reported with the rule itself appended.
+				// Unlike the Python version, an uncompilable rule is reported with the rule itself appended.
 				if strings.Contains(tc.Files[".ghosthand.env"], `["("]`) {
 					if !strings.HasPrefix(message, want) || !strings.Contains(message, "'('") {
 						t.Errorf("message %q must extend %q and name the rule", message, want)
