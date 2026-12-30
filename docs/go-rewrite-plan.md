@@ -1,6 +1,6 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：M2a 已完成并验收通过，待进入 M2b
+状态：M2b 已完成并验收通过，待进入 M3a
 分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
 参考基线提交：`573afd5`（Python `v0.9.2`）
 目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
@@ -140,7 +140,7 @@
 | **M1a** | 已完成 | `internal/sshcfg`、`internal/backend` 接口、`internal/backend/ssh`（连接、多跳、算法推导、合并公钥回调、keepalive、`pkg/sftp` 封装），同步以最小 WSL 读写原型校验 `backend` 抽象无 SSH 偏向 | Go 进程内真实 `sshd`/SFTP 测试覆盖单跳/多跳/非 22 端口拒绝/握手超时/凭证隔离/断线重连；隔离连接 `<target-a>`、`<target-b>` 只读探测通过 |
 | **M1b** | 已完成 | `exec` 内核（`run_command`、三级进程组隔离与取消、并发收流、增量 UTF-8 码点解码、流式脱敏状态机、黑名单正则）；Win32 `sudo` 弹窗可行性原型（独立窗口消息循环 + 管道通信） | 流式脱敏“逐字节任意切块等价整块”测试全绿；取消后远端无残留进程组；Win32 原型可在交互桌面正常启停并回传退出码 |
 | **M2a** | 已完成 | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
-| **M2b** | 待开始 | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
+| **M2b** | 已完成 | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
 | **M3a** | 待开始 | 对外命令：`exec`、`output` 分页持久化、`job start/status/kill/list/prune` | 大输出截断续读、脱敏、超时 `process_state` 与 `job` 全生命周期测试全绿 |
 | **M3b** | 待开始 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
 | **M4a** | 待开始 | `internal/backend/wsl` 完整实现（`wsl.exe` 全部契约 + 常驻 `wsl_fs.py` RPC + 异常破坏重建） | 本机 WSL2 端到端集成测试全绿（含 SIGKILL 杀 `wsl_fs.py` 后只读重连、DrvFs 语义、WSL sync 并发=1） |
@@ -176,6 +176,7 @@
 | D-09 | `search` 正则长行窗口 | 用 Python `re` 定位匹配位置，再截取 500 字符窗口 | 用 RE2 定位；RE2 无法编译的模式从行首（或远端已截取处）取窗口，匹配结果本身由远端工具决定，不受影响 | 与 D-01 同因，仅影响超长行的展示位置 |
 | D-10 | `read` tail 的 `byte_offset` | 截断点落在 UTF-8 编码的代理项（如 `ED A0 80`，非法 UTF-8）内时，`byte_offset`/`bytes_read` 偏差 1 字节 | 始终与返回内容的起始字节一致 | 修正基线增量解码器的边界误差，仅影响损坏文本 |
 | D-11 | `ls` 排序 | 按 `casefold` 排序 | 按 `strings.ToLower` 排序 | 仅 `ß` 等少数字符的先后不同，不为此引入 `x/text` |
+| D-12 | `patch` 缺失单级父目录与 `pull` 本地防护 | OpenSSH SFTP 下 `realpath` 容忍末级缺失，导致 `patch` 缺失 1 级父目录误报 `SHA256_CONFLICT`（2 级缺失及 WSL 报 `PATH_NOT_FOUND`）；`pull` 自动目标名未拦截 Windows 保留设备名，且 `--force` 替换未重试短暂共享占用 | `patch` 在全部后端与缺失层级统一报 `PATH_NOT_FOUND`；`pull` 目录自动目标名拒绝 Windows 设备名（如 `NUL`），`--force` 在 Windows 对短暂共享冲突做 ~0.5s 重试 | 消除 OpenSSH 后端特有分歧并增强 Windows 稳定性 |
 
 ## 8. 待评估优化池（基于实测事实决策，不抢跑）
 
@@ -183,7 +184,7 @@
 
 - [ ] 流式 `sync` 增加可选压缩（Go `gzip`/`zstd` + `linux_sync.py` 可选解压，自动跳过已压缩后缀），在 M3b 实测高 RTT 收益后决定。
 - [ ] `stat` 支持多路径批量查询（对齐 `read` 批量能力），减少 Agent 连续探查回合。
-- [ ] M2b 实测高 RTT 下 `pull`/`push` 吞吐与 SSH 接收窗口，按数据微调在途并发参数。
+- [x] M2b 实测高 RTT 下 `pull`/`push` 吞吐与 SSH 接收窗口（采用 6 槽位 × 256 KiB 并发 `WriteAt`/`ReadAt` 滑窗 + `UseConcurrentWrites(true)`；4 MiB 实测高 RTT `<target-a>` PUSH `1.64x`、PULL `1.18x` 于 Python 基线，低 RTT `<target-b>` PUSH `1.31x`、PULL 均打满主机下行带宽，暂无需进一步调参）。
 - [ ] 二期视觉打磨：为 Win32 `sudo` 审批弹窗补齐 DWM 深浅色主题与 Parsed/Raw 切换。
 
 ## 9. 开发期日常隔离验证命令

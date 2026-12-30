@@ -209,8 +209,7 @@ func parseWritePath(raw string, s *config.Settings) (string, error) {
 // resolveCWD resolves symlinks of a parsed path and checks the result against the path policy. Read-only
 // roots never qualify, because a command can write to its working directory.
 func resolveCWD(ctx context.Context, s backend.Session, parsed string, settings *config.Settings) (string, error) {
-	return resolvePath(ctx, s, parsed, settings, settings.WritableRoots,
-		"Path resolves outside REMOTE_PROJECT_ROOT and SSH_WRITABLE_ROOTS")
+	return resolvePath(ctx, s, parsed, settings, settings.WritableRoots, outsideWritable)
 }
 
 type runOptions struct {

@@ -7,6 +7,7 @@ import (
 	"github.com/skir-hz/ghosthand/internal/backend/ssh"
 	"github.com/skir-hz/ghosthand/internal/backend/wsl"
 	"github.com/skir-hz/ghosthand/internal/ops"
+	"github.com/skir-hz/ghosthand/internal/unifieddiff"
 )
 
 // projectSession runs actions on the real target of a project.
@@ -51,6 +52,21 @@ func (s *projectSession) Call(ctx context.Context, action string, args Args) (an
 		})
 	case "read_files":
 		return s.project.ReadFiles(ctx, args["files"].([]FileRange), args.optionalInt("max_chars"))
+	case "write":
+		return s.project.Write(ctx, ops.WriteRequest{
+			Path: args["rel_path"].(string), Content: args["content"].(string),
+			ExpectedSHA256: args.optionalString("expected_sha256"), CreateOnly: args["create_only"].(bool),
+		})
+	case "patch":
+		return s.project.Patch(ctx, args["rel_path"].(string), args["edits"].([]unifieddiff.Edit), args["expected_sha256"].(string))
+	case "push":
+		return s.project.Push(ctx, ops.PushRequest{
+			LocalPath: args["local_path"].(string), Path: args["rel_path"].(string),
+			ExpectedSHA256: args.optionalString("expected_sha256"), CreateOnly: args["create_only"].(bool),
+			Mode: args.optionalInt("mode"),
+		})
+	case "pull":
+		return s.project.Pull(ctx, args["rel_path"].(string), args["local_path"].(string), args["force"].(bool))
 	}
 	return s.placeholderSession.Call(ctx, action, args)
 }

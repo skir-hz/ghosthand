@@ -28,6 +28,14 @@ func (a Args) optionalInt(name string) *int {
 	return nil
 }
 
+// optionalString returns nil for a string parameter that is not set.
+func (a Args) optionalString(name string) *string {
+	if value, ok := a[name].(string); ok {
+		return &value
+	}
+	return nil
+}
+
 type kind int
 
 const (

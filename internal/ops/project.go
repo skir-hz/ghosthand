@@ -20,6 +20,8 @@ type Project struct {
 	executor    *Executor
 	sudoEnabled bool
 
+	writeMu sync.Mutex // Held while an operation changes files. Taken before anything in sessions.
+
 	mu        sync.Mutex
 	ownerConn backend.Connection // The connection that owners belongs to.
 	owners    *ownerCache
@@ -55,10 +57,15 @@ type Envelope struct {
 }
 
 func (p *Project) newEnvelope(requested string) *Envelope {
-	var id [6]byte
-	_, _ = rand.Read(id[:]) // Never fails.
 	target, _ := p.Target()
-	return &Envelope{RequestID: hex.EncodeToString(id[:]), Target: target, Path: requested}
+	return &Envelope{RequestID: randomHex(6), Target: target, Path: requested}
+}
+
+// randomHex returns size random bytes in hexadecimal.
+func randomHex(size int) string {
+	id := make([]byte, size)
+	_, _ = rand.Read(id) // Never fails.
+	return hex.EncodeToString(id)
 }
 
 // readOnly runs op on an open session, and once more on a new one if the connection is lost. So op must
