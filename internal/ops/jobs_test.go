@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/skir-hz/ghosthand/internal/config"
 	"github.com/skir-hz/ghosthand/internal/embedassets"
@@ -94,7 +95,6 @@ func TestGoldenJobHelperCommand(t *testing.T) {
 		Job []struct {
 			Command string
 			Request map[string]any
-			Header  string `json:"stdin_header"`
 			Stdin   string `json:"stdin_request"`
 		}
 	}
@@ -104,7 +104,8 @@ func TestGoldenJobHelperCommand(t *testing.T) {
 	}
 	for _, tc := range cases.Job {
 		var want bytes.Buffer
-		want.WriteString(tc.Header + embedassets.MustScript("linux_job.py"))
+		source := embedassets.MustScript("linux_job.py") // Changed since the baseline, so its length differs.
+		want.WriteString(strconv.Itoa(utf8.RuneCountInString(source)) + "\n" + source)
 		if err := json.Compact(&want, []byte(tc.Stdin)); err != nil {
 			t.Fatal(err)
 		}

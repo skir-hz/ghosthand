@@ -275,7 +275,7 @@ func TestGoldenFiles(t *testing.T) {
 		},
 		"redaction.json": {"buffers"},
 		"remote_commands.json": {
-			"cancel_group", "cli_command_text", "exec", "info", "job", "search", "stat_probe", "sudo",
+			"cancel_group", "cli_command_text", "info", "job", "search", "stat_probe", "sudo",
 			"sync_bundle", "sync_chown", "sync_manifest", "wsl_args", "wsl_env", "wsl_launch",
 		},
 		"scripts.json":      {"scripts"},
@@ -313,6 +313,9 @@ func TestGoldenFiles(t *testing.T) {
 	}
 }
 
+// changedScripts have been changed on purpose since the Python baseline.
+var changedScripts = []string{"linux_job.py"}
+
 func TestScriptsMatchPythonBaseline(t *testing.T) {
 	scripts := embeddedFiles(t, Scripts)
 	golden := loadGolden(t, "scripts.json").Cases["scripts"]
@@ -337,6 +340,9 @@ func TestScriptsMatchPythonBaseline(t *testing.T) {
 		got, ok := scripts["scripts/"+want.Name]
 		if !ok {
 			t.Errorf("%s is not embedded", want.Name)
+			continue
+		}
+		if slices.Contains(changedScripts, want.Name) {
 			continue
 		}
 		sum := sha256.Sum256(got)

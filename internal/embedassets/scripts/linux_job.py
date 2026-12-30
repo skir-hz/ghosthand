@@ -174,7 +174,9 @@ def supervise(
     started = time.monotonic()
     with (directory / "log").open("xb", buffering=0) as log:
         child = subprocess.Popen(
-            [_job_shell(), "-c", command],
+            # As an argument, the command would be visible to a "pkill -f" that it runs itself.
+            [_job_shell(), "-c", 'eval "unset GHOSTHAND_COMMAND;$GHOSTHAND_COMMAND"'],
+            env={**os.environ, "GHOSTHAND_COMMAND": command},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             start_new_session=True,

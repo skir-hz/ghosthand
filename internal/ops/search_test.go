@@ -131,7 +131,7 @@ func TestSearchPaths(t *testing.T) {
 	answers := map[string]func(*sshtest.Command) int{}
 	r.search = func(cmd *sshtest.Command) int {
 		for key, answer := range answers {
-			if strings.Contains(cmd.Line, key) {
+			if strings.Contains(cmd.Line+cmd.Script, key) {
 				return answer(cmd)
 			}
 		}

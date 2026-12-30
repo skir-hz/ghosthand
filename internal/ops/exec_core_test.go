@@ -19,20 +19,11 @@ import (
 	"github.com/skir-hz/ghosthand/internal/backend"
 	"github.com/skir-hz/ghosthand/internal/config"
 	"github.com/skir-hz/ghosthand/internal/errs"
+	"github.com/skir-hz/ghosthand/internal/sshtest"
 )
 
-func TestGoldenExecCommands(t *testing.T) {
+func TestGoldenCancelGroupCommands(t *testing.T) {
 	var cases struct {
-		Exec []struct {
-			Name        string
-			Command     string
-			CWD         string
-			Search      bool
-			MergeStderr bool    `json:"merge_stderr"`
-			ReadyMarker *string `json:"ready_marker"`
-			CleanPath   *string `json:"clean_path"`
-			Launch      string
-		}
 		CancelGroup []struct {
 			Group     int
 			CleanPath *string `json:"clean_path"`
@@ -40,7 +31,7 @@ func TestGoldenExecCommands(t *testing.T) {
 		} `json:"cancel_group"`
 	}
 	loadGolden(t, "remote_commands.json", &cases)
-	if len(cases.Exec) < 9 || len(cases.CancelGroup) < 3 {
+	if len(cases.CancelGroup) < 3 {
 		t.Fatal("golden cases are missing")
 	}
 	text := func(s *string) string {
@@ -49,23 +40,36 @@ func TestGoldenExecCommands(t *testing.T) {
 		}
 		return *s
 	}
-	for _, tc := range cases.Exec {
-		got := BuildExecCommand(tc.CWD, tc.Command, ExecCommandOptions{
-			Search: tc.Search, MergeStderr: tc.MergeStderr, ReadyMarker: text(tc.ReadyMarker), CleanPath: text(tc.CleanPath),
-		})
-		if got != tc.Launch {
-			t.Errorf("%s:\n got %s\nwant %s", tc.Name, got, tc.Launch)
-		}
-	}
 	for _, tc := range cases.CancelGroup {
 		if got := BuildCancelGroupCommand(tc.Group, text(tc.CleanPath)); got != tc.Command {
 			t.Errorf("group %d:\n got %s\nwant %s", tc.Group, got, tc.Command)
 		}
 	}
+}
+
+func TestBuildExecCommand(t *testing.T) {
+	for _, opts := range []ExecCommandOptions{{}, {Search: true}, {MergeStderr: true}, {ReadyMarker: "GH-STDIN-0", CleanPath: "/my tools:/bin"}} {
+		launch := BuildExecCommand("/srv/it's 目录", opts)
+		// csh expands "!" even in single quotes, and rejects a quoted line break.
+		if strings.ContainsAny(launch, "\n!") {
+			t.Errorf("%+v: not safe for csh: %s", opts, launch)
+		}
+	}
 	search := ExecCommandOptions{Search: true}
 	merged := ExecCommandOptions{Search: true, MergeStderr: true}
-	if BuildExecCommand("/", "x", search) != BuildExecCommand("/", "x", merged) {
+	if BuildExecCommand("/", search) != BuildExecCommand("/", merged) {
 		t.Error("a search must never merge stderr")
+	}
+	for command, want := range map[string]string{
+		"ls":          "start\n1\nls\n",
+		"a\n\n b\\\n": "start\n4\na\n\n b\\\n\n",
+	} {
+		if got := launchInput(command); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if got, ok := sshtest.ReadLaunchInput(strings.NewReader(want)); !ok || got != command {
+			t.Errorf("read back %q", got)
+		}
 	}
 }
 
@@ -83,6 +87,7 @@ type fakeProc struct {
 	unreadAtWait     atomic.Bool
 	outDone, errDone atomic.Bool
 	marker           string // Only for scripts.
+	command          string // What the client asked to run.
 }
 
 type eofFlag struct {
@@ -136,11 +141,12 @@ func (p *fakeProc) Close() error {
 	return nil
 }
 
-// handshake plays the launcher and returns the input that follows the start line.
+// handshake plays the launcher and returns the input that follows the command.
 func (p *fakeProc) handshake(group, marker string) *bufio.Reader {
 	_, _ = io.WriteString(p.err, group+"\n")
 	in := bufio.NewReader(p.in)
-	if line, _ := in.ReadString('\n'); line != "start\n" {
+	var ok bool
+	if p.command, ok = sshtest.ReadLaunchInput(in); !ok {
 		p.finish(status(125), nil)
 		return in
 	}
@@ -329,7 +335,7 @@ func TestExecWorkingDirectory(t *testing.T) {
 		e, _ := executor(s, tc.change)
 		got, err := e.Exec(t.Context(), ExecRequest{CWD: tc.cwd, Command: "ls", Timeout: 5})
 		if path.IsAbs(tc.want) {
-			if err != nil || got.CWD != tc.want || s.launches[0] != BuildExecCommand(tc.want, "ls", ExecCommandOptions{}) {
+			if err != nil || got.CWD != tc.want || s.launches[0] != BuildExecCommand(tc.want, ExecCommandOptions{}) {
 				t.Errorf("%s: got %v, %+v, want %s", tc.cwd, err, got, tc.want)
 			}
 		} else if public := backend.ToGhosthandError(err, "ssh"); public == nil || public.ErrorCode != tc.want || len(s.launches) != 0 {
@@ -412,14 +418,14 @@ func TestExecOptionsReachTheLaunchCommand(t *testing.T) {
 	if _, err := e.Exec(t.Context(), ExecRequest{CWD: ".", Command: "make", Timeout: 5, MergeStderr: true}); err != nil {
 		t.Fatal(err)
 	}
-	if want := BuildExecCommand("/srv/app", "make", ExecCommandOptions{MergeStderr: true}); s.launches[0] != want {
+	if want := BuildExecCommand("/srv/app", ExecCommandOptions{MergeStderr: true}); s.launches[0] != want {
 		t.Errorf("got %s", s.launches[0])
 	}
 	got, err := e.runCommand(t.Context(), s, "/srv/app", "rg x", runOptions{timeout: time.Minute, limit: 8, search: true})
 	if err != nil || got.Stdout != "password" || !got.StdoutTruncated {
 		t.Errorf("a search needs the raw start of stdout: %v, %+v", err, got)
 	}
-	if want := BuildExecCommand("/srv/app", "rg x", ExecCommandOptions{Search: true}); s.launches[1] != want {
+	if want := BuildExecCommand("/srv/app", ExecCommandOptions{Search: true}); s.launches[1] != want || s.procs[1].command != "rg x" {
 		t.Errorf("got %s", s.launches[1])
 	}
 }
@@ -454,7 +460,7 @@ func TestExecForwardsTheCleanPath(t *testing.T) {
 	if got, err := e.Exec(t.Context(), ExecRequest{CWD: ".", Command: "sleep 100", Timeout: 1}); err != nil || !got.TimedOut {
 		t.Fatalf("%v, %+v", err, got)
 	}
-	if want := BuildExecCommand("/srv/app", "sleep 100", ExecCommandOptions{CleanPath: clean}); s.launches[0] != want {
+	if want := BuildExecCommand("/srv/app", ExecCommandOptions{CleanPath: clean}); s.launches[0] != want {
 		t.Errorf("launched %s", s.launches[0])
 	}
 	if want := BuildCancelGroupCommand(4321, clean); len(s.cancels) != 1 || s.cancels[0] != want {
@@ -462,7 +468,7 @@ func TestExecForwardsTheCleanPath(t *testing.T) {
 	}
 }
 
-// brokenStdin fails like a pipe or channel whose reader is gone, but accepts the start line.
+// brokenStdin fails like a pipe or channel whose reader is gone, but accepts the command.
 type brokenStdin struct {
 	io.WriteCloser
 	writeErr, closeErr error

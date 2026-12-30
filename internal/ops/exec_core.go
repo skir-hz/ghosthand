@@ -51,22 +51,35 @@ type ExecCommandOptions struct {
 // linux_job.py uses the same list, so exec and job start agree on the shell.
 const posixShellExec = `sh_bin=/bin/sh; case "${SHELL:-}" in /*) case "${SHELL##*/}" in ` +
 	`sh|dash|bash|zsh|ash|ksh|ksh93|mksh|pdksh|yash|oksh) ` +
-	`[ -f "$SHELL" ] && [ -x "$SHELL" ] && sh_bin=$SHELL ;; esac ;; esac; exec "$sh_bin" -c "$1"`
+	`[ -f "$SHELL" ] && [ -x "$SHELL" ] && sh_bin=$SHELL ;; esac ;; esac; exec "$sh_bin" -c ` + evalCommand
 
-// BuildExecCommand returns the command line that runs command in cwd as the leader of a new process group.
-// It prints the group ID on stderr and waits for the line "start" on stdin before running the command.
+// readCommand reads the lines that launchInput sends after "start". A command that arrives incomplete
+// must not run.
+const readCommand = `IFS= read -r gh_left || exit 125; gh_nl=$(printf "\nx"); gh_nl=${gh_nl%x}; GHOSTHAND_COMMAND=; ` +
+	`while IFS= read -r gh_line || exit 125; do GHOSTHAND_COMMAND=$GHOSTHAND_COMMAND$gh_line; ` +
+	`gh_left=$((gh_left-1)); [ "$gh_left" -gt 0 ] || break; GHOSTHAND_COMMAND=$GHOSTHAND_COMMAND$gh_nl; done; ` +
+	`export GHOSTHAND_COMMAND; `
+
+// evalCommand is the quoted script that makes a shell run the command from its environment. As an argument,
+// the command would show up in the process list, and "pkill -f" in a command would end its own shell.
+// The command must not inherit the variable. Unsetting it on the same line keeps the line numbers right.
+// linux_job.py does the same.
+const evalCommand = `'eval "unset GHOSTHAND_COMMAND;$GHOSTHAND_COMMAND"'`
+
+// BuildExecCommand returns the command line that runs a command in cwd as the leader of a new process group.
+// It prints the group ID on stderr and then waits for launchInput, which contains the command, on stdin.
 //
 // The process group is created with the first of these that works, without extra round trips:
 // util-linux "setsid --wait", python3, or a plain setsid in the foreground.
-func BuildExecCommand(cwd, command string, opts ExecCommandOptions) string {
+func BuildExecCommand(cwd string, opts ExecCommandOptions) string {
 	wrapper := embedassets.MustScript("exec_proc_pgid_check.sh") +
-		`printf "%s\n" "$$" >&2; IFS= read -r start && [ "$start" = start ] || exit 125; `
+		`printf "%s\n" "$$" >&2; IFS= read -r start && [ "$start" = start ] || exit 125; ` + readCommand
 	if opts.ReadyMarker != "" {
 		wrapper += `printf "%s\n" "` + opts.ReadyMarker + `" >&2; `
 	}
 	switch {
 	case opts.Search:
-		wrapper += `exec /bin/sh -c "$1"`
+		wrapper += "exec /bin/sh -c " + evalCommand
 	case opts.MergeStderr:
 		wrapper += posixShellExec + " 2>&1"
 	default:
@@ -83,13 +96,19 @@ func BuildExecCommand(cwd, command string, opts ExecCommandOptions) string {
 	prelude := `cd -P ` + dir + ` && [ "$PWD" = ` + dir + ` ] || exit 125; gh_run() { ` +
 		`gh_setsid=$(` + lookupPath + `command -v setsid 2>/dev/null); ` +
 		`if [ -n "$gh_setsid" ] && "$gh_setsid" --wait /bin/sh -c : </dev/null >/dev/null 2>&1; then ` +
-		`exec "$gh_setsid" --wait /bin/sh -c "$1" "$2" "$3"; ` +
+		`exec "$gh_setsid" --wait /bin/sh -c "$1"; ` +
 		`elif gh_py=$(` + lookupPath + `command -v python3 2>/dev/null) && [ -n "$gh_py" ]; then ` +
-		`exec "$gh_py" -I -c ` + pytext.ShellQuote(embedassets.MustScript("exec_python_launcher.py")) + ` "$1" "$3"; ` +
+		`exec "$gh_py" -I -c ` + pytext.ShellQuote(embedassets.MustScript("exec_python_launcher.py")) + ` "$1" ""; ` +
 		`elif [ -n "$gh_setsid" ]; then ` +
-		`set +m; gh_rc=0; "$gh_setsid" /bin/sh -c "$1" "$2" "$3" || gh_rc=$?; exit "$gh_rc"; ` +
-		`else exit 125; fi; }; gh_run ` + pytext.ShellQuote(wrapper) + ` sh "$1"`
-	return "/bin/sh -c " + pytext.ShellQuote(prelude) + " sh " + pytext.ShellQuote(command)
+		`set +m; gh_rc=0; "$gh_setsid" /bin/sh -c "$1" || gh_rc=$?; exit "$gh_rc"; ` +
+		`else exit 125; fi; }; gh_run ` + pytext.ShellQuote(wrapper)
+	return "/bin/sh -c " + pytext.ShellQuote(prelude)
+}
+
+// launchInput returns what the launch command reads before it runs command: "start", the number of lines
+// of the command, and these lines.
+func launchInput(command string) string {
+	return "start\n" + strconv.Itoa(strings.Count(command, "\n")+1) + "\n" + command + "\n"
 }
 
 // BuildCancelGroupCommand returns the command line that ends a process group with SIGTERM and then SIGKILL.
@@ -270,7 +289,7 @@ func (e *Executor) runCommand(ctx context.Context, conn backend.Connection, cwd,
 	started := time.Now()
 	var stdout, stderr *OutputBuffer
 	var pagedOut, pagedErr *PagedOutputBuffer // nil for a search.
-	run := &execution{stdin: opts.stdin}
+	run := &execution{command: command, stdin: opts.stdin}
 	if opts.search {
 		stdout, stderr = NewOutputBuffer(opts.limit), NewOutputBuffer(opts.limit)
 		run.stdout.sink = func(text string, _ bool) { stdout.Append(text) }
@@ -288,7 +307,7 @@ func (e *Executor) runCommand(ctx context.Context, conn backend.Connection, cwd,
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, opts.timeout)
-	exitCode, err := run.start(runCtx, conn, BuildExecCommand(cwd, command, launch), run.interact)
+	exitCode, err := run.start(runCtx, conn, BuildExecCommand(cwd, launch), run.interact)
 	// The time limit covers the command only; it must not expire during the cleanup and hide another error.
 	expired := errors.Is(runCtx.Err(), context.DeadlineExceeded)
 	cancel()
@@ -418,6 +437,7 @@ func (c *streamCollector) finish() {
 
 // execution is one run of a launch command.
 type execution struct {
+	command        string
 	stdin          *string
 	readyMarker    string
 	stdout, stderr streamCollector
@@ -510,13 +530,13 @@ func (x *execution) interact() (*int, error) {
 	if !x.begin(group) {
 		return nil, context.Canceled // Nobody is waiting for the result anymore.
 	}
-	if _, err := io.WriteString(stdin, "start\n"); err != nil {
+	if _, err := io.WriteString(stdin, launchInput(x.command)); err != nil {
 		return nil, x.startFailure(noGroup, err)
 	}
 	if x.stdin == nil {
 		_ = stdin.Close() // Wait reports a lost connection.
 	} else if line, err := readLine(stderr); err != nil || line != x.readyMarker {
-		// Input sent now could be taken for the start line, or be lost in the buffer of the launcher.
+		// Input sent now could be taken for the command, or be lost in the buffer of the launcher.
 		return nil, x.startFailure("Could not initialize remote process stdin", err)
 	}
 

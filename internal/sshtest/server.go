@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +34,7 @@ type Command struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Closed <-chan struct{} // Closed once the client has closed the channel.
+	Script string          // The command of exec or search, once Handshake has received it.
 }
 
 // Server is a running SSH server.
@@ -175,7 +177,7 @@ func (s *Server) session(request ssh.NewChannel) {
 			s.commands = append(s.commands, payload.Value)
 			s.mu.Unlock()
 			_ = request.Reply(true, nil)
-			go s.run(channel, &Command{payload.Value, channel, channel, channel.Stderr(), closed})
+			go s.run(channel, &Command{Line: payload.Value, Stdin: channel, Stdout: channel, Stderr: channel.Stderr(), Closed: closed})
 		case request.Type == "signal":
 			s.mu.Lock()
 			s.signals = append(s.signals, payload.Value)
@@ -212,7 +214,37 @@ func (s *Server) run(channel ssh.Channel, cmd *Command) {
 // itself would run.
 func (c *Command) Handshake() bool {
 	_, _ = io.WriteString(c.Stderr, "4321\n")
-	line := make([]byte, len("start\n"))
-	_, err := io.ReadFull(c.Stdin, line)
-	return err == nil && strings.TrimSpace(string(line)) == "start"
+	var ok bool
+	c.Script, ok = ReadLaunchInput(c.Stdin)
+	return ok
+}
+
+// ReadLaunchInput reads the start line and the command that follows it, and nothing beyond that.
+func ReadLaunchInput(r io.Reader) (command string, ok bool) {
+	readLine := func() (string, bool) {
+		var line []byte
+		for char := make([]byte, 1); ; line = append(line, char[0]) {
+			if _, err := io.ReadFull(r, char); err != nil {
+				return "", false
+			}
+			if char[0] == '\n' {
+				return string(line), true
+			}
+		}
+	}
+	if start, ok := readLine(); !ok || start != "start" {
+		return "", false
+	}
+	count, _ := readLine()
+	n, err := strconv.Atoi(count)
+	if err != nil || n < 1 {
+		return "", false
+	}
+	lines := make([]string, n)
+	for i := range lines {
+		if lines[i], ok = readLine(); !ok {
+			return "", false
+		}
+	}
+	return strings.Join(lines, "\n"), true
 }

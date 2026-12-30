@@ -63,7 +63,8 @@ func TestLinuxJobLifecycle(t *testing.T) {
 	if _, err := p.JobStatus(ctx, JobStatusRequest{JobID: testJobID}); !errs.IsCode(err, errs.JobNotFound) {
 		t.Errorf("unknown job: %v", err)
 	}
-	const command = `pwd; printf 'password=hunter2\n中 😀\nunfinished'; exit 3`
+	// The shell of the job must not match a "pkill -f" in the command, nor pass the command on.
+	const command = `grep -qa unfinished /proc/$$/cmdline || pwd; printf 'password=hunter2\n中 😀\nunfinished'; printf "${GHOSTHAND_COMMAND-}"; exit 3`
 	done, err := p.JobStart(ctx, command, "子")
 	if err != nil || done.CWD != base.settings.Root+"/子" {
 		t.Fatalf("%v, %+v", err, done)

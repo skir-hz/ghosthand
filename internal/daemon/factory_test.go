@@ -41,7 +41,7 @@ func TestReadOnlyActionsOverSSH(t *testing.T) {
 				"root_writable", "tool_rg", "tool_git", "tool_grep", "tool_python3", "tool_sudo"} {
 				output += key + "=1\x00"
 			}
-		case strings.Contains(cmd.Line, "GHOSTHAND_PATTERN"):
+		case strings.Contains(cmd.Line, "gh_run"):
 			if !cmd.Handshake() {
 				return 125
 			}

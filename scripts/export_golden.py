@@ -233,20 +233,6 @@ def _fake_project(**extra: Any) -> Any:
     )
 
 
-def capture_run_command(gh: SimpleNamespace, command: str, cwd: str, **options: Any) -> str:
-    clean_path = options.pop("clean_path", None)
-    process = _FakeProcess(["4321\n", f"GH-STDIN-{FIXED_HEX}\n"])
-    connection = _FakeConnection(clean_path, [process])
-    with mock.patch.object(gh.remote_exec, "uuid4", _hex_factory(FIXED_HEX)):
-        _drive(
-            gh.remote_exec.run_command(
-                _fake_project(), connection, command, PurePosixPath(cwd), 30, **options
-            )
-        )
-    assert len(connection.commands) == 1
-    return connection.commands[0]
-
-
 def capture_cancel_group(gh: SimpleNamespace, group: int, clean_path: str | None) -> str:
     # A stream failure after the group header makes run_command cancel the remote process group.
     failing = _FakeProcess([f"{group}\n"], fail_read=True)
@@ -1700,44 +1686,6 @@ def build_dotenv(gh: SimpleNamespace, tmp: Path) -> Cases:
 # --------------------------------------------------------------------------------------------------
 
 
-def _build_exec_commands(gh: SimpleNamespace) -> list[dict[str, Any]]:
-    specs: list[dict[str, Any]] = [
-        {"name": "basic", "command": "echo hi"},
-        {"name": "quotes_and_cjk", "command": "printf '%s' \"it's 中文\"", "cwd": "/srv/it's 目录"},
-        {"name": "multiline", "command": 'set -e\necho "$HOME"\n'},
-        {"name": "merge_stderr", "command": "make", "merge_stderr": True},
-        {"name": "stdin", "command": "python3 -", "stdin": "print(1)\n"},
-        {"name": "stdin_merge_stderr", "command": "cat", "stdin": "", "merge_stderr": True},
-        {"name": "search", "command": "rg -- x .", "search": True},
-        {"name": "wsl_clean_path", "command": "echo hi", "clean_path": CLEAN_PATH},
-        {"name": "wsl_clean_path_quoted", "command": "ls", "clean_path": "/opt/my tools:/bin"},
-    ]
-    cases = []
-    for spec in specs:
-        options = {
-            key: value for key, value in spec.items() if key not in ("name", "command", "cwd")
-        }
-        cwd = spec.get("cwd", "/srv/app")
-        launch = capture_run_command(gh, spec["command"], cwd, **options)
-        prelude = shlex.split(launch)[2]
-        cases.append(
-            {
-                "name": spec["name"],
-                "command": spec["command"],
-                "cwd": cwd,
-                "search": spec.get("search", False),
-                "merge_stderr": spec.get("merge_stderr", False),
-                "ready_marker": f"GH-STDIN-{FIXED_HEX}" if "stdin" in spec else None,
-                "clean_path": spec.get("clean_path"),
-                "launch": launch,
-                "prelude": prelude,
-                # The baseline guarantees `gh_run <wrapper> sh "$1"` stays at the prelude's tail.
-                "wrapper": shlex.split(prelude)[-3],
-            }
-        )
-    return cases
-
-
 def _build_search_commands(gh: SimpleNamespace) -> list[dict[str, Any]]:
     regular, directory = (
         gh.remote_exec.FILEXFER_TYPE_REGULAR,
@@ -2054,7 +2002,6 @@ def build_remote_commands(gh: SimpleNamespace, tmp: Path) -> Cases:
                 }
             )
     return {
-        "exec": _build_exec_commands(gh),
         "cancel_group": [
             {
                 "group": group,

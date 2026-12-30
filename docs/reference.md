@@ -151,7 +151,7 @@ Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `
 
 ### Command Execution & Stdin
 
-- Shell: both `exec` and `job start` execute via the remote POSIX-compatible login shell (`$SHELL` when it is an executable POSIX shell such as `bash`/`zsh`/`dash`/`sh`/`ksh`, falling back to `/bin/sh`).
+- Shell: both `exec` and `job start` execute via the remote POSIX-compatible login shell (`$SHELL` when it is an executable POSIX shell such as `bash`/`zsh`/`dash`/`sh`/`ksh`, falling back to `/bin/sh`). The command text is passed to that shell outside its arguments, so `pgrep -f` / `pkill -f` inside a command does not match the shell that runs it; shell error messages may carry an `eval:` prefix.
 - Command source: `--stdin`/`--stdin-b64`/`--command-b64`/`--from-file` supply only the shell command itself.
 - Stdin data: `exec` accepts independent UTF-8 data for the remote command via `--input`, `--input-stdin`, `--input-stdin-b64`, or `--input-file`; `--input-stdin`/`--input-stdin-b64` cannot combine with `--stdin`/`--stdin-b64`.
 - PowerShell direct piping: pure ASCII commands (including `$`, `{{...}}`, mixed quotes, `awk`/`jq`, or pipes `|`) and unified diffs, as well as any content from PowerShell 7 (`pwsh`, UTF-8 without BOM by default), can pipe here-strings directly to `--stdin` without Base64; the CLI strips the UTF-8 BOM and normalizes CRLF to LF for commands and `--unified` diffs.

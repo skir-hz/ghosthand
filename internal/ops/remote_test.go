@@ -49,11 +49,6 @@ func newRemote(t *testing.T, change func(*config.Settings)) *remote {
 			answer = r.sudo
 		case strings.Contains(cmd.Line, "root_exists="):
 			answer = r.info
-		case strings.Contains(cmd.Line, "GHOSTHAND_PATTERN"):
-			if !cmd.Handshake() {
-				return 125
-			}
-			answer = r.search
 		case strings.Contains(cmd.Line, "zlib.decompress("):
 			answer = r.bundle
 		case strings.Contains(cmd.Line, "xargs -0 chown"):
@@ -74,6 +69,9 @@ func newRemote(t *testing.T, change func(*config.Settings)) *remote {
 				_, _ = io.WriteString(cmd.Stderr, marker+"\n")
 			}
 			answer = r.exec
+			if strings.Contains(cmd.Script, "GHOSTHAND_PATTERN") {
+				answer = r.search
+			}
 		}
 		if answer == nil {
 			return 1

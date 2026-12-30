@@ -202,6 +202,45 @@ func TestLinuxExecRoundTrip(t *testing.T) {
 	}
 }
 
+// TestLinuxExecHidesTheCommand checks that a command such as "pkill -f" cannot match its own launcher.
+func TestLinuxExecHidesTheCommand(t *testing.T) {
+	for name, searchPath := range launchers(t) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := localExecutor(t, searchPath)
+			const command = `# needle-in-the-command
+cat /proc/[0-9]*/cmdline 2>/dev/null
+echo "[${GHOSTHAND_COMMAND-unset}] $#"
+`
+			limit := 1_000_000
+			for _, req := range []ExecRequest{{}, {Stdin: new(string)}, {MergeStderr: true}} {
+				req.CWD, req.Command, req.Timeout, req.MaxOutputChars = ".", command, 20, &limit
+				got, err := e.Exec(t.Context(), req)
+				if err != nil || !strings.HasSuffix(got.Stdout, "[unset] 0\n") || !strings.Contains(got.Stdout, "/bin/sh") {
+					t.Fatalf("%v, %+v", err, got)
+				}
+				if strings.Contains(got.Stdout, "needle-in-the-command") {
+					t.Error("the command is visible in the process list")
+				}
+			}
+		})
+	}
+}
+
+// TestLinuxExecNeedsTheWholeCommand cuts the connection while the command is being sent.
+func TestLinuxExecNeedsTheWholeCommand(t *testing.T) {
+	for name, searchPath := range launchers(t) {
+		root := t.TempDir()
+		cmd := (&localSession{path: searchPath}).shell(BuildExecCommand(root, ExecCommandOptions{}))
+		input := launchInput("echo > started\necho > \"$HOME/important\"")
+		cmd.Stdin = strings.NewReader(input[:len(input)-len(`/important"`)-1])
+		_ = cmd.Run()
+		if files, err := os.ReadDir(root); cmd.ProcessState.ExitCode() != 125 || err != nil || len(files) != 0 {
+			t.Errorf("%s: %v, %v, %v", name, cmd.ProcessState, files, err)
+		}
+	}
+}
+
 // TestLinuxExecEndsTheProcessGroup starts a background process in a nested shell and one that ignores
 // SIGTERM, and checks that neither a timeout nor a canceled request leaves any of them behind.
 func TestLinuxExecEndsTheProcessGroup(t *testing.T) {
