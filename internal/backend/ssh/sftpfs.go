@@ -68,7 +68,7 @@ func (f *fileSystem) closeIdleScanner() {
 
 // mapError converts pkg/sftp errors to backend sentinels. End of file only has a meaning for reads and
 // is handled there, so everywhere else an EOF is a broken transport.
-func mapError(err error) error {
+func mapError(conn *connection, err error) error {
 	var status *sftp.StatusError
 	var kind error
 	switch {
@@ -94,25 +94,29 @@ func mapError(err error) error {
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.ErrClosedPipe):
 		kind = backend.ErrConnectionLost
 	default:
-		kind = backend.ErrIO
+		if conn != nil && !conn.alive() {
+			kind = backend.ErrConnectionLost
+		} else {
+			kind = backend.ErrIO
+		}
 	}
 	return backend.Wrap(kind, err)
 }
 
-func query[T any](ctx context.Context, op func() (T, error)) (T, error) {
+func query[T any](ctx context.Context, conn *connection, op func() (T, error)) (T, error) {
 	value, err := await(ctx, op, nil)
-	return value, mapError(err)
+	return value, mapError(conn, err)
 }
 
-func do(ctx context.Context, op func() error) error {
-	_, err := query(ctx, func() (struct{}, error) { return struct{}{}, op() })
+func do(ctx context.Context, conn *connection, op func() error) error {
+	_, err := query(ctx, conn, func() (struct{}, error) { return struct{}{}, op() })
 	return err
 }
 
 // create runs an operation that must not find newPath existing. SFTP v3 only reports a generic failure
 // for that case, so look again to give the caller a precise answer.
 func (f *fileSystem) create(ctx context.Context, newPath string, op func() error) error {
-	return f.explainExists(ctx, newPath, do(ctx, op))
+	return f.explainExists(ctx, newPath, do(ctx, f.conn, op))
 }
 
 func (f *fileSystem) explainExists(ctx context.Context, newPath string, err error) error {
@@ -126,15 +130,15 @@ func (f *fileSystem) explainExists(ctx context.Context, newPath string, err erro
 }
 
 func (f *fileSystem) Realpath(ctx context.Context, path string) (string, error) {
-	return query(ctx, func() (string, error) { return f.client.RealPath(path) })
+	return query(ctx, f.conn, func() (string, error) { return f.client.RealPath(path) })
 }
 
 func (f *fileSystem) Stat(ctx context.Context, path string) (backend.FileAttrs, error) {
-	return query(ctx, func() (backend.FileAttrs, error) { return convertInfo(f.client.Stat(path)) })
+	return query(ctx, f.conn, func() (backend.FileAttrs, error) { return convertInfo(f.client.Stat(path)) })
 }
 
 func (f *fileSystem) Lstat(ctx context.Context, path string) (backend.FileAttrs, error) {
-	return query(ctx, func() (backend.FileAttrs, error) { return convertInfo(f.client.Lstat(path)) })
+	return query(ctx, f.conn, func() (backend.FileAttrs, error) { return convertInfo(f.client.Lstat(path)) })
 }
 
 func convertInfo(info os.FileInfo, err error) (backend.FileAttrs, error) {
@@ -173,7 +177,7 @@ func (f *fileSystem) IsFile(ctx context.Context, path string) (bool, error) {
 }
 
 func (f *fileSystem) Readlink(ctx context.Context, path string) (string, error) {
-	return query(ctx, func() (string, error) { return f.client.ReadLink(path) })
+	return query(ctx, f.conn, func() (string, error) { return f.client.ReadLink(path) })
 }
 
 func (f *fileSystem) Mkdir(ctx context.Context, path string) error {
@@ -181,7 +185,7 @@ func (f *fileSystem) Mkdir(ctx context.Context, path string) error {
 }
 
 func (f *fileSystem) Rmdir(ctx context.Context, path string) error {
-	return do(ctx, func() error { return f.client.RemoveDirectory(path) })
+	return do(ctx, f.conn, func() error { return f.client.RemoveDirectory(path) })
 }
 
 // Remove is the only place that may call Client.Remove. After a failed file removal that method goes on
@@ -196,15 +200,15 @@ func (f *fileSystem) Remove(ctx context.Context, path string) error {
 	if attrs.Type == backend.Directory {
 		return backend.Wrap(backend.ErrIO, errors.New("refusing to remove a directory"))
 	}
-	return do(ctx, func() error { return f.client.Remove(path) })
+	return do(ctx, f.conn, func() error { return f.client.Remove(path) })
 }
 
 func (f *fileSystem) Chmod(ctx context.Context, path string, mode uint32) error {
-	return do(ctx, func() error { return f.client.Chmod(path, os.FileMode(mode&modePermsMask)) })
+	return do(ctx, f.conn, func() error { return f.client.Chmod(path, os.FileMode(mode&modePermsMask)) })
 }
 
 func (f *fileSystem) Chown(ctx context.Context, path string, uid, gid *int) error {
-	return do(ctx, func() error {
+	return do(ctx, f.conn, func() error {
 		return chown(uid, gid, func() (os.FileInfo, error) { return f.client.Stat(path) },
 			func(uid, gid int) error { return f.client.Chown(path, uid, gid) })
 	})
@@ -255,7 +259,7 @@ func (f *fileSystem) PosixRename(ctx context.Context, oldPath, newPath string) e
 	if err := f.requireExtension(extPosixRename); err != nil {
 		return err
 	}
-	return do(ctx, func() error { return f.client.PosixRename(oldPath, newPath) })
+	return do(ctx, f.conn, func() error { return f.client.PosixRename(oldPath, newPath) })
 }
 
 func (f *fileSystem) Open(ctx context.Context, path string, opts backend.OpenOptions) (backend.File, error) {
@@ -263,9 +267,9 @@ func (f *fileSystem) Open(ctx context.Context, path string, opts backend.OpenOpt
 		remote, err := await(ctx, func() (*sftp.File, error) { return f.client.Open(path) },
 			func(remote *sftp.File) { _ = remote.Close() })
 		if err != nil {
-			return nil, mapError(err)
+			return nil, mapError(f.conn, err)
 		}
-		return &file{ctx: ctx, remote: remote}, nil
+		return &file{ctx: ctx, conn: f.conn, remote: remote}, nil
 	}
 	remove := func(remote *sftp.File) {
 		_ = remote.Close()
@@ -274,11 +278,11 @@ func (f *fileSystem) Open(ctx context.Context, path string, opts backend.OpenOpt
 	remote, err := await(ctx, func() (*sftp.File, error) {
 		remote, err := f.client.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
 		if err != nil {
-			return nil, f.explainExists(ctx, path, mapError(err))
+			return nil, f.explainExists(ctx, path, mapError(f.conn, err))
 		}
 		// pkg/sftp cannot pass permissions when creating the file, so the server used its umask. Fix
 		// them while the file is still empty; a server without chmod has no permissions to protect.
-		err = mapError(remote.Chmod(os.FileMode(opts.CreatePermissions() & modePermsMask)))
+		err = mapError(f.conn, remote.Chmod(os.FileMode(opts.CreatePermissions()&modePermsMask)))
 		if err != nil && !errors.Is(err, backend.ErrUnsupported) {
 			remove(remote)
 			return nil, err
@@ -288,13 +292,14 @@ func (f *fileSystem) Open(ctx context.Context, path string, opts backend.OpenOpt
 	if err != nil {
 		return nil, err
 	}
-	return &file{ctx: ctx, remote: remote}, nil
+	return &file{ctx: ctx, conn: f.conn, remote: remote}, nil
 }
 
 // file adapts sftp.File. The library has no cancellation for transfers, so ctx is checked between calls
 // and callers should transfer in chunks.
 type file struct {
 	ctx    context.Context
+	conn   *connection
 	remote *sftp.File
 }
 
@@ -309,7 +314,7 @@ func (f *file) Read(p []byte) (int, error) {
 		// See ReadAt: a short read is not necessarily the end; the next call finds out.
 		return n, nil
 	}
-	return n, readError(err)
+	return n, readError(f.conn, err)
 }
 
 func (f *file) ReadAt(p []byte, off int64) (n int, err error) {
@@ -323,18 +328,18 @@ func (f *file) ReadAt(p []byte, off int64) (n int, err error) {
 		// For concurrent requests pkg/sftp takes any short reply for the end of the file, but /proc
 		// files and servers with smaller limits also reply short. Only an empty read is conclusive.
 		if err != io.EOF || read == 0 || !large {
-			return n, readError(err)
+			return n, readError(f.conn, err)
 		}
 	}
 }
 
 // readError keeps a genuine end of file, which pkg/sftp returns as the bare value. A wrapped io.EOF
 // means the transport broke; passing it on would make a truncated read look complete.
-func readError(err error) error {
+func readError(conn *connection, err error) error {
 	if err == nil || err == io.EOF {
 		return err
 	}
-	return mapError(err)
+	return mapError(conn, err)
 }
 
 func (f *file) Write(p []byte) (int, error) {
@@ -342,7 +347,7 @@ func (f *file) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	n, err := f.remote.Write(p)
-	return n, mapError(err)
+	return n, mapError(f.conn, err)
 }
 
 func (f *file) WriteAt(p []byte, off int64) (int, error) {
@@ -350,15 +355,15 @@ func (f *file) WriteAt(p []byte, off int64) (int, error) {
 		return 0, err
 	}
 	n, err := f.remote.WriteAt(p, off)
-	return n, mapError(err)
+	return n, mapError(f.conn, err)
 }
 
 func (f *file) Chmod(ctx context.Context, mode uint32) error {
-	return do(ctx, func() error { return f.remote.Chmod(os.FileMode(mode & modePermsMask)) })
+	return do(ctx, f.conn, func() error { return f.remote.Chmod(os.FileMode(mode & modePermsMask)) })
 }
 
 func (f *file) Chown(ctx context.Context, uid, gid *int) error {
-	return do(ctx, func() error { return chown(uid, gid, f.remote.Stat, f.remote.Chown) })
+	return do(ctx, f.conn, func() error { return chown(uid, gid, f.remote.Stat, f.remote.Chown) })
 }
 
 func (f *file) Close() error {
@@ -366,5 +371,5 @@ func (f *file) Close() error {
 	if err == nil || errors.Is(err, os.ErrClosed) {
 		return nil
 	}
-	return mapError(err)
+	return mapError(f.conn, err)
 }

@@ -9,21 +9,23 @@ import (
 	"slices"
 
 	"github.com/skir-hz/ghosthand/internal/errs"
+	"github.com/skir-hz/ghosthand/internal/ops"
 	"github.com/skir-hz/ghosthand/internal/unifieddiff"
 )
-
-// maxBatchReadFiles bounds one read_files request.
-const maxBatchReadFiles = 20
 
 // Args holds validated, defaulted action parameters. Values are string, bool, int, float64,
 // []string, []FileRange, or []unifieddiff.Edit; an unset optional parameter is present as nil.
 type Args map[string]any
 
 // FileRange selects lines of one file in a read_files request; nil bounds use the read defaults.
-type FileRange struct {
-	Path      string
-	StartLine *int
-	EndLine   *int
+type FileRange = ops.FileRange
+
+// optionalInt returns nil for an integer parameter that is not set.
+func (a Args) optionalInt(name string) *int {
+	if value, ok := a[name].(int); ok {
+		return &value
+	}
+	return nil
 }
 
 type kind int
@@ -261,8 +263,8 @@ func asInt(value any) (int, bool) {
 func convertList(items []any, k kind) (any, error) {
 	switch k {
 	case kindFiles:
-		if len(items) < 1 || len(items) > maxBatchReadFiles {
-			return nil, argumentError(fmt.Sprintf("files must contain between 1 and %d items", maxBatchReadFiles), "files")
+		if len(items) < 1 || len(items) > ops.MaxReadFiles {
+			return nil, argumentError(fmt.Sprintf("files must contain between 1 and %d items", ops.MaxReadFiles), "files")
 		}
 		files := make([]FileRange, 0, len(items))
 		for _, item := range items {

@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"math"
-	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -210,46 +209,8 @@ func parseWritePath(raw string, s *config.Settings) (string, error) {
 // resolveCWD resolves symlinks of a parsed path and checks the result against the path policy. Read-only
 // roots never qualify, because a command can write to its working directory.
 func resolveCWD(ctx context.Context, s backend.Session, parsed string, settings *config.Settings) (string, error) {
-	if !path.IsAbs(parsed) {
-		resolved, err := s.FS().Realpath(ctx, path.Join(s.Root(), parsed))
-		if err != nil {
-			return "", err
-		}
-		if !isCanonical(resolved) || !isWithin(resolved, s.Root()) {
-			return "", errs.New(errs.PathOutsideRoot, "Path resolves outside REMOTE_PROJECT_ROOT")
-		}
-		return resolved, nil
-	}
-	resolved, err := s.FS().Realpath(ctx, parsed)
-	if err != nil {
-		return "", err
-	}
-	if !isCanonical(resolved) {
-		return "", errs.New(errs.PathOutsideRoot, "Path resolved to an invalid target")
-	}
-	if !settings.EffectiveRestrictToRoot() {
-		return resolved, nil
-	}
-	for _, configured := range settings.WritableRoots {
-		root, err := s.FS().Realpath(ctx, configured)
-		if errors.Is(err, backend.ErrNotFound) {
-			continue // An optional directory that is absent must not disable the other roots.
-		}
-		if err != nil {
-			return "", err
-		}
-		if isCanonical(root) && isWithin(resolved, root) {
-			return resolved, nil
-		}
-	}
-	return "", errs.New(errs.PathOutsideRoot, "Path resolves outside REMOTE_PROJECT_ROOT and SSH_WRITABLE_ROOTS")
-}
-
-// isCanonical checks a path that the server reported.
-func isCanonical(p string) bool { return path.IsAbs(p) && path.Clean(p) == p }
-
-func isWithin(p, root string) bool {
-	return p == root || strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/")
+	return resolvePath(ctx, s, parsed, settings, settings.WritableRoots,
+		"Path resolves outside REMOTE_PROJECT_ROOT and SSH_WRITABLE_ROOTS")
 }
 
 type runOptions struct {

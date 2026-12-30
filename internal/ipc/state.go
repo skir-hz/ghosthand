@@ -115,7 +115,7 @@ func WriteState(state State) error {
 func replaceFile(from, to string) error {
 	attempts := 1
 	if runtime.GOOS == "windows" {
-		attempts = 5
+		attempts = 25
 	}
 	for {
 		err := os.Rename(from, to)

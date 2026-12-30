@@ -39,7 +39,7 @@ type SessionOptions struct {
 // ProjectFactory builds a session. It must not connect, because it runs under the pool lock.
 type ProjectFactory func(SessionOptions) (Session, error)
 
-// placeholderSession answers validated requests until the remote backends land in M1a and later.
+// placeholderSession answers validated requests for actions that are not implemented yet.
 type placeholderSession struct{ options SessionOptions }
 
 func newPlaceholderSession(options SessionOptions) (Session, error) {

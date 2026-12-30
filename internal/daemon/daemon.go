@@ -115,7 +115,7 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return New(configPath, nil).Serve(ctx)
+	return New(configPath, newProjectSession).Serve(ctx)
 }
 
 // acquireLock retries briefly, because clients probing for a running daemon hold the lock for an

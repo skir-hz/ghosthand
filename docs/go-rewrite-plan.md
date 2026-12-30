@@ -1,6 +1,6 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：M1b 已完成并验收通过，待进入 M2a
+状态：M2a 已完成并验收通过，待进入 M2b
 分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
 参考基线提交：`573afd5`（Python `v0.9.2`）
 目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
@@ -61,7 +61,8 @@
 | `wsl_backend.py` | `internal/backend/wsl` | `wsl.exe` 调用（`--cd / --exec`、清 `WSLENV`、`WSL_UTF8=1`）、随机 stderr 标记、常驻 `wsl_fs.py` stdio RPC |
 | `remote_exec.py` + `exec_output.py` | `internal/ops/exec_core.go` + `exec.go` + `redact.go` | `run_command` 内核、进程组取消、并发收流、Unicode 码点增量 UTF-8 解码、流式脱敏状态机、输出持久化分页 |
 | `remote_info.py` | `internal/ops/info.go` | 目标探测、工作模式、权限与可用工具探测 |
-| `remote_files.py` + `unified_diff.py` | `internal/ops/files.go` | `ls`/`stat`/`search`/`read`（批量+tail）/`write`/`patch`/`pull`/`push` |
+| `remote_files.py` + `unified_diff.py` | `internal/ops`（`files.go`、`stat.go`、`read.go`、`lines.go`、`tail.go`、`paths.go` 等） | `ls`/`stat`/`read`（批量+tail）/`write`/`patch`/`pull`/`push` 与路径边界 |
+| `remote_exec.py`（`search` 部分） | `internal/ops/search.go` + `search_command.go` + `glob.go` | 远端 rg/git grep/grep 命令生成、输出解析与 glob 判定 |
 | `remote_jobs.py` | `internal/ops/jobs.go` | 对接嵌入 `linux_job.py`，实现 `job start/status/kill/list/prune` |
 | `remote_sync.py` + `sync_stream.py` | `internal/ops/sync.go` | Go 多核本地扫描哈希 + 远端 manifest + 嵌入 `linux_sync.py` 单通道二进制帧流式推送 + SFTP 回退 |
 | `sudo.py` + `sudo_prompt.py` | `internal/ops/sudo.go` + `internal/sudoprompt` | 远端逐字节门控握手 + Windows 纯 Win32 API 独立审批子进程 |
@@ -138,7 +139,7 @@
 | **M0b** | 已完成 | `internal/errs`/`events`/`config`/`ipc`/`daemon` 空壳；**完整 `pflag` CLI 参数解析树**（所有 14 业务命令 + 维护命令，支持假 Daemon 联调） | 假 Daemon 双 CLI 契约对照全绿；`ghosthand -V` < 25ms、`daemon status` < 30ms；Windows PS 5.1/7 × 代码页 936/65001 中文管道实测完成 |
 | **M1a** | 已完成 | `internal/sshcfg`、`internal/backend` 接口、`internal/backend/ssh`（连接、多跳、算法推导、合并公钥回调、keepalive、`pkg/sftp` 封装），同步以最小 WSL 读写原型校验 `backend` 抽象无 SSH 偏向 | Go 进程内真实 `sshd`/SFTP 测试覆盖单跳/多跳/非 22 端口拒绝/握手超时/凭证隔离/断线重连；隔离连接 `<target-a>`、`<target-b>` 只读探测通过 |
 | **M1b** | 已完成 | `exec` 内核（`run_command`、三级进程组隔离与取消、并发收流、增量 UTF-8 码点解码、流式脱敏状态机、黑名单正则）；Win32 `sudo` 弹窗可行性原型（独立窗口消息循环 + 管道通信） | 流式脱敏“逐字节任意切块等价整块”测试全绿；取消后远端无残留进程组；Win32 原型可在交互桌面正常启停并回传退出码 |
-| **M2a** | 待开始 | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
+| **M2a** | 已完成 | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
 | **M2b** | 待开始 | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
 | **M3a** | 待开始 | 对外命令：`exec`、`output` 分页持久化、`job start/status/kill/list/prune` | 大输出截断续读、脱敏、超时 `process_state` 与 `job` 全生命周期测试全绿 |
 | **M3b** | 待开始 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
@@ -172,6 +173,9 @@
 | D-06 | `pflag` 与 dotenv 解析细节 | `argparse` 允许缩写长选项、`search a -g` 将 `a` 当作 glob；`python-dotenv` 允许单引号键跨行 | `pflag` 拒绝缩写长选项、允许位置参数间插选项、`search a -g` 漏值报退出码 `2`；单引号 dotenv 键拒绝跨行；多参数同时非法时报错首字段顺序可不同 | 消除 `argparse` 隐式歧义与未闭合引号吞行风险，保持明确报错 |
 | D-07 | IPC 元数据与 `version` 展示 | `daemon.json` 与请求信封无 `protocol`/构建指纹字段；`version` 展示 Python 解释器信息 | 顶层新增可选 `protocol` 与可执行文件构建指纹（向后兼容旧 Python `daemon.json` 与 NDJSON v1）；`version` 展示 Go 构建信息 | 避免 `0.10.0-dev` 重编译误连旧进程并支持双版过渡共存 |
 | D-08 | 流式 PEM `BEGIN` 边界匹配 | Python 正则贪婪匹配 `-----BEGIN ...-----`，单行同行出现 `BEGIN` 与 `END` 时结果随切块变化甚至吞至 EOF | Go 状态机在首个合法 `-----` 处结束 `BEGIN` 横幅匹配 | 保证任意逐字节切块与整块输出严格等价，消除单行私钥块吞行歧义 |
+| D-09 | `search` 正则长行窗口 | 用 Python `re` 定位匹配位置，再截取 500 字符窗口 | 用 RE2 定位；RE2 无法编译的模式从行首（或远端已截取处）取窗口，匹配结果本身由远端工具决定，不受影响 | 与 D-01 同因，仅影响超长行的展示位置 |
+| D-10 | `read` tail 的 `byte_offset` | 截断点落在 UTF-8 编码的代理项（如 `ED A0 80`，非法 UTF-8）内时，`byte_offset`/`bytes_read` 偏差 1 字节 | 始终与返回内容的起始字节一致 | 修正基线增量解码器的边界误差，仅影响损坏文本 |
+| D-11 | `ls` 排序 | 按 `casefold` 排序 | 按 `strings.ToLower` 排序 | 仅 `ß` 等少数字符的先后不同，不为此引入 `x/text` |
 
 ## 8. 待评估优化池（基于实测事实决策，不抢跑）
 
