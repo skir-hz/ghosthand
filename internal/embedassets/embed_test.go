@@ -175,6 +175,20 @@ func TestSkillTemplateBudgetAndFrontmatter(t *testing.T) {
 	}
 }
 
+// The Go version has no MCP server, Python launcher, or Tk dialog, so no template may mention them.
+func TestTemplatesOmitRemovedFeatures(t *testing.T) {
+	for path, data := range embeddedFiles(t, Templates) {
+		for _, removed := range []string{
+			"MCP", "ssh_info", "ssh_exec", "ssh_stat", "argparse", "tkinter", "AsyncSSH", "SSH_MCP_",
+			"SSH_MCP_COMPAT_FULL_CONTENT", "SSH_MCP_ENABLE_SUDO", "CLI 与 MCP",
+		} {
+			if bytes.Contains(data, []byte(removed)) {
+				t.Errorf("%s mentions %s", path, removed)
+			}
+		}
+	}
+}
+
 // lineCount matches len(s.splitlines()) in Python for LF-only text.
 func lineCount(s string) int {
 	if s == "" {

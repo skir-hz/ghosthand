@@ -18,14 +18,10 @@ import (
 	"github.com/skir-hz/ghosthand/internal/daemon"
 	"github.com/skir-hz/ghosthand/internal/errs"
 	"github.com/skir-hz/ghosthand/internal/ipc"
+	"github.com/skir-hz/ghosthand/internal/manage"
 	"github.com/skir-hz/ghosthand/internal/ops"
 	"github.com/skir-hz/ghosthand/internal/version"
 )
-
-func notImplemented(name string) error {
-	return errs.WithDetails(errs.NotImplemented, "`ghosthand "+name+"` is not implemented in this build",
-		map[string]any{"command": name})
-}
 
 // offlineOutput reads truncated output from the files of the output cache, because starting a daemon only
 // for that would be slow. The result and the error details are the same as from a daemon.
@@ -195,7 +191,18 @@ func (a *app) configCommand() *command {
 			},
 			{
 				name: "config open", summary: "Create default config.toml if missing and open it in an editor",
-				run: func(words) (int, error) { return 0, notImplemented("config open") },
+				run: func(words) (int, error) {
+					opener, err := manage.NewConfigOpener()
+					if err != nil {
+						return 0, err
+					}
+					report, err := opener.Open()
+					if err != nil {
+						return 0, err
+					}
+					a.report(report, report.Text())
+					return exitOK, nil
+				},
 			},
 		},
 	}
@@ -213,7 +220,7 @@ func (a *app) printConfigPath() error {
 	}{Path: logical}
 	stat, err := os.Lstat(logical)
 	switch {
-	case err == nil && stat.Mode()&os.ModeSymlink != 0: // Show the link itself; it is the policy location.
+	case err == nil && manage.IsLink(logical, stat): // Show the link itself; it is the policy location.
 		_, err := os.Stat(logical)
 		info.Exists = err == nil
 	case err == nil:
@@ -221,10 +228,11 @@ func (a *app) printConfigPath() error {
 		info.Path, err = config.ResolvePath(logical)
 	case errors.Is(err, fs.ErrNotExist):
 		// Like an existing link itself, a linked parent directory is shown as configured.
-		parent, statErr := os.Lstat(filepath.Dir(logical))
-		if err = nil; statErr == nil && parent.Mode()&os.ModeSymlink == 0 {
+		parent := filepath.Dir(logical)
+		stat, statErr := os.Lstat(parent)
+		if err = nil; statErr == nil && !manage.IsLink(parent, stat) {
 			var dir string
-			dir, err = config.ResolvePath(filepath.Dir(logical))
+			dir, err = config.ResolvePath(parent)
 			info.Path = filepath.Join(dir, filepath.Base(logical))
 		}
 	}
@@ -242,29 +250,82 @@ func (a *app) printConfigPath() error {
 	return nil
 }
 
-// The commands below parse and validate their final option set; their implementations land in M5.
+// report prints the result of a maintenance command as JSON or as the given text.
+func (a *app) report(value any, text string) {
+	if a.json {
+		a.printValue(value)
+	} else {
+		a.printf("%s", text)
+	}
+}
+
+// newInstaller and newUpdater are replaced by tests, which must not touch the real user environment.
+var (
+	newInstaller = manage.NewInstaller
+	newUpdater   = manage.NewUpdater
+)
 
 func (a *app) installCommand() *command {
+	var withSkill, force bool
 	return &command{
-		name: "install", summary: "Put the ghosthand launcher on the user PATH",
+		name: "install", summary: "Copy this binary to ~/.local/bin and put it on the user PATH",
 		flags: func(fs *pflag.FlagSet) {
-			fs.Bool("with-skill", false, "also install the global Skill")
-			fs.Bool("force", false, "overwrite a modified global Skill")
+			fs.BoolVar(&withSkill, "with-skill", false, "also install the global Skill")
+			fs.BoolVar(&force, "force", false, "overwrite a modified global Skill")
 		},
-		run: func(words) (int, error) { return 0, notImplemented("install") },
+		run: func(words) (int, error) {
+			installer, err := newInstaller()
+			if err != nil {
+				return 0, err
+			}
+			report, skill, err := installer.Install(a.ctx, withSkill, force)
+			switch {
+			case err != nil:
+				return 0, err
+			case skill != nil:
+				a.report([]any{report, skill}, report.Message+"\n"+skill.Message+"\n")
+			default:
+				a.report(report, report.Message+"\n")
+			}
+			return exitOK, nil
+		},
 	}
 }
 
 func (a *app) uninstallCommand() *command {
 	return &command{
-		name: "uninstall", summary: "Stop the daemon and remove the global launcher",
-		run: func(words) (int, error) { return 0, notImplemented("uninstall") },
+		name: "uninstall", summary: "Stop the daemon and remove the installed binary",
+		run: func(words) (int, error) {
+			installer, err := newInstaller()
+			if err != nil {
+				return 0, err
+			}
+			report, err := installer.Uninstall(a.ctx)
+			if err != nil {
+				return 0, err
+			}
+			a.report(report, report.Message+"\n")
+			return exitOK, nil
+		},
 	}
 }
 
+// skillsDir returns the skills directory selected by --project or --dir, or else the global one.
+func skillsDir(project, dir optString) (string, error) {
+	switch {
+	case dir.isSet():
+		return resolveLocal("--dir", *dir.value)
+	case project.isSet():
+		path, err := resolveLocal("--project", *project.value)
+		return manage.ProjectSkillsDir(path), err
+	}
+	return manage.GlobalSkillsDir()
+}
+
 func (a *app) skillCommand() *command {
-	action := func(name, summary string, extra func(*pflag.FlagSet)) *command {
-		var project optString
+	var force bool
+	action := func(name, summary string, extra func(*pflag.FlagSet), run func(dir string) (manage.SkillReport, error)) *command {
+		var project, custom optString
 		return &command{
 			name: "skill " + name, summary: summary,
 			exclusive: [][]string{{"global", "project", "dir"}},
@@ -272,82 +333,138 @@ func (a *app) skillCommand() *command {
 				fs.BoolP("global", "g", false, "~/.agents/skills (default)")
 				fs.Var(&project, "project", "`DIR`/.agents/skills (default DIR: .)")
 				fs.Lookup("project").NoOptDefVal = "."
-				fs.Var(new(optString), "dir", "custom skills directory: `PATH`/ghosthand/ (SKILL.md + REFERENCE.md)")
+				fs.Var(&custom, "dir", "custom skills directory: `PATH`/ghosthand/ (SKILL.md + REFERENCE.md)")
 				if extra != nil {
 					extra(fs)
 				}
 			},
-			run: func(words) (int, error) { return 0, notImplemented("skill " + name) },
+			run: func(words) (int, error) {
+				dir, err := skillsDir(project, custom)
+				if err != nil {
+					return 0, err
+				}
+				report, err := run(dir)
+				if err != nil {
+					return 0, err
+				}
+				a.report(report, report.Message+"\n")
+				return exitOK, nil
+			},
 		}
 	}
 	return &command{
 		name: "skill", summary: "Manage the ghosthand Agent Skill",
 		children: []*command{
 			action("install", "Install or update the ghosthand Skill", func(fs *pflag.FlagSet) {
-				fs.Bool("force", false, "overwrite a modified Skill on install")
+				fs.BoolVar(&force, "force", false, "overwrite a modified Skill on install")
+			}, func(dir string) (manage.SkillReport, error) {
+				global, err := manage.GlobalSkillsDir()
+				if err != nil {
+					return manage.SkillReport{}, err
+				}
+				return manage.SkillInstall(dir, global, force)
 			}),
-			action("status", "Check whether the ghosthand Skill is installed and up to date", nil),
-			action("uninstall", "Remove the installed ghosthand Skill", nil),
+			action("status", "Check whether the ghosthand Skill is installed and up to date", nil, manage.SkillStatus),
+			action("uninstall", "Remove the installed ghosthand Skill", nil, manage.SkillUninstall),
 		},
 	}
 }
 
 func (a *app) updateCommand() *command {
-	var check, noSkill, force bool
+	var opts manage.UpdateOptions
 	return &command{
-		name: "update", summary: "Check for or apply an update",
+		name: "update", summary: "Check for or install the latest GitHub release",
 		exclusive: [][]string{{"with-skill", "no-skill"}},
 		flags: func(fs *pflag.FlagSet) {
-			fs.BoolVar(&check, "check", false, "read-only check without modifying files")
-			fs.Bool("with-skill", false, "install the global Skill if missing (and sync if already installed)")
-			fs.BoolVar(&noSkill, "no-skill", false, "skip global Skill synchronization after update")
-			fs.BoolVar(&force, "force", false, "overwrite a locally modified global Skill (cannot combine with --check or --no-skill)")
+			fs.BoolVar(&opts.Check, "check", false, "read-only check without modifying files")
+			fs.BoolVar(&opts.WithSkill, "with-skill", false, "install the global Skill if missing (and sync if already installed)")
+			fs.BoolVar(&opts.NoSkill, "no-skill", false, "skip global Skill synchronization after update")
+			fs.BoolVar(&opts.Force, "force", false, "overwrite a locally modified global Skill (cannot combine with --check or --no-skill)")
 		},
 		run: func(words) (int, error) {
-			if force && (check || noSkill) {
+			if opts.Force && (opts.Check || opts.NoSkill) {
 				return 0, invalidf("--force cannot be combined with --check or --no-skill")
 			}
-			return 0, notImplemented("update")
+			updater, err := newUpdater()
+			if err != nil {
+				return 0, err
+			}
+			if opts.Check {
+				report, err := updater.Check(a.ctx)
+				if err != nil {
+					return 0, err
+				}
+				a.report(report, report.Text())
+				return exitOK, nil
+			}
+			report, err := updater.Apply(a.ctx, opts)
+			if err != nil {
+				return 0, err
+			}
+			a.report(report, report.Text())
+			return exitOK, nil
 		},
 	}
 }
 
 func (a *app) initCommand() *command {
-	mode := func(name, summary string, exclusive [][]string, target func(*pflag.FlagSet)) *command {
+	mode := func(name, summary string, exclusive [][]string, target func(*pflag.FlagSet, *initFlags)) *command {
 		workspace := choiceValue{"remote-workspace", []string{"remote-workspace", "ops-target"}}
+		opts := manage.InitOptions{Mode: name, TargetDir: "."}
+		var texts initFlags
 		return &command{
 			name: "init " + name, summary: summary, noGlobals: true,
 			positionals: []positional{{name: "target_dir", optional: true, help: "target project directory (default: .)"}},
 			exclusive:   append(exclusive, []string{"force", "skip-existing"}, []string{"env-only", "with-skill"}),
 			flags: func(fs *pflag.FlagSet) {
-				target(fs)
+				target(fs, &texts)
 				fs.Var(&workspace, "workspace-mode", "project workflow `MODE`: remote-workspace (source lives on remote/WSL) "+
 					"or ops-target (local source repo, remote/WSL used for deployment & ops)")
-				fs.Bool("force", false, "overwrite existing selected target files (and a modified project Skill when --with-skill is set)")
-				fs.Bool("skip-existing", false, "keep existing selected target files (or project Skill) and create only missing ones")
-				fs.Bool("no-agents", false, "skip generating or managing AGENTS.md")
-				fs.Bool("no-gitignore", false, "do not create or check .gitignore (also disables the read-only check under --env-only)")
-				fs.Bool("env-only", false, "only generate/manage .ghosthand.env (mutually exclusive with --with-skill)")
-				fs.Bool("with-skill", false, "also install the project-level Skill (mutually exclusive with --env-only)")
+				fs.BoolVar(&opts.Force, "force", false, "overwrite existing selected target files (and a modified project Skill when --with-skill is set)")
+				fs.BoolVar(&opts.SkipExisting, "skip-existing", false, "keep existing selected target files (or project Skill) and create only missing ones")
+				fs.BoolVar(&opts.NoAgents, "no-agents", false, "skip generating or managing AGENTS.md")
+				fs.BoolVar(&opts.NoGitignore, "no-gitignore", false, "do not create or check .gitignore (also disables the read-only check under --env-only)")
+				fs.BoolVar(&opts.EnvOnly, "env-only", false, "only generate/manage .ghosthand.env (mutually exclusive with --with-skill)")
+				fs.BoolVar(&opts.WithSkill, "with-skill", false, "also install the project-level Skill (mutually exclusive with --env-only)")
 			},
-			run: func(words) (int, error) { return 0, notImplemented("init " + name) },
+			run: func(w words) (int, error) {
+				if len(w.list) > 0 {
+					opts.TargetDir = w.list[0]
+				}
+				opts.WorkspaceMode = workspace.value
+				opts.Host, opts.Alias, opts.KnownHosts = texts.host.value, texts.alias.value, texts.knownHosts.value
+				opts.Distro, opts.User, opts.Root = texts.distro.value, texts.user.value, texts.root.value
+				var err error
+				if opts.GlobalSkillsDir, err = manage.GlobalSkillsDir(); err != nil {
+					return 0, err
+				}
+				result, err := manage.Init(opts)
+				if err != nil {
+					return 0, err
+				}
+				a.printf("%s", result.Text())
+				return exitOK, nil
+			},
 		}
 	}
 	return &command{
 		name: "init", summary: "Initialize .ghosthand.env (and optional AGENTS.md/.gitignore)", noGlobals: true,
 		children: []*command{
-			mode("ssh", "Initialize an SSH target project", [][]string{{"host", "alias"}}, func(fs *pflag.FlagSet) {
-				fs.Var(new(optString), "host", "SSH `HOST` or IP (mutually exclusive with --alias)")
-				fs.Var(new(optString), "alias", "host `ALIAS` from ~/.ssh/config (mutually exclusive with --host)")
-				fs.Var(new(optString), "user", "SSH login `USER`")
-				fs.Var(new(optString), "root", "remote Linux project root as an absolute POSIX `PATH`")
-				fs.Var(new(optString), "known-hosts", "`PATH` to OpenSSH known_hosts file")
+			mode("ssh", "Initialize an SSH target project", [][]string{{"host", "alias"}}, func(fs *pflag.FlagSet, texts *initFlags) {
+				fs.Var(&texts.host, "host", "SSH `HOST` or IP (mutually exclusive with --alias)")
+				fs.Var(&texts.alias, "alias", "host `ALIAS` from ~/.ssh/config (mutually exclusive with --host)")
+				fs.Var(&texts.user, "user", "SSH login `USER`")
+				fs.Var(&texts.root, "root", "remote Linux project root as an absolute POSIX `PATH`")
+				fs.Var(&texts.knownHosts, "known-hosts", "`PATH` to OpenSSH known_hosts file")
 			}),
-			mode("wsl", "Initialize a local WSL project", nil, func(fs *pflag.FlagSet) {
-				fs.Var(new(optString), "distro", "WSL `DISTRO` name or '*' for the default distro")
-				fs.Var(new(optString), "user", "WSL Linux `USER` (omit to follow the distro default)")
-				fs.Var(new(optString), "root", "WSL Linux project root as an absolute POSIX `PATH`")
+			mode("wsl", "Initialize a local WSL project", nil, func(fs *pflag.FlagSet, texts *initFlags) {
+				fs.Var(&texts.distro, "distro", "WSL `DISTRO` name or '*' for the default distro")
+				fs.Var(&texts.user, "user", "WSL Linux `USER` (omit to follow the distro default)")
+				fs.Var(&texts.root, "root", "WSL Linux project root as an absolute POSIX `PATH`")
 			}),
 		},
 	}
 }
+
+// initFlags holds the optional texts of the init commands.
+type initFlags struct{ host, alias, user, root, knownHosts, distro optString }

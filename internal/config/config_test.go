@@ -394,3 +394,13 @@ func TestDotenvUnclosedKeyQuote(t *testing.T) {
 		t.Errorf("keys = %q", keys)
 	}
 }
+
+func TestValidWSLDistro(t *testing.T) {
+	for name, want := range map[string]bool{
+		"*": true, "Ubuntu-22.04": true, "": false, "-d": false, "a b": false, "a/b": false, "a*": false, "a\x00": false,
+	} {
+		if got := ValidWSLDistro(name); got != want {
+			t.Errorf("%q: got %v", name, got)
+		}
+	}
+}

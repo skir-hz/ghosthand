@@ -2,44 +2,52 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Lightweight toolkit for operating remote Linux hosts over AsyncSSH or local Windows WSL distributions: a thin `ghosthand` CLI backed by a local session daemon and an Agent Skill, plus a compatible `stdio` MCP server.
+Lightweight toolkit for operating remote Linux hosts over SSH or local Windows WSL distributions: a thin `ghosthand` CLI backed by a local session daemon and an Agent Skill, shipped as one static Go binary with no runtime dependencies.
 
-- CLI + daemon + Skill (primary): any agent shell can invoke `ghosthand`; the background daemon keeps one pooled session per project, and the bundled Skill teaches agents when and how to use it without per-host MCP wiring.
+- CLI + daemon + Skill: any agent shell can invoke `ghosthand`; the background daemon keeps one pooled session per project, and the bundled Skill teaches agents when and how to use it.
 - Zero remote agent setup: talks to remote Linux via standard `sshd` (`exec` + SFTP), or connects natively to local Windows WSL distros via `wsl.exe` without `sshd`.
-- Multiplexed and resilient: single AsyncSSH connection + persistent SFTP channel (or persistent `wsl_fs.py` stdio worker in WSL), bounded concurrency (default 4), and automatic single reconnect for read-only calls.
+- Multiplexed and resilient: single SSH connection + persistent SFTP channel (or persistent `wsl_fs.py` stdio worker in WSL), bounded concurrency (default 4), and automatic single reconnect for read-only calls.
 - Project templates included: scaffold ready-to-use SSH or WSL folders (`.ghosthand.env` + `AGENTS.md`) via `ghosthand init`.
-- Security baseline: strict `known_hosts` verification, disabled agent/X11 forwarding, atomic writes with SHA-256 overwrite protection, optional path allowlists, and interactive Windows desktop approval for one-time `sudo`.
+- Security baseline: strict `known_hosts` verification, no agent/X11 forwarding, atomic writes with SHA-256 overwrite protection, optional path allowlists, and interactive Windows desktop approval for one-time `sudo`.
 
 ## Architecture
 
 ```text
-Agent shell / terminal                       Local AI Client (MCP compatible mode)
-   │  ghosthand <command> (thin CLI)            │  stdio (JSON-RPC)
-   ▼                                            ▼
-ghosthand.daemon (127.0.0.1 + token)         server.py → ghosthand.mcp_server
-   │  one pooled session per project            │
-   └──────────────► ghosthand.project ◄─────────┘
-                      │
-   ├─[SSH mode]  AsyncSSH + persistent SFTP + Semaphore(4) ──► Remote Linux sshd
-   └─[WSL mode]  wsl.exe  + persistent wsl_fs.py + Semaphore(4) ──► Local WSL distro
+Agent shell / terminal
+   │  ghosthand <command> (thin CLI)
+   ▼
+ghosthand __daemon (127.0.0.1 + token)
+   │  one pooled session per project
+   ├─[SSH mode]  SSH connection + persistent SFTP + 4 slots ──► Remote Linux sshd
+   ├─[WSL mode]  wsl.exe + persistent wsl_fs.py + 4 slots ────► Local WSL distro
+   └─[sudo]      ghosthand __sudo-prompt ─────────────────────► Windows approval dialog
 ```
+
+The CLI, the daemon, and the approval dialog are the same executable. Helper scripts for the Linux side and all templates are embedded in it.
 
 ## Requirements & Installation
 
-- Local host: Python 3.10+ (`tkinter` on an interactive Windows desktop only if enabling `sudo`).
+- Local host: Windows, Linux, or macOS; no runtime to install. `sudo` approval requires an interactive Windows desktop.
 - Target Linux (SSH or WSL): POSIX shell, `/proc` (or `ps`), `awk`, `sleep`, and an isolated process-group launcher (util-linux `setsid --wait`, `python3`, or plain/BusyBox `setsid`); search supports `rg`, `git`, or `grep` (`.gitignore` filtering and `globs` require `rg` or `git`). Background jobs and WSL mode require Python 3.9+ on the Linux side (background jobs inspect `/proc` directly without requiring `procps`).
 
-Install in a virtual environment and register the global command (Windows PowerShell; `uv tool install -e .` and `pipx install -e .` also work):
+Download the archive for your system and `SHA256SUMS` from [GitHub Releases](https://github.com/skir-hz/ghosthand/releases). Prebuilt targets: Windows x64 (`.zip`); Linux and macOS x64/arm64 (`.tar.gz`). Windows PowerShell:
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
-.\.venv\Scripts\ghosthand.exe install --with-skill   # add CLI to PATH + install global Skill
-# Include dev/test dependencies:
-# .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+$asset = 'ghosthand_0.10.0_windows_amd64.zip'
+(Get-FileHash $asset -Algorithm SHA256).Hash   # compare with the line in SHA256SUMS
+Expand-Archive $asset -DestinationPath .\ghosthand-release
+.\ghosthand-release\ghosthand.exe install --with-skill   # copy to ~/.local/bin, add it to PATH, install the global Skill
 ```
 
-Open a new terminal afterwards. For what `ghosthand install` changes and how to uninstall, see the [Reference Guide](docs/reference.md#installation--ghosthand-init-behavior).
+Or build from source with Go 1.26+:
+
+```powershell
+$env:CGO_ENABLED='0'
+go build -trimpath -o .\bin\ghosthand.exe .\cmd\ghosthand
+.\bin\ghosthand.exe install --with-skill
+```
+
+Open a new terminal afterwards; the extracted or built copy is no longer needed. For what `ghosthand install` changes and how to uninstall, see the [Reference Guide](docs/reference.md#installation--ghosthand-init-behavior).
 
 ## Quick Start
 
@@ -143,9 +151,9 @@ ghosthand daemon status                   # inspect daemon, sessions, and config
 ghosthand daemon reload                   # reload config.toml and reset pooled sessions
 ghosthand daemon stop                     # stop background daemon
 ghosthand skill status                    # check Skill sync state (also: install / uninstall)
-ghosthand version                         # install diagnostics (or fast `ghosthand --version`)
-ghosthand update --check                  # check remote main without mutating
-ghosthand update                          # in-place fast-forward update (editable checkout)
+ghosthand version                         # build and daemon details (or fast `ghosthand --version`)
+ghosthand update --check                  # check the latest GitHub release without changing anything
+ghosthand update                          # install the latest GitHub release
 ```
 
 The daemon starts automatically on the first call and exits after 20 idle minutes. For sessions, sandboxes, and updates, see the [Reference Guide](docs/reference.md#local-daemon-installation-skills--updates).
@@ -153,57 +161,35 @@ The daemon starts automatically on the first call and exits after 20 idle minute
 ## Privilege Escalation (`sudo`)
 
 - Unattended recurring tasks: configure narrow `NOPASSWD` sudoers rules for dedicated wrapper scripts on the host and run `sudo -n` via `exec`.
-- One-time root commands: `ghosthand sudo` (`ssh_sudo_exec` in MCP) requires an interactive Windows desktop with `tkinter` and is off by default. Every invocation opens a local approval window showing the real target, `cwd`, `argv`, and timeout for manual confirmation.
+- One-time root commands: `ghosthand sudo` requires an interactive Windows desktop and is off by default. Every invocation opens a native Windows dialog showing the real target, `cwd`, `argv`, and timeout for manual confirmation.
 
-To enable CLI `sudo`, set `enable_sudo = true` or add the project folder to `sudo_projects` in the user-level `config.toml` (run `ghosthand config open` to edit it). ghosthand provides no flag, environment variable switch, or project setting that enables CLI `sudo`; the policy is read only from that file. Its location follows `APPDATA` (`XDG_CONFIG_HOME` on POSIX) as seen when the daemon starts, so it does not defend against malicious programs running as the same user. Every elevation still requires desktop approval.
+To enable `sudo`, set `enable_sudo = true` or add the project folder to `sudo_projects` in the user-level `config.toml` (run `ghosthand config open` to edit it). ghosthand provides no flag, environment variable switch, or project setting that enables it; the policy is read only from that file. Its location follows `APPDATA` (`XDG_CONFIG_HOME` on POSIX) as seen when the daemon starts, so it does not defend against malicious programs running as the same user. Every elevation still requires desktop approval.
 
-MCP mode is controlled separately by setting `SSH_MCP_ENABLE_SUDO=1` in the trusted MCP client's process environment. See the [Reference Guide](docs/reference.md#privilege-escalation-sudo-details) for details.
-
-| Dark Theme | Light Theme |
-| --- | --- |
-| ![Ghosthand Windows sudo approval dialog (dark theme)](docs/images/sudo-approval-dark.png) | ![Ghosthand Windows sudo approval dialog (light theme)](docs/images/sudo-approval-light.png) |
-
-## MCP Server (Compatible Mode)
-
-The `stdio` MCP server can run alongside the CLI. Configure it once globally in MCP clients that launch the server with the project folder as `cwd`; the server finds `.ghosthand.env` from there:
-
-```json
-{
-  "mcpServers": {
-    "ghosthand": {
-      "command": "D:/ghosthand/.venv/Scripts/python.exe",
-      "args": ["D:/ghosthand/server.py"]
-    }
-  }
-}
-```
-
-For Codex CLI and static `env` configuration, see [Client Configuration](docs/reference.md#client-configuration).
+See the [Reference Guide](docs/reference.md#privilege-escalation-sudo-details) for details.
 
 ## Documentation
 
-- [Reference Guide](docs/reference.md) ([简体中文](docs/reference.zh-CN.md)): full environment variable table, path & security policies, daemon/update mechanics, WSL/sudo boundaries, and MCP tool & error-code contracts.
-- [Agent Skill](ghosthand/templates/skill/SKILL.md) & [Skill Reference](ghosthand/templates/skill/REFERENCE.md): Agent-facing CLI quick-reference, detailed edge-case rules, truncation/paging workflow, and tiered PowerShell idioms.
-- Templates: [SSH template](ghosthand/templates/ssh/.ghosthand.env.example) and [WSL template](ghosthand/templates/wsl/.ghosthand.env.example).
+- [Reference Guide](docs/reference.md) ([简体中文](docs/reference.zh-CN.md)): full environment variable table, path & security policies, daemon/update mechanics, WSL/sudo boundaries, and error codes.
+- [Agent Skill](internal/embedassets/templates/skill/SKILL.md) & [Skill Reference](internal/embedassets/templates/skill/REFERENCE.md): Agent-facing CLI quick-reference, detailed edge-case rules, truncation/paging workflow, and tiered PowerShell idioms.
+- Templates: [SSH template](internal/embedassets/templates/ssh/.ghosthand.env.example) and [WSL template](internal/embedassets/templates/wsl/.ghosthand.env.example).
 
 ## Verification & Tests
 
 ```powershell
-.\.venv\Scripts\python.exe -m compileall -q server.py ghosthand tests
-.\.venv\Scripts\python.exe -m pytest -q
+go vet ./...
+$env:CGO_ENABLED='0'; go test ./...
+$env:CGO_ENABLED='1'; go test -race ./...   # requires a C compiler
+python -m unittest discover -s tests/remote_scripts   # embedded Python helpers
 ```
 
-Optional integration tests on Windows with WSL2 (e.g. `Ubuntu-22.04`):
+Tests against a real WSL2 distribution run only when it is named. They include WSL files, commands, and `sudo`:
 
 ```powershell
-# End-to-end native WSL MCP tests (no sshd required)
 $env:GHOSTHAND_TEST_WSL='Ubuntu-22.04'
-.\.venv\Scripts\python.exe -m pytest -q tests/test_wsl_linux.py
-
-# Isolated Linux SSH + sudo/PAM tests (requires sudo, sshd, openssl, nc, unshare)
-$env:GHOSTHAND_SUDO_TEST_WSL='Ubuntu-22.04'
-.\.venv\Scripts\python.exe -m pytest -q tests/test_sudo_linux.py
+go test ./...
 ```
+
+Maintainers build the release archives and `SHA256SUMS` with `go run ./scripts/release -version <version> -out-dir dist`; pushing a `v*` tag runs the same command in GitHub Actions.
 
 ## License
 

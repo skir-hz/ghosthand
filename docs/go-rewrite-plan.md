@@ -1,6 +1,6 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：M4b 已完成并验收通过，待进入 M5
+状态：M5 开发与全量自动化/隔离实机验收已完成；待用户确认版本号、归档 tag、切换 `main` 及本机启动器/全局 Skill 更新
 分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
 参考基线提交：`573afd5`（Python `v0.9.2`）
 目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
@@ -67,7 +67,7 @@
 | `remote_sync.py` + `sync_stream.py` | `internal/ops/sync.go` + `sync_glob.go` + `sync_local.go` + `sync_target.go` + `sync_remote.go` + `sync_stream.go` | Go 多核本地扫描哈希 + 远端 manifest + 嵌入 `linux_sync.py` 单通道二进制帧流式推送 + SFTP 回退 |
 | `sudo.py` + `sudo_prompt.py` | `internal/ops/sudo.go` + `internal/sudoprompt` | 远端逐字节门控握手 + Windows 纯 Win32 API 独立审批子进程 |
 | `cli.py` | `internal/cli` | `pflag` 完整命令树、PowerShell 5.1/7 正交输入、文本/JSON 渲染与退出码 |
-| `init.py` + `skill.py` + `install.py` + `update.py` | `internal/manage` | `init`/`skill`/`config`/`version` 与精简版单二进制 `install`/`update` |
+| `init.py` + `skill.py` + `install.py` + `update.py` | `internal/manage` + `scripts/release` | `init`/`skill`/`config open` 与精简版单二进制 `install`/`uninstall`/`update`；`scripts/release` 生成五目标发布包与 `SHA256SUMS`，由 `.github/workflows/release.yml` 调用 |
 | 远端脚本与模板 | `internal/embedassets` | `//go:embed` 静态嵌入（全部强制 LF，无测试文件混入） |
 
 ## 3. 依赖白名单与关键工程规则（开工前写死）
@@ -145,7 +145,7 @@
 | **M3b** | 已完成 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
 | **M4a** | 已完成 | `internal/backend/wsl` 完整实现（`wsl.exe` 全部契约 + 常驻 `wsl_fs.py` RPC + 异常破坏重建） | 本机 WSL2 端到端集成测试全绿（含 SIGKILL 杀 `wsl_fs.py` 后只读重连、DrvFs 语义、WSL sync 并发=1） |
 | **M4b** | 已完成 | `internal/ops/sudo.go`（逐字节门控 + `config.toml` 热加载）+ `internal/sudoprompt` 完整 Win32 审批弹窗 | 第 4 节第 7/8 条全过；真机交互桌面审批 + WSL 隔离 SSH `sudo` 端到端测试通过 |
-| **M5** | 待开始 | 自管理命令（`init`/`skill`/`config`/`install`/`update`）、三平台 GitHub Releases 打包与校验文件流水线、双壳全量回归、文档与模板同步、切换 `main` | 干净 Windows 环境安装演练 + 旧 Python Daemon 共存平滑切换 + 模板预算校验全绿；经用户确认后打 `v0.9.2-python` 归档 tag 并切换 `main` |
+| **M5** | 开发完成，待切换 | 自管理命令（`init`/`skill`/`config`/`install`/`update`）、三平台 GitHub Releases 打包与校验文件流水线、双壳全量回归、文档与模板同步、切换 `main` | 干净 Windows 环境安装演练 + 旧 Python Daemon 共存平滑切换 + 模板预算校验全绿；经用户确认后打 `v0.9.2-python` 归档 tag 并切换 `main` |
 
 ## 6. 双版本对照与防漂移机制
 
@@ -179,6 +179,7 @@
 | D-12 | `patch` 缺失单级父目录与 `pull` 本地防护 | OpenSSH SFTP 下 `realpath` 容忍末级缺失，导致 `patch` 缺失 1 级父目录误报 `SHA256_CONFLICT`（2 级缺失及 WSL 报 `PATH_NOT_FOUND`）；`pull` 自动目标名未拦截 Windows 保留设备名，且 `--force` 替换未重试短暂共享占用 | `patch` 在全部后端与缺失层级统一报 `PATH_NOT_FOUND`；`pull` 目录自动目标名拒绝 Windows 设备名（如 `NUL`），`--force` 在 Windows 对短暂共享冲突做 ~0.5s 重试 | 消除 OpenSSH 后端特有分歧并增强 Windows 稳定性 |
 | D-13 | 输出缓存目录 | 缓存目录为符号链接或 junction 时不落盘 | Windows 上缓存目录为任意重解析点时均不落盘，退化为仅内存缓存 | 重解析点判定从严且实现更简单 |
 | D-14 | `sync` 流式收尾与本地非 UTF-8 文件名 | 流式收到 `DONE` 且文件数一致时放行 `returncode is None` 及 `wait_closed()` 超时；本地非 UTF-8 文件名依赖 PEP 383 `surrogateescape` 流转 | 流式 `DONE` 后缺失退出码或关闭超时按错误处理；本地非 UTF-8 文件名显式报 `INVALID_ARGUMENT` | 落实第 3.2(7) 条“缺失退出码绝不当作 0”约束，避免 JSON 静默替换 `U+FFFD` 损坏远端文件名 |
+| D-15 | Windows 目录联接（junction） | `skill`/`init`/`install`/`config` 只识别真正的符号链接，会经 junction 写入 | Skill、启动器、`init` 目标与 `config.toml` 及其父目录为 junction 时与符号链接同等处理：拒绝写入，`config path` 显示配置的原路径 | 创建 junction 无需特权，避免绕过符号链接保护；统一使用 `manage.IsLink` |
 
 ## 8. 待评估优化池（基于实测事实决策，不抢跑）
 

@@ -65,5 +65,7 @@ $b64 = { param($s) [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s))
 ghosthand patch src/app.py --sha256 $sha --old-b64 (& $b64 "旧文本") --new-b64 (& $b64 "新文本")
 ```
 
+- **捕获输出**：`ghosthand` 的管道输出固定为 UTF-8。PowerShell 5.1（中文系统默认代码页 936）用变量或管道捕获含中文的输出前，先执行一次 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`。
+
 ## 进阶参考
-覆盖/编码/上限/退出码/CLI-MCP 差异对照表、白名单、批量 `read`、缓存落盘与 `sudo` 细则详见同目录 `REFERENCE.md` 或 `ghosthand <command> --help`。
+覆盖/编码/上限/退出码对照表、白名单、批量 `read`、缓存落盘与 `sudo` 细则详见同目录 `REFERENCE.md` 或 `ghosthand <command> --help`。

@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*', '!*-python']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, such as v0.10.0
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Check the tag
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ || "$TAG" == *-python ]]; then
+            echo "Not a release tag: $TAG"
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false # A release must not depend on a cache that other workflows can write.
+      - run: go vet ./...
+      - name: Tests without cgo
+        env:
+          CGO_ENABLED: '0'
+        run: go test ./...
+      - name: Tests with the race detector
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race ./...
+      - name: Build archives and SHA256SUMS
+        run: go run ./scripts/release -version "${TAG#v}" -out-dir dist
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--verify-tag --title "$TAG" --generate-notes)
+          if [[ "$TAG" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$TAG" "${options[@]}" dist/ghosthand_* dist/SHA256SUMS

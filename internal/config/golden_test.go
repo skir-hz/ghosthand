@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,16 +123,35 @@ func TestGoldenFormatDotenvValue(t *testing.T) {
 	}
 }
 
+// The embedded .env templates have different comments than the Python ones the golden data was rendered from.
+// The golden cases without updates hold those original texts, so rendering is still compared byte for byte, and
+// the embedded templates must yield the same assignment lines.
 func TestGoldenRenderEnvTemplate(t *testing.T) {
-	for _, tc := range loadGolden(t).Cases.Render {
+	cases := loadGolden(t).Cases.Render
+	baseline := map[string]string{}
+	for _, tc := range cases {
+		if tc.TemplateFile != "" && len(tc.Updates) == 0 && len(tc.CommentOut) == 0 {
+			baseline[tc.TemplateFile] = tc.Expected
+		}
+	}
+	if len(baseline) != 2 {
+		t.Fatalf("found %d baseline templates, want 2", len(baseline))
+	}
+	assignment := regexp.MustCompile(`(?m)^(?:# ?)?[A-Z_]+=.*$`)
+	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			template := tc.Template
 			if tc.TemplateFile != "" {
+				template = baseline[tc.TemplateFile]
 				data, err := embedassets.Templates.ReadFile(tc.TemplateFile)
 				if err != nil {
 					t.Fatal(err)
 				}
-				template = string(data)
+				got := assignment.FindAllString(RenderEnvTemplate(string(data), tc.Updates, tc.CommentOut), -1)
+				want := assignment.FindAllString(tc.Expected, -1)
+				if len(want) < 8 || !slices.Equal(got, want) {
+					t.Errorf("embedded template assignments = %q\nwant %q", got, want)
+				}
 			}
 			if got := RenderEnvTemplate(template, tc.Updates, tc.CommentOut); got != tc.Expected {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tc.Expected)

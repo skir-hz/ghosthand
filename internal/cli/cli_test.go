@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +20,7 @@ import (
 	"github.com/skir-hz/ghosthand/internal/config"
 	"github.com/skir-hz/ghosthand/internal/errs"
 	"github.com/skir-hz/ghosthand/internal/ipc"
+	"github.com/skir-hz/ghosthand/internal/manage"
 	"github.com/skir-hz/ghosthand/internal/ops"
 )
 
@@ -73,24 +78,216 @@ func TestParsingBeyondBaseline(t *testing.T) {
 	}
 }
 
-func TestUnimplementedCommandsParseFully(t *testing.T) {
-	for _, line := range []string{
-		"init ssh . --host h --user u --root /srv --known-hosts k --workspace-mode ops-target --force --no-agents --no-gitignore --env-only",
-		"init ssh --alias a --skip-existing --with-skill", "init wsl dir --distro * --user u --root /r --workspace-mode remote-workspace",
-		"install --with-skill --force --json", "uninstall --json", "skill install --force -g", "skill install --project --force",
-		"skill status --project dir --json", "skill uninstall --dir d", "config open", "update --check", "update --with-skill --force", "update --no-skill",
-	} {
-		got := runLocal(t, t.Context(), nil, strings.Fields(line)...)
-		if got.exit != exitFailure || got.stdout != "" || !strings.Contains(got.stderr, "NOT_IMPLEMENTED") {
-			t.Errorf("%s: %+v", line, got)
-		}
-		if strings.Contains(line, "--json") {
-			var payload map[string]any
-			if err := json.Unmarshal([]byte(got.stderr), &payload); err != nil || payload["error_code"] != "NOT_IMPLEMENTED" {
-				t.Errorf("%s: stderr is not a structured error: %v", line, err)
-			}
+// isolateUser points every per-user location of this process below a new directory and returns it.
+func isolateUser(t *testing.T) string {
+	t.Helper()
+	home, err := config.ResolvePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"} {
+		t.Setenv(name, home)
+	}
+	// Never start a real editor.
+	noop := "true"
+	if runtime.GOOS == "windows" {
+		noop = "cmd.exe /d /c rem"
+	}
+	t.Setenv("VISUAL", noop)
+	t.Setenv("EDITOR", noop)
+	return home
+}
+
+// succeed runs a command in this process and returns its standard output.
+func succeed(t *testing.T, args ...string) string {
+	t.Helper()
+	got := runLocal(t, t.Context(), nil, args...)
+	if got.exit != exitOK || got.stderr != "" {
+		t.Fatalf("%q: %+v", args, got)
+	}
+	return got.stdout
+}
+
+// refuse expects a structured error with the given code and nothing on standard output.
+func refuse(t *testing.T, code string, args ...string) {
+	t.Helper()
+	got := runLocal(t, t.Context(), nil, args...)
+	if got.exit != exitFailure || got.stdout != "" || !strings.Contains(got.stderr, code) {
+		t.Errorf("%q: %+v, want %s", args, got, code)
+	}
+	if slices.Contains(args, "--json") {
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(got.stderr), &payload); err != nil || payload["error_code"] != code {
+			t.Errorf("%q: stderr is not the structured error %s: %v", args, code, err)
 		}
 	}
+}
+
+func decode[T any](t *testing.T, text string) T {
+	t.Helper()
+	var value T
+	if err := json.Unmarshal([]byte(text), &value); err != nil {
+		t.Fatalf("%v in %q", err, text)
+	}
+	return value
+}
+
+func TestInitCommand(t *testing.T) {
+	isolateUser(t)
+	t.Chdir(t.TempDir())
+	out := succeed(t, "init", "ssh", "--host", "h", "--user", "u", "--root", "/srv", "--known-hosts", "k", "--workspace-mode", "ops-target", "--with-skill")
+	if !strings.HasPrefix(out, "Initialized ghosthand (ssh) in .:\n  - .ghosthand.env\n  - AGENTS.md\n  - .gitignore\nSkill installed: ") {
+		t.Errorf("text: %q", out)
+	}
+	env, err := os.ReadFile(".ghosthand.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"\nSSH_HOST=h\n", "\nSSH_USER=u\n", "\nREMOTE_PROJECT_ROOT=/srv\n", "\nSSH_KNOWN_HOSTS=k\n", "\nGHOSTHAND_MODE=ops-target\n"} {
+		if !strings.Contains(string(env), line) {
+			t.Errorf(".ghosthand.env lacks %q", line)
+		}
+	}
+	refuse(t, "TARGET_EXISTS", "init", "ssh")
+	if out := succeed(t, "init", "ssh", "--skip-existing", "--no-gitignore", "--with-skill"); !strings.Contains(out, "Skipped existing:\n") {
+		t.Errorf("skip: %q", out)
+	}
+	succeed(t, "init", "ssh", ".", "--alias", "a", "--force", "--no-agents")
+	succeed(t, "init", "wsl", "dir", "--distro", "*", "--user", "u", "--root", "/r", "--env-only")
+	if entries, err := os.ReadDir("dir"); err != nil || len(entries) != 1 {
+		t.Errorf("--env-only created %v, %v", entries, err)
+	}
+	refuse(t, "INVALID_ARGUMENT", "init", "wsl", "other", "--root", `C:\p`)
+}
+
+func TestSkillCommand(t *testing.T) {
+	home := isolateUser(t)
+	t.Chdir(t.TempDir())
+	type report struct {
+		Path, Status, Message string
+		Files                 map[string]string
+	}
+	if got := decode[report](t, succeed(t, "skill", "status", "--json")); got.Status != "not_installed" || !strings.HasPrefix(got.Path, home) || len(got.Files) != 2 {
+		t.Errorf("status: %+v", got)
+	}
+	for _, scope := range [][]string{{"-g"}, {"--project"}, {"--project", "sub"}, {"--dir", "custom"}} {
+		if out := succeed(t, append([]string{"skill", "install"}, scope...)...); !strings.HasPrefix(out, "Skill installed: ") ||
+			strings.Contains(out, "\nNote: a global") != (scope[0] != "-g") {
+			t.Errorf("%v: %q", scope, out)
+		}
+	}
+	for _, dir := range []string{filepath.Join(home, ".agents", "skills"), ".agents/skills", "sub/.agents/skills", "custom"} {
+		if _, err := os.Stat(filepath.Join(dir, "ghosthand", "REFERENCE.md")); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := os.WriteFile("custom/ghosthand/SKILL.md", []byte("edited"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuse(t, "SKILL_CONFLICT", "skill", "install", "--dir", "custom", "--json")
+	if got := decode[report](t, succeed(t, "skill", "install", "--dir", "custom", "--force", "--json")); got.Status != "updated" || got.Files != nil {
+		t.Errorf("force: %+v", got)
+	}
+	if got := decode[report](t, succeed(t, "skill", "uninstall", "--dir", "custom", "--json")); got.Status != "removed" {
+		t.Errorf("uninstall: %+v", got)
+	}
+	refuse(t, "INVALID_ARGUMENT", "skill", "status", "--dir", "")
+}
+
+func TestConfigOpenCommand(t *testing.T) {
+	home := isolateUser(t)
+	path := filepath.Join(home, "ghosthand", "config.toml")
+	if out := succeed(t, "config", "open"); out != "Created default config (sudo disabled): "+path+"\nOpened "+path+"\n" {
+		t.Errorf("text: %q", out)
+	}
+	got := decode[map[string]any](t, succeed(t, "config", "open", "--json"))
+	if len(got) != 4 || got["path"] != path || got["created"] != false || got["opened"] != true || got["opener"] == "" {
+		t.Errorf("json: %v", got)
+	}
+	if _, err := config.LoadUserConfig(path); err != nil {
+		t.Errorf("the daemon rejects the default file: %v", err)
+	}
+}
+
+func TestInstallCommands(t *testing.T) {
+	home := isolateUser(t)
+	source := filepath.Join(home, "download")
+	if err := os.WriteFile(source, []byte("binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := newInstaller
+	t.Cleanup(func() { newInstaller = original })
+	newInstaller = func() (*manage.Installer, error) {
+		installer, err := original()
+		if err == nil && !strings.HasPrefix(installer.BinDir, home) {
+			t.Fatalf("the installer is not isolated: %s", installer.BinDir)
+		}
+		installer.SourceExe = source
+		installer.RegisterPath = func(string) (bool, []string, error) { return true, nil, nil }
+		return installer, err
+	}
+	reports := decode[[]map[string]any](t, succeed(t, "install", "--with-skill", "--force", "--json"))
+	if len(reports) != 2 || reports[0]["path_updated"] != true || reports[0]["config_created"] != true || reports[1]["status"] != "installed" {
+		t.Errorf("install: %v", reports)
+	}
+	launcher, _ := reports[0]["launcher"].(string)
+	if filepath.Dir(launcher) != filepath.Join(home, ".local", "bin") {
+		t.Errorf("launcher: %s", launcher)
+	}
+	if out := succeed(t, "install"); out != "Launcher up to date: "+launcher+"\n" {
+		t.Errorf("again: %q", out)
+	}
+	if got := decode[map[string]any](t, succeed(t, "uninstall", "--json")); got["removed"] != true || got["launcher"] != launcher {
+		t.Errorf("uninstall: %v", got)
+	}
+	if out := succeed(t, "uninstall"); !strings.HasPrefix(out, "Launcher not installed: ") {
+		t.Errorf("uninstall again: %q", out)
+	}
+}
+
+// offlineRelease answers every request with a release of the given tag that has no assets.
+type offlineRelease string
+
+func (tag offlineRelease) RoundTrip(request *http.Request) (*http.Response, error) {
+	body := io.NopCloser(strings.NewReader(`{"tag_name": "` + string(tag) + `", "assets": []}`))
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: body, Request: request}, nil
+}
+
+func TestUpdateCommand(t *testing.T) {
+	home := isolateUser(t)
+	executable := filepath.Join(home, "ghosthand")
+	if err := os.WriteFile(executable, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := newUpdater
+	t.Cleanup(func() { newUpdater = original })
+	tag := offlineRelease("v0.1.0")
+	newUpdater = func() (*manage.Updater, error) {
+		updater, err := original()
+		updater.Executable, updater.Transport = executable, tag
+		updater.GOOS, updater.GOARCH = "linux", "amd64"
+		updater.RunBinary = func(ctx context.Context, _ string, args ...string) (stdout, stderr []byte, err error) {
+			var out, errOut bytes.Buffer
+			if run(ctx, args, nil, &out, &errOut) != exitOK {
+				err = errors.New("failed")
+			}
+			return out.Bytes(), errOut.Bytes(), err
+		}
+		return updater, err
+	}
+	if got := decode[map[string]any](t, succeed(t, "update", "--check", "--json")); got["check"] != true || got["status"] != "up_to_date" || got["latest_version"] != "0.1.0" {
+		t.Errorf("check: %v", got)
+	}
+	if out := succeed(t, "update", "--no-skill"); !strings.Contains(out, "is already up to date (latest release: 0.1.0)\nSkill sync skipped") {
+		t.Errorf("without Skill: %q", out)
+	}
+	got := decode[map[string]any](t, succeed(t, "update", "--with-skill", "--force", "--json"))
+	if skill, _ := got["skill"].(map[string]any); got["status"] != "up_to_date" || skill["status"] != "installed" {
+		t.Errorf("with Skill: %v", got)
+	}
+	tag = "v99.0.0"
+	refuse(t, "UPDATE_CHECK_FAILED", "update", "--check", "--json")
+	refuse(t, "UPDATE_CHECK_FAILED", "update")
 }
 
 func TestInterruptWhileReadingStdin(t *testing.T) {
@@ -213,6 +410,20 @@ func TestPullKeepsLinkedDestination(t *testing.T) {
 }
 
 func TestConfigPathWithLinkedParent(t *testing.T) {
+	t.Run("symlink", func(t *testing.T) { testConfigPathWithLinkedParent(t, symlink) })
+	t.Run("junction", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("only Windows has junctions")
+		}
+		testConfigPathWithLinkedParent(t, func(t *testing.T, target, link string) {
+			if output, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+				t.Fatalf("mklink: %v\n%s", err, output)
+			}
+		})
+	})
+}
+
+func testConfigPathWithLinkedParent(t *testing.T, link func(t *testing.T, target, link string)) {
 	root, err := config.ResolvePath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +432,7 @@ func TestConfigPathWithLinkedParent(t *testing.T) {
 	if err := os.Mkdir(real, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	symlink(t, real, filepath.Dir(logical))
+	link(t, real, filepath.Dir(logical))
 	t.Setenv("APPDATA", root)
 	t.Setenv("XDG_CONFIG_HOME", root)
 	if got := runLocal(t, t.Context(), nil, "config", "path"); got.stdout != logical+"\n" {

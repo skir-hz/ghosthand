@@ -2,44 +2,52 @@
 
 [English](README.md) | 简体中文
 
-轻量级 AsyncSSH / 本地 WSL 远端开发工具：以薄 `ghosthand` CLI + 本地会话 Daemon + Agent Skill 为主用形态，同时保留兼容的 `stdio` MCP Server，供 AI Agent 开发与运维远端 Linux 主机或 Windows 本机 WSL 发行版。
+轻量级 SSH / 本地 WSL 远端开发工具：由薄 `ghosthand` CLI、本地会话 Daemon 与 Agent Skill 组成，供 AI Agent 开发与运维远端 Linux 主机或 Windows 本机 WSL 发行版。以单个 Go 静态二进制发布，无运行时依赖。
 
-- CLI + Daemon + Skill（主用）：任意 Agent 的 Shell 都能直接调用 `ghosthand`；后台 Daemon 按项目复用连接，内置 Skill 教会 Agent 何时及如何使用，无需为每个宿主维护 MCP 配置。
+- CLI + Daemon + Skill：任意 Agent 的 Shell 都能直接调用 `ghosthand`；后台 Daemon 按项目复用连接，内置 Skill 教会 Agent 何时及如何使用。
 - 远端零安装与本地 WSL 直连：远端通过标准 `sshd`（`exec` + SFTP）访问；Windows 上也可通过 `wsl.exe` 直连本机 WSL，无需安装或启动 `sshd`。
-- 多路复用与断线自愈：单条 AsyncSSH 长连接与常驻 SFTP 通道（WSL 模式为常驻 `wsl_fs.py`），默认 4 并发执行槽，只读操作断线时自动重连一次。
+- 多路复用与断线自愈：单条 SSH 长连接与常驻 SFTP 通道（WSL 模式为常驻 `wsl_fs.py`），默认 4 并发执行槽，只读操作断线时自动重连一次。
 - 内置项目模板：通过 `ghosthand init` 一键生成 SSH / WSL 项目目录（`.ghosthand.env` + `AGENTS.md`）。
-- 安全基线：严格校验 `known_hosts`、禁用 agent/X11 转发、原子写入与 SHA-256 防覆盖保护、可选路径白名单，以及可选的 Windows 桌面逐次 `sudo` 审批。
+- 安全基线：严格校验 `known_hosts`、不做 agent/X11 转发、原子写入与 SHA-256 防覆盖保护、可选路径白名单，以及可选的 Windows 桌面逐次 `sudo` 审批。
 
 ## 架构概览
 
 ```text
-Agent Shell / 终端                           Local AI Client（MCP 兼容模式）
-   │  ghosthand <command>（薄 CLI）              │  stdio (JSON-RPC)
-   ▼                                            ▼
-ghosthand.daemon（127.0.0.1 + token）        server.py → ghosthand.mcp_server
-   │  按项目根目录池化会话                       │
-   └──────────────► ghosthand.project ◄─────────┘
-                      │
-   ├─[SSH 模式]  AsyncSSH + 常驻 SFTP + Semaphore(4)    ──► Remote Linux sshd
-   └─[WSL 模式]  wsl.exe  + 常驻 wsl_fs.py + Semaphore(4) ──► 本机 WSL 发行版
+Agent Shell / 终端
+   │  ghosthand <command>（薄 CLI）
+   ▼
+ghosthand __daemon（127.0.0.1 + token）
+   │  每个项目复用一个会话
+   ├─[SSH 模式]  SSH 长连接 + 常驻 SFTP + 4 并发槽 ──► 远端 Linux sshd
+   ├─[WSL 模式]  wsl.exe + 常驻 wsl_fs.py + 4 并发槽 ──► 本机 WSL 发行版
+   └─[sudo]      ghosthand __sudo-prompt ───────────► Windows 审批窗口
 ```
+
+CLI、Daemon 与审批窗口是同一个可执行文件，Linux 端辅助脚本与全部模板均内嵌其中。
 
 ## 环境准备与安装
 
-- 本机环境：Python 3.10+（仅启用 `sudo` 审批时要求带 `tkinter` 的交互式 Windows 桌面）。
+- 本机环境：Windows、Linux 或 macOS，无需安装运行时；`sudo` 审批需要交互式 Windows 桌面。
 - 目标 Linux（SSH 或 WSL）：POSIX shell、`/proc`（或 `ps`）、`awk`、`sleep`，以及独立进程组启动工具（util-linux `setsid --wait`、`python3` 或 BusyBox `setsid` 三选一）；搜索支持 `rg`、`git` 或 `grep`（`-g`/`--glob` 与 `.gitignore` 规则需 `rg` 或 `git`）。后台任务与 WSL 模式要求目标 Linux 装有 Python 3.9+（后台任务直接读 `/proc`，不依赖 `procps`）。
 
-在虚拟环境中安装并注册全局命令（Windows PowerShell；同样兼容 `uv tool install -e .` 与 `pipx install -e .`）：
+从 [GitHub Releases](https://github.com/skir-hz/ghosthand/releases) 下载对应系统的压缩包与 `SHA256SUMS`。预编译目标：Windows x64（`.zip`），Linux 与 macOS 的 x64/arm64（`.tar.gz`）。Windows PowerShell：
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
-.\.venv\Scripts\ghosthand.exe install --with-skill   # 注册全局命令并安装全局 Skill
-# 如需运行本地测试：
-# .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+$asset = 'ghosthand_0.10.0_windows_amd64.zip'
+(Get-FileHash $asset -Algorithm SHA256).Hash   # 与 SHA256SUMS 中对应行比对
+Expand-Archive $asset -DestinationPath .\ghosthand-release
+.\ghosthand-release\ghosthand.exe install --with-skill   # 复制到 ~/.local/bin、加入 PATH 并安装全局 Skill
 ```
 
-新开终端后生效。`ghosthand install` 的具体行为与卸载说明见[参考文档](docs/reference.zh-CN.md#安装与-ghosthand-init-行为)。
+或用 Go 1.26+ 从源码构建：
+
+```powershell
+$env:CGO_ENABLED='0'
+go build -trimpath -o .\bin\ghosthand.exe .\cmd\ghosthand
+.\bin\ghosthand.exe install --with-skill
+```
+
+新开终端后生效，之后可删除解压或构建出的副本。`ghosthand install` 的具体行为与卸载说明见[参考文档](docs/reference.zh-CN.md#安装与-ghosthand-init-行为)。
 
 ## 快速开始
 
@@ -143,9 +151,9 @@ ghosthand daemon status                   # 查看 Daemon、会话状态与配�
 ghosthand daemon reload                   # 重载 config.toml 并重置会话池
 ghosthand daemon stop                     # 停止后台 Daemon
 ghosthand skill status                    # 查看 Skill 同步状态（另有 install / uninstall）
-ghosthand version                         # 完整安装诊断（快速查看可用 `ghosthand --version`）
-ghosthand update --check                  # 只读检查远端 main 更新
-ghosthand update                          # editable 仓库原地快进更新
+ghosthand version                         # 构建与 Daemon 详情（快速查看可用 `ghosthand --version`）
+ghosthand update --check                  # 只读检查 GitHub 最新发布
+ghosthand update                          # 安装 GitHub 最新发布
 ```
 
 Daemon 会在首次调用时自动启动，空闲 20 分钟后退出。会话、沙箱与更新机制见[参考文档](docs/reference.zh-CN.md#本地-daemon安装skill-与升级机制)。
@@ -153,57 +161,35 @@ Daemon 会在首次调用时自动启动，空闲 20 分钟后退出。会话、
 ## 提权与桌面审批（`sudo`）
 
 - 固定无人值守操作：由管理员在目标机为封装脚本配置精确 `NOPASSWD` sudoers 规则，通过 `exec` 调用 `sudo -n`。
-- 临时 root 命令：`ghosthand sudo`（MCP 为 `ssh_sudo_exec`）需要带 `tkinter` 的交互式 Windows 桌面，默认关闭。每次调用都会弹出本机审批窗口，展示真实目标、`cwd`、`argv` 与超时供人工确认。
+- 临时 root 命令：`ghosthand sudo` 需要交互式 Windows 桌面，默认关闭。每次调用都会弹出 Windows 原生审批窗口，展示真实目标、`cwd`、`argv` 与超时供人工确认。
 
-CLI `sudo` 需在用户级 `config.toml` 中设置 `enable_sudo = true`，或将项目目录加入 `sudo_projects`（运行 `ghosthand config open` 编辑）。ghosthand 不提供任何用于开启 CLI `sudo` 的参数、环境变量开关或项目配置项，策略只从该文件读取。文件位置遵循启动 Daemon 时的 `APPDATA`（POSIX 为 `XDG_CONFIG_HOME`），因此不能防御同一用户下的恶意程序；每次提权仍需桌面审批。
+`sudo` 需在用户级 `config.toml` 中设置 `enable_sudo = true`，或将项目目录加入 `sudo_projects`（运行 `ghosthand config open` 编辑）。ghosthand 不提供任何用于开启 `sudo` 的参数、环境变量开关或项目配置项，策略只从该文件读取。文件位置遵循启动 Daemon 时的 `APPDATA`（POSIX 为 `XDG_CONFIG_HOME`），因此不能防御同一用户下的恶意程序；每次提权仍需桌面审批。
 
-MCP 模式单独控制：在可信 MCP 客户端的进程环境中设置 `SSH_MCP_ENABLE_SUDO=1`。更多细节见[参考文档](docs/reference.zh-CN.md#提权与桌面审批sudo细节)。
-
-| 深色主题 | 浅色主题 |
-| --- | --- |
-| ![Ghosthand Windows sudo 审批弹窗（深色主题）](docs/images/sudo-approval-dark.png) | ![Ghosthand Windows sudo 审批弹窗（浅色主题）](docs/images/sudo-approval-light.png) |
-
-## MCP Server（兼容模式）
-
-`stdio` MCP Server 可与 CLI 并行使用。在以项目目录作为 `cwd` 启动服务的 MCP 客户端中全局配置一次即可，服务会从 `cwd` 查找 `.ghosthand.env`：
-
-```json
-{
-  "mcpServers": {
-    "ghosthand": {
-      "command": "D:/ghosthand/.venv/Scripts/python.exe",
-      "args": ["D:/ghosthand/server.py"]
-    }
-  }
-}
-```
-
-Codex CLI 写法与静态 `env` 配置见[客户端配置](docs/reference.zh-CN.md#客户端配置)。
+更多细节见[参考文档](docs/reference.zh-CN.md#提权与桌面审批sudo细节)。
 
 ## 更多文档
 
-- [参考文档](docs/reference.zh-CN.md)（[English](docs/reference.md)）：完整环境变量表、路径与安全策略、Daemon 与更新机制、WSL/sudo 边界及 MCP 工具与错误码契约。
-- [Agent Skill](ghosthand/templates/skill/SKILL.md) 与 [Skill 进阶参考](ghosthand/templates/skill/REFERENCE.md)：面向 AI Agent 的高频速查、边界细则、截断分页规则与 PowerShell 分层传参范式。
-- 配置模板：[SSH 模板](ghosthand/templates/ssh/.ghosthand.env.example) 与 [WSL 模板](ghosthand/templates/wsl/.ghosthand.env.example)。
+- [参考文档](docs/reference.zh-CN.md)（[English](docs/reference.md)）：完整环境变量表、路径与安全策略、Daemon 与更新机制、WSL/sudo 边界及错误码。
+- [Agent Skill](internal/embedassets/templates/skill/SKILL.md) 与 [Skill 进阶参考](internal/embedassets/templates/skill/REFERENCE.md)：面向 AI Agent 的高频速查、边界细则、截断分页规则与 PowerShell 分层传参范式。
+- 配置模板：[SSH 模板](internal/embedassets/templates/ssh/.ghosthand.env.example) 与 [WSL 模板](internal/embedassets/templates/wsl/.ghosthand.env.example)。
 
 ## 本地校验与测试
 
 ```powershell
-.\.venv\Scripts\python.exe -m compileall -q server.py ghosthand tests
-.\.venv\Scripts\python.exe -m pytest -q
+go vet ./...
+$env:CGO_ENABLED='0'; go test ./...
+$env:CGO_ENABLED='1'; go test -race ./...   # 需要 C 编译器
+python -m unittest discover -s tests/remote_scripts   # 内嵌的 Python 辅助脚本
 ```
 
-在装有 WSL2（如 `Ubuntu-22.04`）的 Windows 主机上可运行集成测试：
+指定发行版后才会运行针对真实 WSL2 的测试，覆盖 WSL 文件、命令与 `sudo`：
 
 ```powershell
-# 原生 WSL 端到端 MCP 测试（无需 sshd）
 $env:GHOSTHAND_TEST_WSL='Ubuntu-22.04'
-.\.venv\Scripts\python.exe -m pytest -q tests/test_wsl_linux.py
-
-# 隔离 Linux SSH + sudo/PAM 测试（需 sudo、sshd、openssl、nc、unshare）
-$env:GHOSTHAND_SUDO_TEST_WSL='Ubuntu-22.04'
-.\.venv\Scripts\python.exe -m pytest -q tests/test_sudo_linux.py
+go test ./...
 ```
+
+维护者用 `go run ./scripts/release -version <版本> -out-dir dist` 构建发布压缩包与 `SHA256SUMS`；推送 `v*` tag 后 GitHub Actions 会执行同一命令。
 
 ## 许可证
 

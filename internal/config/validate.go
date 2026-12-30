@@ -13,16 +13,19 @@ var (
 	windowsPathRE = regexp.MustCompile(`^(?:[A-Za-z]:[/\\]|\\\\)`)
 )
 
+// IsWindowsPath reports whether p starts with a drive ("C:\\", "C:/") or is a UNC path.
+func IsWindowsPath(p string) bool { return windowsPathRE.MatchString(p) }
+
 // ValidWSLUser reports whether name is safe to pass to wsl.exe --user.
 func ValidWSLUser(name string) bool { return wslUserRE.MatchString(name) }
 
-// ValidWSLDistro reports whether name is "*" (default distro) or a plain distribution name. A leading
-// "-" is rejected because wsl.exe would parse it as an option.
+// ValidWSLDistro reports whether name is "*" (default distro) or a plain, nonempty distribution name. A
+// leading "-" is rejected because wsl.exe would parse it as an option.
 func ValidWSLDistro(name string) bool {
 	if name == "*" {
 		return true
 	}
-	if strings.HasPrefix(name, "-") {
+	if name == "" || strings.HasPrefix(name, "-") {
 		return false
 	}
 	return !strings.ContainsFunc(name, func(r rune) bool {

@@ -3,7 +3,6 @@
 ## 运行环境与入口
 - 本项目默认处于 `remote-workspace` 模式：源码与运行环境位于本机 WSL 发行版内的 `REMOTE_PROJECT_ROOT`，当前 Windows 目录仅保存 `.ghosthand.env` 等控制配置，不要在本地查找或修改源码（若 Windows 目录本身为源码仓库、WSL 仅作测试或部署目标，请在 `.ghosthand.env` 设 `GHOSTHAND_MODE=ops-target`）。
 - 探测、浏览、读写、同步与命令执行统一通过 `ghosthand` CLI 完成（配合 `ghosthand` Skill，或查看 `ghosthand --help`；先用 `ghosthand info` 确认目标、`mode`、`root` 与权限）。项目内优先使用相对 `REMOTE_PROJECT_ROOT` 的 WSL POSIX 路径，默认也支持显式绝对 POSIX 路径（启用路径白名单时按白名单规则校验），不混用 Windows 路径或 `\\wsl.localhost\...`。
-- 若宿主已挂载 `ghosthand` MCP 服务，也可使用等价的 `ssh_*` 工具（`pull`/`push`/`sync` 仅通过 CLI 执行；部分宿主会延迟加载 MCP 工具，需先在已挂载的 MCP 服务列表中发现）。
 
 ## 工作约定
 - 探查元数据用 `ghosthand stat`；修改文本前先 `ghosthand read`（或 `stat`）取得 `sha256`，再用 `patch` / `write --sha256` 修改；多行、含引号或非 ASCII 内容按需通过 `--stdin`、`--stdin-b64`、`--from-file` 或 `--edits-file` 传入。

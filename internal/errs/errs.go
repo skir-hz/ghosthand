@@ -64,13 +64,18 @@ const (
 	ApprovalCancelled   = "APPROVAL_CANCELLED"
 
 	// Local maintenance commands.
-	SkillConflict    = "SKILL_CONFLICT"
-	SkillIOError     = "SKILL_IO_ERROR"
-	SkillSymlink     = "SKILL_SYMLINK"
-	InstallFailed    = "INSTALL_FAILED"
-	ConfigOpenFailed = "CONFIG_OPEN_FAILED"
-	UpdateFailed     = "UPDATE_FAILED"
-	NotImplemented   = "NOT_IMPLEMENTED"
+	SkillConflict      = "SKILL_CONFLICT"
+	SkillIOError       = "SKILL_IO_ERROR"
+	SkillSymlink       = "SKILL_SYMLINK"
+	InstallFailed      = "INSTALL_FAILED"
+	ConfigOpenFailed   = "CONFIG_OPEN_FAILED"
+	UpdateCheckFailed  = "UPDATE_CHECK_FAILED"
+	UpdateFetchFailed  = "UPDATE_FETCH_FAILED"
+	UpdateVerifyFailed = "UPDATE_VERIFY_FAILED"
+	UpdateUnsupported  = "UPDATE_UNSUPPORTED"
+	UpdateTimeout      = "UPDATE_TIMEOUT"
+	UpdateFailed       = "UPDATE_FAILED"
+	NotImplemented     = "NOT_IMPLEMENTED"
 )
 
 // Error is a structured failure carrying a stable code, a human message, and optional details.
