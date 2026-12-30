@@ -189,6 +189,12 @@ $env:GHOSTHAND_TEST_WSL='Ubuntu-22.04'
 go test ./...
 ```
 
+预览 `sudo` 审批窗口（Windows，使用假数据，不连接主机也不执行命令；可选 `-Theme light|dark`、`-Long`、`-NoPassword`）：
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/preview-sudo-prompt.ps1 -Theme dark
+```
+
 维护者用 `go run ./scripts/release -version <版本> -out-dir dist` 构建发布压缩包与 `SHA256SUMS`；推送 `v*` tag 后 GitHub Actions 会执行同一命令。
 
 ## 许可证

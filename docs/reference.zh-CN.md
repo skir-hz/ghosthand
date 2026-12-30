@@ -229,8 +229,10 @@ idle_timeout_seconds = 1200              # Daemon 空闲自动退出秒数
 
 - 固定无人值守操作：由管理员在目标机为固定封装脚本配置精确 `NOPASSWD` sudoers 规则，通过 `exec` 调用 `sudo -n`。
 - 临时 root 命令（`ghosthand sudo`）：要求交互式 Windows 桌面（否则报 `APPROVAL_UNAVAILABLE`），并须在 `config.toml` 中启用，见[本地 Daemon 与 `config.toml`](#本地-daemon-与-configtoml)。Agent 提交首项为绝对路径的 `argv` 数组。
-- 审批窗口：Windows 原生对话框，由独立的 `ghosthand __sudo-prompt` 进程显示。一个可滚动视图中列出真实目标（`user@host:port` 或 `wsl:<user>@<distro>`）、`cwd`、全部参数与超时，控制字符、双向控制符与零宽字符以转义形式显示。窗口保持置顶但不抢占键盘焦点，未激活时闪烁任务栏图标。
-- 回车键：需要密码时，回车为批准，但焦点在 Cancel 上时为取消；无需密码时，初始焦点在 Cancel，回车不能批准，必须点击按钮。
+- 审批窗口：Windows 原生对话框，由独立的 `ghosthand __sudo-prompt` 进程显示。窗口列出真实目标（`user@host:port` 或 `wsl:<user>@<distro>`）、`cwd`、超时与全部参数，命令区可滚动，并可在 `Parsed`（按 shell 引用的命令）与 `Raw JSON`（完整请求）之间切换；控制字符、双向控制符与零宽字符以转义形式显示。窗口保持置顶但不抢占键盘焦点，未激活时闪烁任务栏图标。
+- 窗口外观：跟随 Windows 应用的深浅色与高对比度主题；可在启动 Daemon 前设置环境变量 `GHOSTHAND_PROMPT_THEME=light` 或 `dark` 强制指定，它只影响外观。
+- 密码框：默认遮盖，点击 `Show` 后以明文显示。
+- 回车键：需要密码时，回车为批准，但焦点在 Cancel 上时为取消，在 `Parsed`、`Raw JSON`、`Show` 上时只按下该按钮；无需密码时，初始焦点在 Cancel，回车不能批准，必须点击按钮。
 - 审批提示：默认文本模式下，弹窗打开后向 `stderr` 输出 `[ghosthand] waiting for Windows sudo approval (timeout 120s)...`，批准后输出 `[ghosthand] sudo approved; running remote command...`；`--json` 模式不输出这些提示，`stderr` 保持纯 JSON。
 - 普通用户：使用 `/usr/bin/sudo -k -S` 随机提示令牌与 `/bin/sh` 放行门控（已在 Ubuntu 22.04、`!use_pty`、单密码 `pam_unix`、无首次 lecture 下验证；不支持 MFA/PTY 交互）。
 - WSL 默认 `root`（`uid=0`）：仍需在 Windows 窗口人工点击批准（无密码框），随后经 `/bin/sh` 门控直接执行。

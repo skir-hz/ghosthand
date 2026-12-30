@@ -167,7 +167,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | D-01 | `SSH_COMMAND_BLACKLIST` | Python `re` 语法（支持后行断言、反向引用、`{,n}`、Unicode `\d`/`\w`/`\s`/`\b`，`$` 匹配末尾 `\n`） | Go `regexp`（RE2，ASCII `\d`/`\w`/`\s`/`\b`、不支持 `{,n}`）；不支持的规则加载时报 `CONFIG_INVALID` 并指明规则；匹配前去末尾换行复验一次 | Go 标准库 RE2 保证线性时间无 ReDoS；须同步更新配置文档 |
 | D-02 | Windows 管道输出编码 | 非 TTY 管道按系统 ANSI 代码页（如 936/GBK）输出 | 管道输出固定为 UTF-8（代码页 936 下在 PowerShell 捕获变量须先设 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`） | 消除 Windows 936/65001 乱码割裂，对齐 PowerShell UTF-8 与 Agent 消费；M0b 双壳实测并写入 `SKILL.md`/文档 |
-| D-03 | Windows `sudo` 弹窗首版视图 | 首版含 Parsed / Raw 双视图切换与深浅色主题；密码模式下回车始终触发批准 | M1b/M4b 首版提供一个可完整滚动查看目标/`cwd`/全部转义参数的原生视图，安全校验与防欺骗 100% 等价（密码模式下焦点移至 Cancel 时按回车遵循原生 Win32 约定触发取消，免密模式严格禁止回车批准）；Raw 切换与深浅主题打磨列为二期 | 降低首次交付风险，保障安全与功能优先闭环 |
+| D-03 | Windows `sudo` 弹窗 | 含 Parsed / Raw 双视图切换与深浅色主题；密码模式下回车始终触发批准 | 二期已补齐 Parsed / Raw 切换、深浅色主题（含 `GHOSTHAND_PROMPT_THEME`）、密码显隐与倒计时进度条，另支持高对比度主题。保留差异：密码模式下焦点在 Cancel 时按回车触发取消，在视图切换或 `Show` 上时只按下该按钮；免密模式严格禁止回车批准；等宽字体用无连字的 Cascadia Mono | 回车遵循原生 Win32 约定；连字会让 `!=` 等显示为单个字符，影响审批核对 |
 | D-04 | SSH Agent 与密钥范围 | 经 `pywin32` 附带支持 PuTTY Pageant；AsyncSSH 额外支持 PKCS#8 加密私钥与自动加载 `-cert.pub` 用户证书 | 仅支持 Windows 原生 OpenSSH Agent 命名管道、Unix `SSH_AUTH_SOCK` 与标准 OpenSSH/PEM 私钥及口令（暂不自动加载 `-cert.pub` 或 PKCS#8 加密私钥） | 去掉冷门 Win32 共享内存依赖，紧贴 `x/crypto/ssh` 极简能力集 |
 | D-05 | 发行形态与 MCP | 同时提供 stdio MCP Server 与 Python 7 种安装态自更新，含 `SSH_MCP_COMPAT_FULL_CONTENT` | 纯 CLI + Skill 单静态二进制，移除 `SSH_MCP_COMPAT_FULL_CONTENT`；`update` 仅支持 GitHub Releases 下载与 SHA-256 完整性校验（文档明确其为防损坏校验而非来源认证） | 聚焦最终产品形态，大幅削减非业务维护成本 |
 | D-06 | `pflag` 与 dotenv 解析细节 | `argparse` 允许缩写长选项、`search a -g` 将 `a` 当作 glob；`python-dotenv` 允许单引号键跨行 | `pflag` 拒绝缩写长选项、允许位置参数间插选项、`search a -g` 漏值报退出码 `2`；单引号 dotenv 键拒绝跨行；多参数同时非法时报错首字段顺序可不同 | 消除 `argparse` 隐式歧义与未闭合引号吞行风险，保持明确报错 |
@@ -188,7 +188,7 @@
 - [ ] 流式 `sync` 增加可选压缩（Go `compress/zlib` + `linux_sync.py` 标准库 `zlib` 可选解压，自动跳过已压缩后缀；无需引入 `zstd` 依赖）。M3b 双机实测：高 RTT `<target-a>` 下未压缩流式 `sync` 已显著快于 Python 基线（4 MiB 可压缩 1729ms vs 2375ms = `1.37x`、4 MiB 不可压缩 1770ms / 2.26 MiB/s vs 2359ms / 1.70 MiB/s = `1.33x`、80×10KiB 小文件 2050ms vs 2172ms = `1.06x`）；由于高 RTT 下 4 文件流式协议固定握手/往返开销约 1.3s，4 MiB 高压缩比文本加 `zlib-1` 预计从 1729ms 降至 ~1330ms（约省 23%，CPU 开销仅 17+6=23ms），而在低 RTT `<target-b>` 下 4 MiB 预计从 674ms 降至 ~340ms（~2.0x）。对 < 1–2 MiB 日常部署收益有限，对 >= 10 MiB 可压缩构建产物（如前端 `dist/`）收益显著；重构期暂保持 `linux_sync.py` 与 `573afd5` 逐字节一致，列为 M5 切换后的高优先二期优化。
 - [ ] `stat` 支持多路径批量查询（对齐 `read` 批量能力），减少 Agent 连续探查回合。
 - [x] M2b 实测高 RTT 下 `pull`/`push` 吞吐与 SSH 接收窗口（采用 6 槽位 × 256 KiB 并发 `WriteAt`/`ReadAt` 滑窗 + `UseConcurrentWrites(true)`；4 MiB 实测高 RTT `<target-a>` PUSH `1.64x`、PULL `1.18x` 于 Python 基线，低 RTT `<target-b>` PUSH `1.31x`、PULL 均打满主机下行带宽，暂无需进一步调参）。
-- [ ] 二期视觉打磨：为 Win32 `sudo` 审批弹窗补齐 DWM 深浅色主题与 Parsed/Raw 切换。
+- [x] 二期视觉打磨：Win32 `sudo` 审批弹窗已补齐 DWM 深浅色主题与 Parsed/Raw 切换，用 `scripts/preview-sudo-prompt.ps1` 预览。
 
 ## 9. 开发期日常隔离验证命令
 

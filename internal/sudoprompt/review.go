@@ -243,13 +243,14 @@ func DecodeUTF16Strict(u16 []uint16) ([]byte, bool) {
 	return out, true
 }
 
-// commandText is what the dialog shows as the command.
-func (r Review) commandText() string {
-	if head, args := FormatCommand(r.Argv); head != "" {
-		return head + args
+// commandText is what the dialog shows as the command: the executable and the rest, or the request as it
+// came in if raw is set or there is no valid argument list.
+func (r Review) commandText(raw bool) (head, rest string) {
+	if head, args := FormatCommand(r.Argv); head != "" && !raw {
+		return head, args
 	}
 	if r.Raw != "" {
-		return r.Raw
+		return "", r.Raw
 	}
-	return missingField
+	return "", missingField
 }

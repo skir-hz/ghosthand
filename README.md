@@ -189,6 +189,12 @@ $env:GHOSTHAND_TEST_WSL='Ubuntu-22.04'
 go test ./...
 ```
 
+Preview the `sudo` approval window on Windows with made-up data. It connects to no host and runs no command (options: `-Theme light|dark`, `-Long`, `-NoPassword`):
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/preview-sudo-prompt.ps1 -Theme dark
+```
+
 Maintainers build the release archives and `SHA256SUMS` with `go run ./scripts/release -version <version> -out-dir dist`; pushing a `v*` tag runs the same command in GitHub Actions.
 
 ## License

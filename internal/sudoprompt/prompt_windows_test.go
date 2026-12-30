@@ -124,6 +124,8 @@ func TestDialogCancel(t *testing.T) {
 		"cancel button": func(u user) { call(procSendMessage, u.item(idCancel), bmClick, 0, 0) },
 		"Enter on cancel": func(u user) {
 			u.press(vkTab)
+			u.waitFor("focus on Show", func() bool { return u.focus() == u.item(idReveal) })
+			u.press(vkTab)
 			u.waitFor("focus on Cancel", func() bool { return u.focus() == u.item(idCancel) })
 			u.press(vkReturn)
 		},
@@ -142,12 +144,12 @@ func TestDialogCancel(t *testing.T) {
 func TestDialogWithoutPassword(t *testing.T) {
 	var out bytes.Buffer
 	code := ask(t, rootPayload, &out, 20*time.Second, func(u user) {
-		cancel, approve, command := u.item(idCancel), u.item(idApprove), u.item(idCommand)
+		cancel, approve := u.item(idCancel), u.item(idApprove)
 		if u.focus() != cancel {
 			t.Error("Cancel must have the initial focus")
 		}
 		// Posted keys are handled in order, so a focus change proves that the Enter before it had no effect.
-		for _, next := range []uintptr{approve, command, cancel, approve} {
+		for _, next := range []uintptr{approve, u.item(idParsed), u.item(idRaw), u.item(idCommand), cancel, approve} {
 			for _, key := range []uintptr{vkReturn, vkExecute, vkReturn} {
 				u.press(key)
 			}
@@ -226,6 +228,122 @@ func TestDialogShowsTheWholeRequest(t *testing.T) {
 	})
 }
 
+func TestDialogSwitchesToRawRequest(t *testing.T) {
+	const parsed, raw = `/bin/echo 'a b' 'x\u202ey\n'`, `"x\u202ey\n"`
+	var out bytes.Buffer
+	code := ask(t, passwordPayload, &out, 10*time.Second, func(u user) {
+		check := func(when string, wantRaw bool) {
+			if got := u.text(idCommand); wantRaw != strings.Contains(got, raw) || !wantRaw && got != parsed {
+				t.Errorf("%s: the command is %q", when, got)
+			}
+		}
+		check("at first", false)
+		call(procSendMessage, u.item(idRaw), bmClick, 0, 0)
+		check("after a click on Raw JSON", true)
+		call(procSendMessage, u.item(idParsed), bmClick, 0, 0)
+		check("after a click on Parsed", false)
+		// Enter presses the focused button here; it must not send the password.
+		u.enter(idPassword, encode("secret"))
+		for range 5 { // Show, Cancel, Approve, Parsed, Raw JSON.
+			u.press(vkTab)
+		}
+		u.waitFor("focus on Raw JSON", func() bool { return u.focus() == u.item(idRaw) })
+		u.press(vkReturn)
+		u.waitFor("the raw request", func() bool { return strings.Contains(u.text(idCommand), raw) })
+		call(procPostMessage, u.hwnd, wmClose, 0, 0)
+	})
+	if code != ExitCancelled || out.Len() != 0 {
+		t.Errorf("exit code %d, output %q", code, out.String())
+	}
+}
+
+func TestDialogRevealsPassword(t *testing.T) {
+	var out bytes.Buffer
+	code := ask(t, passwordPayload, &out, 10*time.Second, func(u user) {
+		u.enter(idPassword, encode("secret"))
+		// An owner-drawn button reports every second fast click in a different way.
+		for i, notification := range []uintptr{bnClicked, bnDoubleClicked, bnClicked, bnDoubleClicked} {
+			call(procSendMessage, u.hwnd, wmCommand, idReveal|notification<<16, u.item(idReveal))
+			masked := call(procSendMessage, u.item(idPassword), 0x00d2 /* EM_GETPASSWORDCHAR */, 0, 0) != 0
+			if masked != (i%2 == 1) || u.focus() != u.item(idPassword) {
+				t.Errorf("click %d: masked %v, or the password lost the focus", i+1, masked)
+			}
+		}
+		u.press(vkReturn)
+	})
+	if code != ExitApproved || out.String() != "secret" {
+		t.Errorf("exit code %d, output %q", code, out.String())
+	}
+}
+
+// A rich edit control may parse text with this prefix, which could show something else than the request.
+func TestDialogShowsRichTextAsItIs(t *testing.T) {
+	const payload = `{\rtf1 shown{\v hidden}}`
+	ask(t, payload, io.Discard, 10*time.Second, func(u user) {
+		if got := u.text(idCommand); got != payload {
+			t.Errorf("the command is %q", got)
+		}
+		call(procPostMessage, u.hwnd, wmClose, 0, 0)
+	})
+}
+
+func TestChoosePalette(t *testing.T) {
+	if choosePalette("light") != lightPalette || choosePalette("dark") != darkPalette {
+		t.Error("the environment variable must decide")
+	}
+	if got := choosePalette("other"); got != choosePalette("") {
+		t.Errorf("an unknown theme must count as none, got %+v", got)
+	}
+	if got := colorRef(0x123456); got != 0x563412 {
+		t.Errorf("color %#x", got)
+	}
+}
+
+// A value may only exceed its visible lines if there is a scroll bar to reach the rest.
+func TestDialogHidesNoLineWithoutScrollBar(t *testing.T) {
+	if !interactiveDesktop() {
+		t.Skip("needs an interactive desktop")
+	}
+	for _, length := range []int{20, 22, 64, 120} {
+		for _, word := range []int{7, 12, 19, 34, 64, 1000} {
+			value := ""
+			for len(value) < length {
+				value += strings.Repeat("a", min(word, length-len(value)))
+				if len(value) < length {
+					value += "-" // Text wraps here before the line is full.
+				}
+			}
+			d := newDialog(Review{Target: value, RunAs: value, ExecTimeout: value, CWD: value}, io.Discard, time.Minute)
+			func() {
+				runtime.LockOSThread()
+				defer runtime.UnlockOSThread()
+				dialogMu.Lock()
+				defer dialogMu.Unlock()
+				registerClass()
+				startGDIPlus()
+				_ = msftedit.Load()
+				active = d
+				defer func() { active = nil }()
+				defer d.deleteFonts()
+				if !d.create() {
+					t.Fatal("cannot create the dialog")
+				}
+				defer call(procDestroyWindow, d.hwnd)
+				for _, dpi := range []int{96, 120, 144, 192} {
+					d.layout(dpi)
+					for i, row := range d.rows {
+						lines := call(procSendMessage, row.value, emGetLineCount, 0, 0)
+						style, _, _ := user32.NewProc("GetWindowLongW").Call(row.value, ^uintptr(15)) // GWL_STYLE
+						if lines > detailMaxLines && style&wsVScroll == 0 {
+							t.Errorf("row %d hides some of %d lines of %q at %d DPI", i, lines, value, dpi)
+						}
+					}
+				}
+			}()
+		}
+	}
+}
+
 func TestDialogNeverCutsText(t *testing.T) {
 	// More than 64 KiB, and more characters than an edit control takes by default.
 	argument := strings.Repeat("0123456789", 20_000) + "中😀&end"
@@ -281,7 +399,7 @@ func TestDialogEndsBeforeItsLoop(t *testing.T) {
 	// Like showDialog when it gives up after creating the window.
 	dialogMu.Lock()
 	defer dialogMu.Unlock()
-	d := &dialog{review: ParsePayload([]byte(passwordPayload)), stdout: &out, result: ExitError}
+	d := newDialog(ParsePayload([]byte(passwordPayload)), &out, time.Minute)
 	active = d
 	defer func() { active = nil }()
 	defer d.deleteFonts()

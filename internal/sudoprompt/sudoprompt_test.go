@@ -109,10 +109,10 @@ func TestFormatCommand(t *testing.T) {
 	if head, args := FormatCommand(nil); head != "" || args != "" {
 		t.Errorf("got %q and %q", head, args)
 	}
-	if got := (Review{}).commandText(); got != missingField {
+	if head, got := (Review{}).commandText(false); head != "" || got != missingField {
 		t.Errorf("got %q", got)
 	}
-	if got := (Review{Raw: "raw"}).commandText(); got != "raw" {
+	if head, got := (Review{Raw: "raw"}).commandText(false); head != "" || got != "raw" {
 		t.Errorf("got %q", got)
 	}
 }
