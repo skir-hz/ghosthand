@@ -328,7 +328,7 @@ func (s failingSession) FS() backend.FileSystem { return s.fs }
 func (s failingSession) Root() string           { return "/srv/app" }
 
 func TestReadFilesTransportAbort(t *testing.T) {
-	p := NewProject(&config.Settings{Host: "127.0.0.1", User: "dev", Port: 22, Root: "/srv/app", OutputLimit: 12_000}, nil, false)
+	p := NewProject(&config.Settings{Host: "127.0.0.1", User: "dev", Port: 22, Root: "/srv/app", OutputLimit: 12_000}, nil, false, "")
 	specs := []fileSpec{{"a.txt", "a.txt", 1, 200}, {"b.txt", "b.txt", 1, 200}}
 	for _, want := range []error{backend.ErrChannelOpen, backend.ErrTimeout, context.DeadlineExceeded} {
 		items, err := p.readBatch(t.Context(), failingSession{fs: failingFS{err: want}}, specs, 1000)

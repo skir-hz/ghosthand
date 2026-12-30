@@ -18,6 +18,8 @@ type Project struct {
 	settings    *config.Settings
 	sessions    *backend.Manager
 	executor    *Executor
+	outputs     *OutputCache
+	jobLogs     jobLogCache
 	sudoEnabled bool
 
 	writeMu sync.Mutex // Held while an operation changes files. Taken before anything in sessions.
@@ -27,10 +29,13 @@ type Project struct {
 	owners    *ownerCache
 }
 
-// NewProject returns a Project that takes its connections from sessions. It does not connect.
-func NewProject(settings *config.Settings, sessions *backend.Manager, sudoEnabled bool) *Project {
+// NewProject returns a Project that takes its connections from sessions. It does not connect. See
+// NewOutputCache for outputCacheDir.
+func NewProject(settings *config.Settings, sessions *backend.Manager, sudoEnabled bool, outputCacheDir string) *Project {
+	executor := NewExecutor(settings, sessions)
+	executor.outputs = NewOutputCache(outputCacheDir)
 	return &Project{
-		settings: settings, sessions: sessions, executor: NewExecutor(settings, sessions), sudoEnabled: sudoEnabled,
+		settings: settings, sessions: sessions, executor: executor, outputs: executor.outputs, sudoEnabled: sudoEnabled,
 	}
 }
 
@@ -45,8 +50,14 @@ func (p *Project) Target() (target string, connected bool) {
 // Close closes the connection. A later operation reconnects.
 func (p *Project) Close() error { return p.sessions.Close() }
 
-// Envelope identifies a request and tells what it worked on. It is part of every result, and of the
+// envelope identifies a request and tells what it worked on. This is part of every result, and of the
 // details of every error.
+type envelope interface {
+	setTarget(target string)
+	details() map[string]any
+}
+
+// Envelope is the envelope of operations on files.
 type Envelope struct {
 	RequestID string `json:"request_id"`
 	Target    string `json:"target"`
@@ -61,6 +72,38 @@ func (p *Project) newEnvelope(requested string) *Envelope {
 	return &Envelope{RequestID: randomHex(6), Target: target, Path: requested}
 }
 
+func (e *Envelope) setTarget(target string) { e.Target = target }
+
+func (e *Envelope) details() map[string]any {
+	details := map[string]any{"request_id": e.RequestID, "target": e.Target, "path": e.Path}
+	if e.Paths != nil {
+		details["paths"] = e.Paths
+	}
+	return details
+}
+
+// subject is the envelope of operations on commands, jobs, and cached output.
+type subject struct {
+	requestID, target string
+	// ids holds what the operation works on under its JSON name: cwd, job_id, or output_id.
+	ids map[string]string
+}
+
+func (p *Project) newSubject(name, value string) *subject {
+	target, _ := p.Target()
+	return &subject{randomHex(6), target, map[string]string{name: value}}
+}
+
+func (s *subject) setTarget(target string) { s.target = target }
+
+func (s *subject) details() map[string]any {
+	details := map[string]any{"request_id": s.requestID, "target": s.target}
+	for name, value := range s.ids {
+		details[name] = value
+	}
+	return details
+}
+
 // randomHex returns size random bytes in hexadecimal.
 func randomHex(size int) string {
 	id := make([]byte, size)
@@ -70,16 +113,25 @@ func randomHex(size int) string {
 
 // readOnly runs op on an open session, and once more on a new one if the connection is lost. So op must
 // not change anything on the target, and must not keep results of an earlier attempt.
-func (p *Project) readOnly(ctx context.Context, env *Envelope, op func(backend.Session) error) error {
+func (p *Project) readOnly(ctx context.Context, env envelope, op func(backend.Session) error) error {
 	return p.sessions.RunIdempotent(ctx, func(s backend.Session) error {
-		env.Target = s.Target()
+		env.setTarget(s.Target())
+		return op(s)
+	})
+}
+
+// once runs op on an open session and never repeats it: if the connection is lost, nobody knows how much
+// of it has taken effect.
+func (p *Project) once(ctx context.Context, env envelope, op func(backend.Session) error) error {
+	return p.sessions.WithSession(ctx, func(s backend.Session) error {
+		env.setTarget(s.Target())
 		return op(s)
 	})
 }
 
 // explain turns *err into the public error of a request, if there is one. A cancellation stays as it is:
 // nobody waits for the reply, and the daemon has to recognize it.
-func (p *Project) explain(env *Envelope, err *error) {
+func (p *Project) explain(env envelope, err *error) {
 	if *err == nil || errors.Is(*err, context.Canceled) {
 		return
 	}
@@ -88,10 +140,7 @@ func (p *Project) explain(env *Envelope, err *error) {
 		transport = backend.TransportWSL
 	}
 	public := backend.ToGhosthandError(*err, transport)
-	details := map[string]any{"request_id": env.RequestID, "target": env.Target, "path": env.Path}
-	if env.Paths != nil {
-		details["paths"] = env.Paths
-	}
+	details := env.details()
 	maps.Copy(details, public.Details)
 	*err = errs.WithDetails(public.ErrorCode, public.Message, details)
 }

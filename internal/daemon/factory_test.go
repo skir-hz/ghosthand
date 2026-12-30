@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -84,8 +85,13 @@ func TestReadOnlyActionsOverSSH(t *testing.T) {
 	for action, params := range validParams {
 		want := errs.NotImplemented
 		switch action {
-		case "info", "ls", "stat", "search", "read", "read_files", "write", "patch", "push", "pull":
+		case "info", "ls", "stat", "search", "read", "read_files", "write", "patch", "push", "pull",
+			"exec", "job_start", "job_list", "job_prune":
 			continue
+		case "output":
+			want = errs.OutputNotFound
+		case "job_status", "job_kill":
+			want = errs.InvalidArgument
 		case "sudo":
 			want = errs.SudoDisabled
 		}
@@ -104,8 +110,8 @@ func TestRemoteSessionLifecycle(t *testing.T) {
 			return len(sessions) == 1 && sessions[0].Connected == connected
 		})
 	}
-	// An action that is not implemented creates the session, which must not connect by itself.
-	h.request("exec", validParams["exec"], nil)
+	// Reading old output needs a session but no connection.
+	h.request("output", validParams["output"], nil)
 	if wantStatus("an unused session", false); server.Accepted() != 0 {
 		t.Fatal("creating a session connected")
 	}
@@ -313,5 +319,142 @@ func TestDisconnectDuringFileChange(t *testing.T) {
 		if node := server.FS.Get("/srv/app/" + params["rel_path"].(string)); node == nil || string(node.Data) != "new" {
 			t.Errorf("%s was not completed: %+v", action, node)
 		}
+	}
+}
+
+const testJobID = "0123456789abcdef0123456789abcdef"
+
+func TestCommandsAndJobsOverSSH(t *testing.T) {
+	var stdin string
+	h, server := newRemoteHarness(t, func(cmd *sshtest.Command) int {
+		if !strings.Contains(cmd.Line, "GH_JOB_ERR") {
+			if !cmd.Handshake() {
+				return 125
+			}
+			_, _ = io.WriteString(cmd.Stdout, strings.Repeat("line\n", 1000))
+			return 4
+		}
+		data, _ := io.ReadAll(cmd.Stdin)
+		stdin = string(data[bytes.LastIndexByte(data, '\n')+1:])
+		answer := `{"state":"running","exit_code":null,"duration_ms":null,"log_path":"/log","log_size":6}`
+		switch {
+		case strings.Contains(stdin, `"action":"list"`):
+			answer = `{"jobs":[],"truncated":false,"total_jobs":0}`
+		case strings.Contains(stdin, `"action":"prune"`):
+			answer = `{"pruned_job_ids":[],"pruned_count":0,"kept_count":0,"running_count":1,"freed_bytes":0}`
+		}
+		_, _ = io.WriteString(cmd.Stdout, answer)
+		return 0
+	})
+	server.FS.File("/log", "a\nb\nc\n")
+	var executed struct {
+		OutputID string `json:"output_id"`
+	}
+	for _, tc := range []struct {
+		action string
+		params obj
+		want   []string // Parts of the result.
+		sent   []string // Parts of the request to the job helper.
+	}{
+		{"exec", obj{"command": "make", "cwd": "sub", "timeout": 5, "max_output_chars": 200, "merge_stderr": true},
+			[]string{`{"exit_code":4,"stdout":"line\n`, `"output_limit":200,`, `"cwd":"/srv/app/sub"}`}, nil},
+		{"output", obj{"offset": 5, "length": 6}, []string{`"stream":"stdout","offset":5,"content":"line\n","next_offset":10,`, `"page_limit":6`}, nil},
+		{"output", obj{"omitted_only": true}, []string{`"omitted_only":true`}, nil},
+		{"output", obj{"stream": "stderr"}, []string{`"stream":"stderr"`, `"content":"",`}, nil},
+		{"job_start", obj{"command": "make", "cwd": "sub"}, []string{`"state":"running"`, `"cwd":"/srv/app/sub"`}, []string{`"command":"make","cwd":"/srv/app/sub"`}},
+		{"job_status", obj{"job_id": testJobID, "offset": 2, "length": 3}, []string{`"content":"b\n","offset":2,"next_offset":4,`, `"page_limit":3`}, nil},
+		{"job_status", obj{"job_id": testJobID, "tail_lines": 2}, []string{`"content":"b\nc\n","offset":2,`}, nil},
+		{"job_kill", obj{"job_id": testJobID}, []string{`"state":"running"`}, []string{`"action":"kill","job_id":"` + testJobID}},
+		{"job_list", obj{"max_results": 7, "state": "finished"}, []string{`"cwd":"/srv/app","jobs":[],`}, []string{`"max_results":7,"root":"/srv/app","state":"finished"`}},
+		{"job_prune", obj{"keep": 0, "older_than_days": 1.5}, []string{`"pruned_job_ids":[],`}, []string{`"keep":0,"older_than_days":1.5,"prune_all":false`}},
+		{"job_prune", obj{"older_than_days": 7}, nil, []string{`"keep":null,"older_than_days":7,`}},
+		{"job_prune", obj{"prune_all": true}, nil, []string{`"keep":null,"older_than_days":null,"prune_all":true`}},
+	} {
+		if tc.action == "output" {
+			tc.params["output_id"] = executed.OutputID
+		}
+		got := h.request(tc.action, tc.params, nil)
+		if tc.action == "exec" {
+			_ = json.Unmarshal(got.Result, &executed)
+		}
+		if got.code() != "" || !strings.Contains(string(got.Result), `"target":"dev@127.0.0.1`) {
+			t.Errorf("%s: %+v", tc.action, got.Error)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(string(got.Result), want) {
+				t.Errorf("%s %v: no %s in %s", tc.action, tc.params, want, got.Result)
+			}
+		}
+		for _, want := range tc.sent {
+			if !strings.Contains(stdin, want) {
+				t.Errorf("%s %v: no %s in %s", tc.action, tc.params, want, stdin)
+			}
+		}
+	}
+	connections := server.Accepted()
+	if got := h.request("daemon.reload", nil, nil); got.code() != "" {
+		t.Fatal(got.Error)
+	}
+	got := h.request("output", obj{"output_id": executed.OutputID}, nil)
+	if got.code() != "" || server.Accepted() != connections {
+		t.Errorf("a new session must find the output on disk: %+v, %d connections", got.Error, server.Accepted())
+	}
+}
+
+// TestDisconnectDuringCommand checks which commands end on the target when nobody waits for them anymore.
+func TestDisconnectDuringCommand(t *testing.T) {
+	started, release, groupEnded := make(chan struct{}, 10), make(chan struct{}), make(chan struct{}, 1)
+	var completed atomic.Int32
+	h, _ := newRemoteHarness(t, func(cmd *sshtest.Command) int {
+		switch {
+		case strings.Contains(cmd.Line, "GH_JOB_ERR"):
+			_, _ = io.Copy(io.Discard, cmd.Stdin)
+		case strings.Contains(cmd.Line, "4321"):
+			groupEnded <- struct{}{}
+			return 0
+		case !cmd.Handshake():
+			return 125
+		}
+		started <- struct{}{}
+		select {
+		case <-cmd.Closed:
+			return sshtest.NoStatus
+		case <-release:
+			completed.Add(1)
+			_, _ = io.WriteString(cmd.Stdout, "{}")
+			return 0
+		}
+	})
+	disconnect := func(action string, params obj) {
+		c := h.start(action, params, nil)
+		<-started
+		_ = c.conn.Close()
+	}
+	for _, action := range []string{"exec", "job_status", "job_list"} {
+		params := validParams[action]
+		if action == "job_status" {
+			params = obj{"job_id": testJobID}
+		}
+		disconnect(action, params)
+		if action == "exec" {
+			select {
+			case <-groupEnded:
+			case <-time.After(testTimeout):
+				t.Fatal("the process group was not ended")
+			}
+		}
+		eventually(t, action+" to be cancelled", func() bool { return h.status().ActiveRequests == 0 })
+	}
+	disconnect("job_start", obj{"command": "make"})
+	disconnect("job_kill", obj{"job_id": testJobID})
+	disconnect("job_prune", obj{})
+	time.Sleep(100 * time.Millisecond) // Enough to notice the disconnects.
+	if active := h.status().ActiveRequests; active != 3 {
+		t.Errorf("%d requests are still running, want 3", active)
+	}
+	close(release)
+	eventually(t, "the job requests to end", func() bool { return h.status().ActiveRequests == 0 })
+	if completed.Load() != 3 {
+		t.Errorf("%d helpers completed, want 3", completed.Load())
 	}
 }

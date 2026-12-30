@@ -93,15 +93,11 @@ func writeContent(ctx context.Context, fs backend.FileSystem, target *writeTarge
 }
 
 // mutate runs op on an open session. Only one op runs at a time, so that none of them can invalidate what
-// another one has just checked. op is never repeated: if the connection is lost, nobody knows how much of
-// it has taken effect.
+// another one has just checked. See once for the rest.
 func (p *Project) mutate(ctx context.Context, env *Envelope, op func(backend.Session) error) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
-	return p.sessions.WithSession(ctx, func(s backend.Session) error {
-		env.Target = s.Target()
-		return op(s)
-	})
+	return p.once(ctx, env, op)
 }
 
 // writeGuard is the condition for replacing a file. Without any, it is always replaced.

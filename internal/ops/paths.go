@@ -25,27 +25,34 @@ func resolveReadPath(ctx context.Context, s backend.Session, parsed string, sett
 // resolvePath returns the canonical form of a parsed path. A relative path must stay inside the project
 // root. An absolute path must be inside one of roots, unless the settings do not restrict paths at all.
 func resolvePath(ctx context.Context, s backend.Session, parsed string, settings *config.Settings, roots []string, outside string) (string, error) {
+	resolved, _, err := resolveWithin(ctx, s, parsed, settings, roots, outside)
+	return resolved, err
+}
+
+// resolveWithin is resolvePath that also returns the canonical roots an absolute path was checked against.
+// There are none for a relative path, or without restrictions.
+func resolveWithin(ctx context.Context, s backend.Session, parsed string, settings *config.Settings, roots []string, outside string) (string, []string, error) {
 	resolved, err := s.FS().Realpath(ctx, absolutePath(s, parsed))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !path.IsAbs(parsed) {
 		if !isCanonical(resolved) || !isWithin(resolved, s.Root()) {
-			return "", errs.New(errs.PathOutsideRoot, "Path resolves outside REMOTE_PROJECT_ROOT")
+			return "", nil, errs.New(errs.PathOutsideRoot, "Path resolves outside REMOTE_PROJECT_ROOT")
 		}
-		return resolved, nil
+		return resolved, nil, nil
 	}
 	if !isCanonical(resolved) {
-		return "", errs.New(errs.PathOutsideRoot, "Path resolved to an invalid target")
+		return "", nil, errs.New(errs.PathOutsideRoot, "Path resolved to an invalid target")
 	}
 	allowed, err := allowlist(ctx, s, settings, roots)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !allowed.contains(resolved) {
-		return "", errs.New(errs.PathOutsideRoot, outside)
+		return "", nil, errs.New(errs.PathOutsideRoot, outside)
 	}
-	return resolved, nil
+	return resolved, allowed.roots, nil
 }
 
 // absolutePath joins a parsed path to the project root unless it is absolute already.

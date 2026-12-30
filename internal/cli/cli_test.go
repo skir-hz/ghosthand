@@ -4,14 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/skir-hz/ghosthand/internal/config"
+	"github.com/skir-hz/ghosthand/internal/errs"
+	"github.com/skir-hz/ghosthand/internal/ipc"
+	"github.com/skir-hz/ghosthand/internal/ops"
 )
 
 func runLocal(t *testing.T, ctx context.Context, stdin io.Reader, args ...string) outcome {
@@ -74,7 +79,6 @@ func TestUnimplementedCommandsParseFully(t *testing.T) {
 		"init ssh --alias a --skip-existing --with-skill", "init wsl dir --distro * --user u --root /r --workspace-mode remote-workspace",
 		"install --with-skill --force --json", "uninstall --json", "skill install --force -g", "skill install --project --force",
 		"skill status --project dir --json", "skill uninstall --dir d", "config open", "update --check", "update --with-skill --force", "update --no-skill",
-		"output abc",
 	} {
 		got := runLocal(t, t.Context(), nil, strings.Fields(line)...)
 		if got.exit != exitFailure || got.stdout != "" || !strings.Contains(got.stderr, "NOT_IMPLEMENTED") {
@@ -268,4 +272,127 @@ func TestHumanFormats(t *testing.T) {
 	}
 	check("missing age", formatAge(nil, at), "-")
 	check("sanitized", sanitize("a\x1b[31mb\n\x07\u0085"), `ab\n\x07\x85`)
+}
+
+// TestOutputWithoutDaemon reads persisted output directly from the files of the project.
+func TestOutputWithoutDaemon(t *testing.T) {
+	root := t.TempDir()
+	// Like a daemon, reading offline must ignore settings in the environment.
+	env := isolatedEnv(root, "SSH_HOST=wrong", "SSH_USER=wrong", "REMOTE_PROJECT_ROOT=/wrong", "SSH_MAX_OUTPUT_CHARS=100")
+	state := filepath.Join(root, "state")
+	t.Setenv("GHOSTHAND_STATE_DIR", state)
+	const settings = "SSH_HOST=box\nSSH_USER=dev\nREMOTE_PROJECT_ROOT=/srv/app\nSSH_KNOWN_HOSTS=/dev/null\n"
+	project, other, broken := filepath.Join(root, "p"), filepath.Join(root, "other"), filepath.Join(root, "broken")
+	named, empty := filepath.Join(root, "named.env"), filepath.Join(root, "empty")
+	for name, content := range map[string]string{
+		filepath.Join(project, ".ghosthand.env"): settings, filepath.Join(other, ".ghosthand.env"): settings, named: settings,
+		filepath.Join(broken, ".ghosthand.env"): settings + "SSH_PORT=x\n", filepath.Join(project, "a", "b", "x"): "", filepath.Join(empty, "x"): "",
+	} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o700), os.WriteFile(name, []byte(content), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := func(projectDir, envFile, text string) (id, file string) {
+		t.Helper()
+		dir, err := ipc.OutputCacheDir(projectDir, envFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr := ops.NewPagedOutputBuffer(100), ops.NewPagedOutputBuffer(100)
+		stdout.Append(text, true)
+		stderr.Append("warning", true)
+		id = ops.NewOutputCache(dir).Store(stdout, stderr)
+		return id, filepath.Join(dir, id+".json")
+	}
+	text := strings.Repeat("中<&>\n", 100)
+	id, _ := store(project, "", text)
+	namedID, _ := store("", named, "from named\n")
+	corruptID, corrupt := store(project, "", "x")
+	expiredID, expired := store(project, "", "x")
+	if err := os.WriteFile(corrupt, []byte(`{"version":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(expired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = regexp.MustCompile(`"created_at": ?[0-9.e+]+`).ReplaceAll(data, []byte(`"created_at":1000.5`))
+	if err := os.WriteFile(expired, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	nested := filepath.Join(project, "a", "b")
+	got := execute(t, nested, env, "", goCLI, "output", id, "--json", "--offset", "5", "--length", "10")
+	var page map[string]any
+	if err := json.Unmarshal([]byte(got.stdout), &page); err != nil || got.exit != exitOK || got.stderr != "" {
+		t.Fatalf("%v, %+v", err, got)
+	}
+	requestID, _ := page["request_id"].(string)
+	if len(requestID) != 12 || page["target"] != "dev@box:22" || page["output_id"] != id || page["content"] != "中<&>\n中<&>\n" ||
+		page["offset"] != 5.0 || page["next_offset"] != 15.0 || page["total_chars"] != 500.0 {
+		t.Errorf("got %v", page)
+	}
+	if got := execute(t, project, env, "", goCLI, "output", id, "--json"); got.exit != exitOK || !strings.Contains(got.stdout, `"page_limit": 8000`) {
+		t.Errorf("the default page size: %+v", got)
+	}
+	if got := execute(t, project, env, "", goCLI, "output", id); got.exit != exitOK || !strings.Contains(got.stdout, text) {
+		t.Errorf("as text: %+v", got)
+	}
+	omitted := execute(t, project, env, "", goCLI, "output", id, "--omitted-only")
+	if omitted.exit != exitOK || strings.Contains(omitted.stdout, text) || !strings.Contains(omitted.stdout, "offset=25 ") || !strings.Contains(omitted.stdout, " omitted_only=true]") {
+		t.Errorf("omitted part: %+v", omitted)
+	}
+	if got := execute(t, project, env, "", goCLI, "output", id, "--stream", "stderr"); got.exit != exitOK || !strings.Contains(got.stdout, "\nwarning\n") {
+		t.Errorf("stderr: %+v", got)
+	}
+	if got := execute(t, empty, env, "", goCLI, "--env-file", named, "output", namedID); got.exit != exitOK || !strings.Contains(got.stdout, "\nfrom named\n") {
+		t.Errorf("--env-file: %+v", got)
+	}
+
+	for name, tc := range map[string]struct {
+		dir, id, code string
+		target        any
+		args          []string
+	}{
+		"another project": {other, id, errs.OutputNotFound, "dev@box:22", nil},
+		"named file only": {project, namedID, errs.OutputNotFound, "dev@box:22", nil},
+		"missing":         {project, strings.Repeat("0", 32), errs.OutputNotFound, "dev@box:22", nil},
+		"malformed":       {project, "../x", errs.OutputNotFound, "dev@box:22", nil},
+		"corrupt":         {project, corruptID, errs.OutputNotFound, "dev@box:22", nil},
+		"expired":         {project, expiredID, errs.OutputNotFound, "dev@box:22", nil},
+		"range":           {project, id, errs.InvalidArgument, "dev@box:22", []string{"--length", "0"}},
+		"no settings":     {empty, id, errs.ConfigMissing, nil, nil},
+		"bad settings":    {broken, id, errs.ConfigInvalid, nil, nil},
+		"no env file":     {project, id, errs.ConfigMissing, nil, []string{"--env-file", filepath.Join(root, "gone.env")}},
+	} {
+		got := execute(t, tc.dir, env, "", goCLI, append([]string{"output", tc.id, "--json"}, tc.args...)...)
+		var failure struct {
+			Code    string `json:"error_code"`
+			Details map[string]any
+		}
+		if err := json.Unmarshal([]byte(got.stderr), &failure); err != nil || got.exit != exitFailure || got.stdout != "" || failure.Code != tc.code {
+			t.Errorf("%s: %+v, want %s", name, got, tc.code)
+			continue
+		}
+		target, ok := failure.Details["target"]
+		if requestID, _ := failure.Details["request_id"].(string); !ok || target != tc.target || len(requestID) != 12 || failure.Details["output_id"] != tc.id {
+			t.Errorf("%s: details %v", name, failure.Details)
+		}
+	}
+	// A selection that is invalid by itself fails before there is a request, like it does for all commands.
+	for _, tc := range [][2]string{
+		{"-C", filepath.Join(root, "gone")}, {"-C", named}, {"-C", " "}, {"--env-file", " "},
+	} {
+		got := execute(t, project, env, "", goCLI, tc[0], tc[1], "output", id, "--json")
+		online := execute(t, project, env, "", goCLI, tc[0], tc[1], "ls", "--json")
+		if got != online || got.exit != exitFailure || !strings.Contains(got.stderr, `"INVALID_ARGUMENT"`) || !strings.Contains(got.stderr, `"details": {}`) {
+			t.Errorf("%q: %+v, but ls: %+v", tc, got, online)
+		}
+	}
+	if _, err := os.Stat(expired); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the expired file still exists: %v", err)
+	}
+	if entries, err := os.ReadDir(state); err != nil || len(entries) != 1 {
+		t.Errorf("only the outputs may be in the state directory: %v, %v", entries, err)
+	}
 }

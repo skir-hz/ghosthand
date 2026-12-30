@@ -67,7 +67,7 @@ func localProject(t *testing.T, searchPath string, files map[string]string) *Pro
 		}
 	}
 	settings := &config.Settings{Root: root, OutputLimit: 100_000, MaxConcurrentExec: 4, Mode: config.ModeRemoteWorkspace}
-	return NewProject(settings, backend.NewManager(localFilesOpener{localFiles{&localSession{root: root, path: searchPath}}}), false)
+	return NewProject(settings, backend.NewManager(localFilesOpener{localFiles{&localSession{root: root, path: searchPath}}}), false, "")
 }
 
 func TestLinuxInfoAndStat(t *testing.T) {

@@ -28,6 +28,14 @@ func (a Args) optionalInt(name string) *int {
 	return nil
 }
 
+// optionalFloat64 returns nil for a number that is not set.
+func (a Args) optionalFloat64(name string) *float64 {
+	if value, ok := a[name].(float64); ok {
+		return &value
+	}
+	return nil
+}
+
 // optionalString returns nil for a string parameter that is not set.
 func (a Args) optionalString(name string) *string {
 	if value, ok := a[name].(string); ok {

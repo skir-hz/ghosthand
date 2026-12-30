@@ -73,7 +73,7 @@ func (o wrapped) Open(ctx context.Context) (backend.Session, error) {
 
 func (r *remote) wrapFS(t *testing.T, wrap func(backend.FileSystem) backend.FileSystem) {
 	_ = r.Project.Close()
-	r.Project = NewProject(r.settings, backend.NewManager(wrapped{ssh.NewOpener(r.settings), wrap}), false)
+	r.Project = NewProject(r.settings, backend.NewManager(wrapped{ssh.NewOpener(r.settings), wrap}), false, "")
 	t.Cleanup(func() { _ = r.Project.Close() })
 }
 

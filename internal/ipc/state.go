@@ -103,7 +103,7 @@ func WriteState(state State) error {
 	encoder.SetEscapeHTML(false)
 	err = encoder.Encode(state)
 	if err = errors.Join(err, temp.Close()); err == nil {
-		err = replaceFile(temp.Name(), path)
+		err = retryFileOp(func() error { return os.Rename(temp.Name(), path) })
 	}
 	if err != nil {
 		_ = os.Remove(temp.Name())
@@ -111,16 +111,17 @@ func WriteState(state State) error {
 	return err
 }
 
-// replaceFile renames with a short retry on Windows, where a concurrent reader briefly blocks it.
-func replaceFile(from, to string) error {
+// retryFileOp repeats an operation for a short time on Windows, where a concurrent reader briefly blocks
+// replacing and deleting a file.
+func retryFileOp(op func() error) error {
 	attempts := 1
 	if runtime.GOOS == "windows" {
 		attempts = 25
 	}
 	for {
-		err := os.Rename(from, to)
+		err := op()
 		attempts--
-		if err == nil || attempts == 0 {
+		if err == nil || errors.Is(err, fs.ErrNotExist) || attempts == 0 {
 			return err
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -139,7 +140,7 @@ func RemoveState(token string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := retryFileOp(func() error { return os.Remove(path) }); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

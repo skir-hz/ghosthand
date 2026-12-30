@@ -136,9 +136,23 @@ type ExecResult struct {
 	ProcessState    ProcessState `json:"process_state"`
 	OutputLimit     int          `json:"output_limit,omitempty"`
 	// OutputLimitClampedFrom is the requested limit if it was too large.
-	OutputLimitClampedFrom *int   `json:"output_limit_clamped_from,omitempty"`
-	CWD                    string `json:"cwd,omitempty"`
-	ErrorCode              string `json:"error_code,omitempty"` // TIMEOUT if TimedOut.
+	OutputLimitClampedFrom *int `json:"output_limit_clamped_from,omitempty"`
+	// OutputID gives access to the captured output if any stream is truncated. The other fields only
+	// describe the truncated streams, in characters: everything the command printed, how much of it is
+	// cached, and the range that is left out of Stdout or Stderr.
+	OutputID            string `json:"output_id,omitempty"`
+	StdoutTotalChars    *int   `json:"stdout_total_chars,omitempty"`
+	StdoutCachedChars   *int   `json:"stdout_cached_chars,omitempty"`
+	StdoutOmittedOffset *int   `json:"stdout_omitted_offset,omitempty"`
+	StdoutOmittedEnd    *int   `json:"stdout_omitted_end,omitempty"`
+	StderrTotalChars    *int   `json:"stderr_total_chars,omitempty"`
+	StderrCachedChars   *int   `json:"stderr_cached_chars,omitempty"`
+	StderrOmittedOffset *int   `json:"stderr_omitted_offset,omitempty"`
+	StderrOmittedEnd    *int   `json:"stderr_omitted_end,omitempty"`
+	RequestID           string `json:"request_id,omitempty"` // Set by Project.Exec, like Target.
+	Target              string `json:"target,omitempty"`
+	CWD                 string `json:"cwd,omitempty"`
+	ErrorCode           string `json:"error_code,omitempty"` // TIMEOUT if TimedOut.
 }
 
 // Executor runs commands on the target of one project. It is safe for concurrent use.
@@ -146,17 +160,24 @@ type Executor struct {
 	settings *config.Settings
 	sessions *backend.Manager
 	slots    chan struct{} // Limits how many commands run at once.
+	outputs  *OutputCache  // Receives truncated output.
 }
 
 // NewExecutor returns an Executor that takes its connections from sessions.
 func NewExecutor(settings *config.Settings, sessions *backend.Manager) *Executor {
-	return &Executor{settings, sessions, make(chan struct{}, max(1, settings.MaxConcurrentExec))}
+	return &Executor{settings, sessions, make(chan struct{}, max(1, settings.MaxConcurrentExec)), NewOutputCache("")}
 }
 
 // Exec runs a command and collects its output. The command is never run twice, not even if the connection
 // is lost. If ctx is canceled, the remote process group is ended before Exec returns the error. Errors of
 // the backend are returned as they are; see backend.ToGhosthandError.
 func (e *Executor) Exec(ctx context.Context, req ExecRequest) (*ExecResult, error) {
+	return e.exec(ctx, req, func(backend.Session, string) {})
+}
+
+// exec is Exec that reports the session and the working directory it is about to use. It does that again
+// when the directory has been resolved.
+func (e *Executor) exec(ctx context.Context, req ExecRequest, progress func(s backend.Session, cwd string)) (*ExecResult, error) {
 	cwd, err := parseWritePath(req.CWD, e.settings)
 	if err != nil {
 		return nil, err
@@ -173,16 +194,9 @@ func (e *Executor) Exec(ctx context.Context, req ExecRequest) (*ExecResult, erro
 	}
 	var result *ExecResult
 	err = e.sessions.WithSession(ctx, func(s backend.Session) error {
-		dir, err := resolveCWD(ctx, s, cwd, e.settings)
+		dir, _, err := enterCWD(ctx, s, cwd, e.settings, func(cwd string) { progress(s, cwd) })
 		if err != nil {
 			return err
-		}
-		isDir, err := s.FS().IsDir(ctx, dir)
-		if err != nil {
-			return err
-		}
-		if !isDir {
-			return errs.New(errs.PathNotFound, "cwd must be a directory")
 		}
 		result, err = e.runCommand(ctx, s.Conn(), dir, req.Command, runOptions{
 			timeout: min(time.Duration(req.Timeout), math.MaxInt64/time.Second) * time.Second,
@@ -207,9 +221,29 @@ func parseWritePath(raw string, s *config.Settings) (string, error) {
 }
 
 // resolveCWD resolves symlinks of a parsed path and checks the result against the path policy. Read-only
-// roots never qualify, because a command can write to its working directory.
-func resolveCWD(ctx context.Context, s backend.Session, parsed string, settings *config.Settings) (string, error) {
-	return resolvePath(ctx, s, parsed, settings, settings.WritableRoots, outsideWritable)
+// roots never qualify, because a command can write to its working directory. canonicalWritable holds the
+// roots that an absolute path was checked against.
+func resolveCWD(ctx context.Context, s backend.Session, parsed string, settings *config.Settings) (resolvedDir string, canonicalWritable []string, err error) {
+	return resolveWithin(ctx, s, parsed, settings, settings.WritableRoots, outsideWritable)
+}
+
+// enterCWD is resolveCWD for a path that must be a directory. It passes the path to progress, first as
+// requested and then resolved, so that an error can tell which one is meant.
+func enterCWD(ctx context.Context, s backend.Session, parsed string, settings *config.Settings, progress func(cwd string)) (dir string, canonicalWritable []string, err error) {
+	progress(absolutePath(s, parsed))
+	dir, canonicalWritable, err = resolveCWD(ctx, s, parsed, settings)
+	if err != nil {
+		return "", nil, err
+	}
+	progress(dir)
+	isDir, err := s.FS().IsDir(ctx, dir)
+	if err != nil {
+		return "", nil, err
+	}
+	if !isDir {
+		return "", nil, errs.New(errs.PathNotFound, "cwd must be a directory")
+	}
+	return dir, canonicalWritable, nil
 }
 
 type runOptions struct {
@@ -230,15 +264,16 @@ func (e *Executor) runCommand(ctx context.Context, conn backend.Connection, cwd,
 	}
 	started := time.Now()
 	var stdout, stderr *OutputBuffer
+	var pagedOut, pagedErr *PagedOutputBuffer // nil for a search.
 	run := &execution{stdin: opts.stdin}
 	if opts.search {
 		stdout, stderr = NewOutputBuffer(opts.limit), NewOutputBuffer(opts.limit)
 		run.stdout.sink = func(text string, _ bool) { stdout.Append(text) }
 		run.stderr.sink = func(text string, _ bool) { stderr.Append(text) }
 	} else {
-		out, err := NewPagedOutputBuffer(opts.limit), NewPagedOutputBuffer(opts.limit)
-		stdout, stderr = &out.OutputBuffer, &err.OutputBuffer
-		run.stdout.sink, run.stderr.sink = out.Append, err.Append
+		pagedOut, pagedErr = NewPagedOutputBuffer(opts.limit), NewPagedOutputBuffer(opts.limit)
+		stdout, stderr = &pagedOut.OutputBuffer, &pagedErr.OutputBuffer
+		run.stdout.sink, run.stderr.sink = pagedOut.Append, pagedErr.Append
 	}
 	cleanPath := conn.EnvInfo().CleanPath
 	launch := ExecCommandOptions{Search: opts.search, MergeStderr: opts.mergeStderr, CleanPath: cleanPath}
@@ -286,11 +321,25 @@ func (e *Executor) runCommand(ctx context.Context, conn backend.Connection, cwd,
 	}
 	if opts.search {
 		result.Stdout = stdout.Head()
+	} else if stdout.Truncated() || stderr.Truncated() {
+		result.OutputID = e.outputs.Store(pagedOut, pagedErr)
+		result.StdoutTotalChars, result.StdoutCachedChars, result.StdoutOmittedOffset, result.StdoutOmittedEnd = describeTruncation(pagedOut)
+		result.StderrTotalChars, result.StderrCachedChars, result.StderrOmittedOffset, result.StderrOmittedEnd = describeTruncation(pagedErr)
 	}
 	if timedOut {
 		result.ErrorCode = errs.Timeout
 	}
 	return result, nil
+}
+
+// describeTruncation returns nil values for a stream that is displayed completely.
+func describeTruncation(b *PagedOutputBuffer) (total, cached, omittedStart, omittedEnd *int) {
+	start, end, ok := b.OmittedRange()
+	if !ok {
+		return nil, nil, nil, nil
+	}
+	all, captured := b.Total(), b.Captured()
+	return &all, &captured, &start, &end
 }
 
 func newReadyMarker() string {

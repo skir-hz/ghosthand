@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +18,7 @@ import (
 	"github.com/skir-hz/ghosthand/internal/daemon"
 	"github.com/skir-hz/ghosthand/internal/errs"
 	"github.com/skir-hz/ghosthand/internal/ipc"
+	"github.com/skir-hz/ghosthand/internal/ops"
 	"github.com/skir-hz/ghosthand/internal/version"
 )
 
@@ -23,16 +27,41 @@ func notImplemented(name string) error {
 		map[string]any{"command": name})
 }
 
-// offlineOutput validates the project selection like a real read of the on-disk output cache.
-func (a *app) offlineOutput() error {
-	envFile, err := a.resolveEnvFile()
-	if err == nil && envFile == "" {
-		_, err = a.resolveProjectDir()
-	}
+// offlineOutput reads truncated output from the files of the output cache, because starting a daemon only
+// for that would be slow. The result and the error details are the same as from a daemon.
+func (a *app) offlineOutput(req ops.OutputRequest) error {
+	envFile, projectDir, err := a.selectProject()
 	if err != nil {
-		return err
+		return err // Never reaches a daemon either, so it has no details.
 	}
-	return errs.New(errs.NotImplemented, "Reading persisted output without a running daemon is not implemented in this build")
+	id := make([]byte, 6)
+	_, _ = rand.Read(id) // Never fails.
+	out := ops.OutputResult{RequestID: hex.EncodeToString(id), OutputID: req.OutputID}
+	details := map[string]any{"request_id": out.RequestID, "target": nil, "output_id": out.OutputID}
+	err = func() error {
+		settings, err := config.LoadSettings(config.LoadOptions{CWD: projectDir, EnvFile: envFile, ProcessEnv: false})
+		if err != nil {
+			return err
+		}
+		out.Target = settings.Target()
+		details["target"] = out.Target
+		dir, err := ipc.OutputCacheDir(settings.ProjectDir, settings.EnvFile)
+		if err != nil {
+			return err
+		}
+		out.OutputPage, err = ops.NewOutputCache(dir).Page(req.OutputID, req.Stream, req.Offset, req.Length, settings.OutputLimit, req.OmittedOnly)
+		return err
+	}()
+	if err != nil {
+		structured, ok := errs.As(err)
+		if !ok {
+			return err
+		}
+		maps.Copy(details, structured.Details)
+		return errs.WithDetails(structured.ErrorCode, structured.Message, details)
+	}
+	a.show(encodeJSON(out), func(r result) { a.renderOutput(r, req.OmittedOnly) })
+	return nil
 }
 
 func (a *app) daemonCommand() *command {

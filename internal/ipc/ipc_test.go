@@ -426,3 +426,23 @@ func TestOutputCacheDir(t *testing.T) {
 		t.Errorf("cache dirs %q and %q below %q", byProject, byEnv, state)
 	}
 }
+
+// TestRemoveStateDuringRead covers a client that reads the state of a crashed daemon while a new one starts.
+func TestRemoveStateDuringRead(t *testing.T) {
+	t.Setenv(StateDirEnv, t.TempDir())
+	if err := WriteState(State{Port: 1, Token: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := statePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(60*time.Millisecond, func() { _ = reader.Close() })
+	if err := RemoveState(""); err != nil || ReadState() != nil {
+		t.Errorf("%v, state %v", err, ReadState())
+	}
+}

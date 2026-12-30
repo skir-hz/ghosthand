@@ -19,24 +19,36 @@ func IsSpace(r rune) bool {
 func Strip(s string) string { return strings.TrimFunc(s, IsSpace) }
 
 // SplitLines is Python str.splitlines(): no trailing empty element, and all Unicode line boundaries.
-func SplitLines(s string) []string {
+func SplitLines(s string) []string { return splitLines(s, false) }
+
+// SplitLinesKeepEnds is Python str.splitlines(keepends=True).
+func SplitLinesKeepEnds(s string) []string { return splitLines(s, true) }
+
+func splitLines(s string, keepEnds bool) []string {
 	var lines []string
 	start := 0
 	for i, r := range s {
 		if i < start {
 			continue // The '\n' of a "\r\n" pair already consumed below.
 		}
+		next := i
 		switch r {
 		case '\n', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029:
-			lines = append(lines, s[start:i])
-			start = i + len(string(r))
+			next += len(string(r))
 		case '\r':
-			lines = append(lines, s[start:i])
-			start = i + 1
-			if strings.HasPrefix(s[start:], "\n") {
-				start++
+			next++
+			if strings.HasPrefix(s[next:], "\n") {
+				next++
 			}
+		default:
+			continue
 		}
+		end := i
+		if keepEnds {
+			end = next
+		}
+		lines = append(lines, s[start:end])
+		start = next
 	}
 	if start < len(s) {
 		lines = append(lines, s[start:])

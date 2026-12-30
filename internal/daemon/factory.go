@@ -24,7 +24,7 @@ func newProjectSession(options SessionOptions) (Session, error) {
 	} else {
 		opener = ssh.NewOpener(options.Settings)
 	}
-	project := ops.NewProject(options.Settings, backend.NewManager(opener), options.SudoEnabled)
+	project := ops.NewProject(options.Settings, backend.NewManager(opener), options.SudoEnabled, options.OutputCacheDir)
 	return &projectSession{placeholderSession{options}, project}, nil
 }
 
@@ -67,6 +67,32 @@ func (s *projectSession) Call(ctx context.Context, action string, args Args) (an
 		})
 	case "pull":
 		return s.project.Pull(ctx, args["rel_path"].(string), args["local_path"].(string), args["force"].(bool))
+	case "exec":
+		return s.project.Exec(ctx, ops.ExecRequest{
+			Command: args["command"].(string), CWD: args["cwd"].(string), Timeout: args["timeout"].(int),
+			MaxOutputChars: args.optionalInt("max_output_chars"), MergeStderr: args["merge_stderr"].(bool),
+			Stdin: args.optionalString("stdin"),
+		})
+	case "output":
+		return s.project.Output(ctx, ops.OutputRequest{
+			OutputID: args["output_id"].(string), Stream: args["stream"].(string), Offset: args["offset"].(int),
+			Length: args.optionalInt("length"), OmittedOnly: args["omitted_only"].(bool),
+		})
+	case "job_start":
+		return s.project.JobStart(ctx, args["command"].(string), args["cwd"].(string))
+	case "job_status":
+		return s.project.JobStatus(ctx, ops.JobStatusRequest{
+			JobID: args["job_id"].(string), Offset: args["offset"].(int), Length: args.optionalInt("length"),
+			TailLines: args.optionalInt("tail_lines"),
+		})
+	case "job_kill":
+		return s.project.JobKill(ctx, args["job_id"].(string))
+	case "job_list":
+		return s.project.JobList(ctx, args["max_results"].(int), args["state"].(string))
+	case "job_prune":
+		return s.project.JobPrune(ctx, ops.JobPruneRequest{
+			Keep: args.optionalInt("keep"), OlderThanDays: args.optionalFloat64("older_than_days"), All: args["prune_all"].(bool),
+		})
 	}
 	return s.placeholderSession.Call(ctx, action, args)
 }

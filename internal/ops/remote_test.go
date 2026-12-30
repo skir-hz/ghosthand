@@ -25,17 +25,21 @@ import (
 type remote struct {
 	*sshtest.Server
 	*Project
+	outputDir string
 	// Answers of the commands; nil means that the command fails.
 	info   func(cmd *sshtest.Command) int
 	stat   func(cmd *sshtest.Command) int
 	search func(cmd *sshtest.Command) int // Runs after the handshake.
+	exec   func(cmd *sshtest.Command) int // Runs after the handshake.
+	cancel func(cmd *sshtest.Command) int // Ends a process group.
+	job    func(cmd *sshtest.Command) int // Runs the job helper.
 }
 
 func newRemote(t *testing.T, change func(*config.Settings)) *remote {
 	t.Helper()
 	r := &remote{Server: sshtest.Start(t)}
 	r.FS.Dir("/srv/app")
-	r.Exec = func(cmd *sshtest.Command) int {
+	r.Server.Exec = func(cmd *sshtest.Command) int {
 		var answer func(*sshtest.Command) int
 		switch {
 		case strings.Contains(cmd.Line, "root_exists="):
@@ -47,6 +51,18 @@ func newRemote(t *testing.T, change func(*config.Settings)) *remote {
 			answer = r.search
 		case strings.Contains(cmd.Line, "sha256sum"), strings.Contains(cmd.Line, "GH_USER="):
 			answer = r.stat
+		case cmd.Line == jobHelperCommand():
+			answer = r.job
+		case cmd.Line == BuildCancelGroupCommand(4321, ""):
+			answer = r.cancel
+		case strings.Contains(cmd.Line, "gh_run"):
+			if !cmd.Handshake() {
+				return 125
+			}
+			if marker := markerRE.FindString(cmd.Line); marker != "" {
+				_, _ = io.WriteString(cmd.Stderr, marker+"\n")
+			}
+			answer = r.exec
 		}
 		if answer == nil {
 			return 1
@@ -60,7 +76,8 @@ func newRemote(t *testing.T, change func(*config.Settings)) *remote {
 	if change != nil {
 		change(settings)
 	}
-	r.Project = NewProject(settings, backend.NewManager(ssh.NewOpener(settings)), false)
+	r.outputDir = newCacheDir(t)
+	r.Project = NewProject(settings, backend.NewManager(ssh.NewOpener(settings)), false, r.outputDir)
 	t.Cleanup(func() { _ = r.Project.Close() })
 	return r
 }
@@ -535,7 +552,7 @@ func TestInfoForWSL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := NewProject(&config.Settings{WSLDistro: "*", Root: "/w", ReadonlyRoots: []string{"/r"}}, nil, true)
+	p := NewProject(&config.Settings{WSLDistro: "*", Root: "/w", ReadonlyRoots: []string{"/r"}}, nil, true, "")
 	got := p.describe(&Envelope{Path: "/w"}, probe, &backend.WSLInfo{Distro: "Debian", User: "root", UID: 0})
 	if got.Transport != "wsl" || got.WSLDistro != "Debian" || got.User != "root" || *got.UID != 0 || !got.IsRoot || !got.SudoEnabled ||
 		!got.RestrictToRoot || !slices.Equal(got.ReadonlyRoots, []string{"/r"}) {
@@ -609,7 +626,7 @@ func TestTargetInEnvelope(t *testing.T) {
 }
 
 func TestErrorDetailsTakePrecedence(t *testing.T) {
-	p := NewProject(&config.Settings{Host: "h", User: "u", Port: 22}, nil, false)
+	p := NewProject(&config.Settings{Host: "h", User: "u", Port: 22}, nil, false, "")
 	env := &Envelope{RequestID: "id", Target: "t", Path: "p", Paths: []string{"q"}}
 	original := errs.WithDetails("CODE", "text", map[string]any{"path": "special", "more": 1})
 	err := error(original)

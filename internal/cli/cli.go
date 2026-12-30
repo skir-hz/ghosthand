@@ -238,30 +238,38 @@ func (a *app) request(action string, params map[string]any, onEvent func(map[str
 			request.Params[name] = value
 		}
 	}
-	envFile, err := a.resolveEnvFile()
-	if err != nil {
-		return nil, err
-	}
-	if envFile != "" {
-		request.EnvFile = envFile
-	} else if request.ProjectDir, err = a.resolveProjectDir(); err != nil {
+	var err error
+	if request.EnvFile, request.ProjectDir, err = a.selectProject(); err != nil {
 		return nil, err
 	}
 	return request.Do(a.ctx)
 }
 
-// call sends an action and prints the result as JSON, or decodes it for text rendering.
+// call sends an action and shows the result.
 func (a *app) call(action string, params map[string]any, onEvent func(map[string]any), render func(result)) error {
 	raw, err := a.request(action, params, onEvent)
 	if err != nil {
 		return err
 	}
+	a.show(raw, render)
+	return nil
+}
+
+// show prints a result as JSON, or decodes it for text rendering.
+func (a *app) show(raw json.RawMessage, render func(result)) {
 	if a.json {
 		a.printJSON(raw)
-		return nil
+		return
 	}
 	render(ipc.DecodeObject(raw))
-	return nil
+}
+
+// selectProject returns either the env file or the project directory that the global options select.
+func (a *app) selectProject() (envFile, projectDir string, err error) {
+	if envFile, err = a.resolveEnvFile(); err == nil && envFile == "" {
+		projectDir, err = a.resolveProjectDir()
+	}
+	return envFile, projectDir, err
 }
 
 func (a *app) resolveEnvFile() (string, error) {

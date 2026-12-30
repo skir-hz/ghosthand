@@ -12,6 +12,7 @@ import (
 
 	"github.com/skir-hz/ghosthand/internal/config"
 	"github.com/skir-hz/ghosthand/internal/ipc"
+	"github.com/skir-hz/ghosthand/internal/ops"
 	"github.com/skir-hz/ghosthand/internal/pytext"
 	"github.com/skir-hz/ghosthand/internal/unifieddiff"
 )
@@ -48,6 +49,14 @@ func (v *optInt) param() any {
 		return nil
 	}
 	return *v.value
+}
+
+func (v *optInt) pointer() *int {
+	if v.value == nil {
+		return nil
+	}
+	n := int(*v.value)
+	return &n
 }
 
 func (v *optString) param() any {
@@ -701,7 +710,9 @@ func (a *app) outputCommand() *command {
 				return 0, err
 			}
 			if !running {
-				return 0, a.offlineOutput()
+				return exitOK, a.offlineOutput(ops.OutputRequest{
+					OutputID: w.list[0], Stream: stream.value, Offset: int(offset), Length: length.pointer(), OmittedOnly: omittedOnly,
+				})
 			}
 			return exitOK, a.call("output", map[string]any{
 				"output_id": w.list[0], "stream": stream.value, "offset": offset, "length": length.param(), "omitted_only": omittedOnly,

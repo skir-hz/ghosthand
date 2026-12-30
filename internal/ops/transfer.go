@@ -397,14 +397,20 @@ func publishLocal(ctx context.Context, temp, dest string, force bool) error {
 			return errLocalExists(dest)
 		}
 	}
-	// On Windows, a virus scanner or indexer often keeps a new file open for a moment.
-	for attempts := 25; ; attempts-- {
+	err = renameLocal(ctx, temp, dest, 25)
+	if err == nil || err == ctx.Err() {
+		return err
+	}
+	return explainLocalError(err, dest, "Failed committing local file")
+}
+
+// renameLocal replaces dest with temp. On Windows, a virus scanner or indexer often keeps a new file open
+// for a moment, so it tries again up to retries times.
+func renameLocal(ctx context.Context, temp, dest string, retries int) error {
+	for ; ; retries-- {
 		err := os.Rename(temp, dest)
-		if err == nil {
-			return nil
-		}
-		if runtime.GOOS != "windows" || attempts == 0 || !isLocalPermission(err) {
-			return explainLocalError(err, dest, "Failed committing local file")
+		if err == nil || runtime.GOOS != "windows" || retries <= 0 || !isLocalPermission(err) {
+			return err
 		}
 		select {
 		case <-time.After(20 * time.Millisecond):

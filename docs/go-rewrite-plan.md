@@ -1,6 +1,6 @@
 # Ghosthand Go 重构计划（CLI + Skill 单二进制形态）
 
-状态：M2b 已完成并验收通过，待进入 M3a
+状态：M3a 已完成并验收通过，待进入 M3b
 分支：`rewrite/go`（独立 Git worktree 开发，主仓库保持 `main` 作为 Python 参考基线与日常运行环境）
 参考基线提交：`573afd5`（Python `v0.9.2`）
 目标版本：`0.10.0-dev` -> 全量验收并切换 `main` 后发布 `0.10.0`（或经确认发布 `1.0.0`），同时为 Python 最终版打归档 tag（如 `v0.9.2-python`）
@@ -59,7 +59,7 @@
 | `backend.py` | `internal/backend` | 统一接口 `Connection` / `FileSystem` / `Process`，解耦 SSH 与 WSL（M1 同步用最小 WSL 读写原型校验抽象边界） |
 | `project.py`（SSH 部分） | `internal/backend/ssh` | `x/crypto/ssh` + `pkg/sftp`、严格 `known_hosts` 与算法推导、多跳 `ProxyJump`、合并公钥回调、keepalive、只读重连一次 |
 | `wsl_backend.py` | `internal/backend/wsl` | `wsl.exe` 调用（`--cd / --exec`、清 `WSLENV`、`WSL_UTF8=1`）、随机 stderr 标记、常驻 `wsl_fs.py` stdio RPC |
-| `remote_exec.py` + `exec_output.py` | `internal/ops/exec_core.go` + `exec.go` + `redact.go` | `run_command` 内核、进程组取消、并发收流、Unicode 码点增量 UTF-8 解码、流式脱敏状态机、输出持久化分页 |
+| `remote_exec.py` + `exec_output.py` | `internal/ops/exec_core.go` + `exec.go` + `redact.go` + `output_cache.go` | `run_command` 内核、进程组取消、并发收流、Unicode 码点增量 UTF-8 解码、流式脱敏状态机、输出持久化分页 |
 | `remote_info.py` | `internal/ops/info.go` | 目标探测、工作模式、权限与可用工具探测 |
 | `remote_files.py` + `unified_diff.py` | `internal/ops`（`files.go`、`stat.go`、`read.go`、`lines.go`、`tail.go`、`paths.go` 等） | `ls`/`stat`/`read`（批量+tail）/`write`/`patch`/`pull`/`push` 与路径边界 |
 | `remote_exec.py`（`search` 部分） | `internal/ops/search.go` + `search_command.go` + `glob.go` | 远端 rg/git grep/grep 命令生成、输出解析与 glob 判定 |
@@ -141,7 +141,7 @@
 | **M1b** | 已完成 | `exec` 内核（`run_command`、三级进程组隔离与取消、并发收流、增量 UTF-8 码点解码、流式脱敏状态机、黑名单正则）；Win32 `sudo` 弹窗可行性原型（独立窗口消息循环 + 管道通信） | 流式脱敏“逐字节任意切块等价整块”测试全绿；取消后远端无残留进程组；Win32 原型可在交互桌面正常启停并回传退出码 |
 | **M2a** | 已完成 | 只读业务命令：`info`、`ls`、`stat`、`search`、`read`（含多文件批量与 tail） | Go 进程内 `sshd` 测试全绿；与 Python 基线在 `<target-a>`、`<target-b>` 差分输出一致 |
 | **M2b** | 已完成 | 文件变更与传输：`write`、`patch`、`push`、`pull`（`UseConcurrentWrites(true)` 流水线与完整原子提交梯度） | 原子提交/SHA-256 冲突/`create_only`/符号链接逃逸单测全绿；同主机 `push`/`pull` 吞吐不低于 Python 基线 |
-| **M3a** | 待开始 | 对外命令：`exec`、`output` 分页持久化、`job start/status/kill/list/prune` | 大输出截断续读、脱敏、超时 `process_state` 与 `job` 全生命周期测试全绿 |
+| **M3a** | 已完成 | 对外命令：`exec`、`output` 分页持久化、`job start/status/kill/list/prune` | 大输出截断续读、脱敏、超时 `process_state` 与 `job` 全生命周期测试全绿 |
 | **M3b** | 待开始 | `sync`（Go 多核本地哈希 + 远端 manifest + `linux_sync.py` 单通道流式帧 + SFTP 回退 + 进度心跳 + 取消边界） | 流式、回退、部分失败、`--dry-run` 取消与高 RTT 隔离目录吞吐实测通过 |
 | **M4a** | 待开始 | `internal/backend/wsl` 完整实现（`wsl.exe` 全部契约 + 常驻 `wsl_fs.py` RPC + 异常破坏重建） | 本机 WSL2 端到端集成测试全绿（含 SIGKILL 杀 `wsl_fs.py` 后只读重连、DrvFs 语义、WSL sync 并发=1） |
 | **M4b** | 待开始 | `internal/ops/sudo.go`（逐字节门控 + `config.toml` 热加载）+ `internal/sudoprompt` 完整 Win32 审批弹窗 | 第 4 节第 7/8 条全过；真机交互桌面审批 + WSL 隔离 SSH `sudo` 端到端测试通过 |
@@ -177,6 +177,7 @@
 | D-10 | `read` tail 的 `byte_offset` | 截断点落在 UTF-8 编码的代理项（如 `ED A0 80`，非法 UTF-8）内时，`byte_offset`/`bytes_read` 偏差 1 字节 | 始终与返回内容的起始字节一致 | 修正基线增量解码器的边界误差，仅影响损坏文本 |
 | D-11 | `ls` 排序 | 按 `casefold` 排序 | 按 `strings.ToLower` 排序 | 仅 `ß` 等少数字符的先后不同，不为此引入 `x/text` |
 | D-12 | `patch` 缺失单级父目录与 `pull` 本地防护 | OpenSSH SFTP 下 `realpath` 容忍末级缺失，导致 `patch` 缺失 1 级父目录误报 `SHA256_CONFLICT`（2 级缺失及 WSL 报 `PATH_NOT_FOUND`）；`pull` 自动目标名未拦截 Windows 保留设备名，且 `--force` 替换未重试短暂共享占用 | `patch` 在全部后端与缺失层级统一报 `PATH_NOT_FOUND`；`pull` 目录自动目标名拒绝 Windows 设备名（如 `NUL`），`--force` 在 Windows 对短暂共享冲突做 ~0.5s 重试 | 消除 OpenSSH 后端特有分歧并增强 Windows 稳定性 |
+| D-13 | 输出缓存目录 | 缓存目录为符号链接或 junction 时不落盘 | Windows 上缓存目录为任意重解析点时均不落盘，退化为仅内存缓存 | 重解析点判定从严且实现更简单 |
 
 ## 8. 待评估优化池（基于实测事实决策，不抢跑）
 

@@ -16,6 +16,18 @@ func TestSplitLines(t *testing.T) {
 	}
 }
 
+func TestSplitLinesKeepEnds(t *testing.T) {
+	for in, want := range map[string][]string{
+		"": nil, "a": {"a"}, "a\n": {"a\n"}, "\n\n": {"\n", "\n"}, "a\r\nb\rc\r": {"a\r\n", "b\r", "c\r"}, "\r\r\n": {"\r", "\r\n"}, "\n\r": {"\n", "\r"},
+		"a\vb\fc\x1cd\x1de\x1ef": {"a\v", "b\f", "c\x1c", "d\x1d", "e\x1e", "f"}, "中\u0085文\u2028字\u2029": {"中\u0085", "文\u2028", "字\u2029"},
+		"a\x1fb\tc\x85": {"a\x1fb\tc\x85"}, // Not line breaks, the last one because it is not valid UTF-8.
+	} {
+		if got := SplitLinesKeepEnds(in); !reflect.DeepEqual(got, want) {
+			t.Errorf("SplitLinesKeepEnds(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestParseInt(t *testing.T) {
 	for in, want := range map[string]int64{"010": 10, " -3\n": -3, "+1_000": 1000} {
 		if got, err := ParseInt(in); err != nil || got != want {
