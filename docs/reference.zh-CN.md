@@ -2,7 +2,7 @@
 
 [English](reference.md) | 简体中文 · [返回 README](../README.zh-CN.md)
 
-本文汇总完整环境变量、路径与安全边界、本地 Daemon 与更新机制、WSL/sudo 细节以及错误码。面向 AI Agent 的日常命令速查与 PowerShell 分层传参范式，请查阅内置 [Agent Skill](../internal/embedassets/templates/skill/SKILL.md) 及同目录 [Skill 进阶参考](../internal/embedassets/templates/skill/REFERENCE.md)，或执行 `ghosthand <command> --help`。
+本文汇总安装方式、完整环境变量、路径与安全边界、本地 Daemon 与更新机制、WSL/sudo 细节以及错误码。面向 AI Agent 的日常命令速查与 PowerShell 分层传参范式，请查阅内置 [Agent Skill](../internal/embedassets/templates/skill/SKILL.md) 及同目录 [Skill 进阶参考](../internal/embedassets/templates/skill/REFERENCE.md)，或执行 `ghosthand <command> --help`。
 
 ## 配置参考
 
@@ -17,6 +17,28 @@
   - `--env-file <path>`（与 `-C`/`--project-dir` 互斥，适用于所有项目子命令）：相对路径按调用方当前工作目录解析，**仅读取该单一 UTF-8 文件**（绝不合并 `.ghosthand.env` 或 `.env`），在 Daemon 中按文件路径独立池化会话与输出缓存（同一目录下多个配置文件互不干扰），文件修改后自动热重载，且符号链接会先解析至真实目标文件的父目录再校验 `sudo_projects`。
 
 切勿将 `.ghosthand.env`、`.env` 或自定义目标 env 文件提交到 Git；自定义 env 文件应加入 `.gitignore` 或存放在仓库外目录。
+
+### 最小配置示例
+
+SSH 直连：
+
+```dotenv
+SSH_HOST=dev.example.com
+SSH_USER=developer
+REMOTE_PROJECT_ROOT=/srv/project
+SSH_KNOWN_HOSTS=C:/Users/Developer/.ssh/known_hosts
+# GHOSTHAND_MODE=remote-workspace   # 远端仅作部署运维目标时设为 ops-target
+```
+
+Windows 本机 WSL：
+
+```dotenv
+WSL_DISTRO=*                  # '*' 使用默认发行版，或填写如 Ubuntu-22.04
+REMOTE_PROJECT_ROOT=/home/developer/project
+# WSL_USER=developer          # 可选；省略时跟随发行版默认用户（可能是 root）
+```
+
+带完整注释的模板：[SSH 模板](../internal/embedassets/templates/ssh/.ghosthand.env.example)与 [WSL 模板](../internal/embedassets/templates/wsl/.ghosthand.env.example)。
 
 ### 环境变量一览
 
@@ -161,6 +183,43 @@
 
 ## 本地 Daemon、安装、Skill 与升级机制
 
+### 环境要求
+
+- 本机：Windows、Linux 或 macOS，无需安装运行时；`sudo` 审批需要交互式 Windows 桌面。
+- 目标 Linux（SSH 或 WSL）：POSIX shell、`/proc`（或 `ps`）、`awk`、`sleep`，以及独立进程组启动工具（util-linux `setsid --wait`、`python3` 或 BusyBox `setsid` 三选一）。
+- 搜索：需要 `rg`、`git` 或 `grep`，其中 `-g`/`--glob` 与 `.gitignore` 规则需 `rg` 或 `git`。
+- 后台任务与 WSL 模式：目标 Linux 需装有 Python 3.9+。
+
+### 手动安装与源码构建
+
+如需先检查再运行，可从 [GitHub Releases](https://github.com/skir-hz/ghosthand/releases) 下载对应系统的压缩包与 `SHA256SUMS`，压缩包内只有一个可执行文件。预编译目标：Windows x64（`.zip`），Linux 与 macOS 的 x64/arm64（`.tar.gz`）。Windows PowerShell：
+
+```powershell
+$asset = 'ghosthand_0.10.0_windows_amd64.zip'
+(Get-FileHash $asset -Algorithm SHA256).Hash   # 与 SHA256SUMS 中对应行比对
+Expand-Archive $asset -DestinationPath .\ghosthand-release
+.\ghosthand-release\ghosthand.exe install --with-skill   # 复制到 ~/.local/bin、加入 PATH 并安装全局 Skill
+```
+
+Linux / macOS：
+
+```sh
+asset=ghosthand_0.10.0_linux_amd64.tar.gz
+sha256sum "$asset"   # 与 SHA256SUMS 中对应行比对；macOS 用 shasum -a 256
+tar -xzf "$asset"
+./ghosthand install --with-skill
+```
+
+或用 Go 1.26+ 从源码构建：
+
+```powershell
+$env:CGO_ENABLED='0'
+go build -trimpath -o .\bin\ghosthand.exe .\cmd\ghosthand
+.\bin\ghosthand.exe install --with-skill
+```
+
+新开终端后生效，之后可删除解压或构建出的副本。
+
 ### 安装与 `ghosthand init` 行为
 
 - 一键脚本 `scripts/install.ps1`（Windows）与 `scripts/install.sh`（Linux/macOS）下载 GitHub 最新 Release，按 `SHA256SUMS` 校验后运行 `ghosthand install --with-skill`，并清理临时文件。校验只能发现下载损坏，不能证明来源。
@@ -170,7 +229,28 @@
 - `ghosthand uninstall` 会停止 Daemon 并删除该二进制，不改动 `PATH`、`config.toml` 与已装 Skill。
 - `ghosthand init` 默认管理 `.ghosthand.env` 与 `AGENTS.md` 并在缺少 `.gitignore` 时生成最小忽略文件，遇到已有目标文件时默认拒绝覆盖（传 `--force` 仅覆盖本次选中的普通目标文件，符号链接始终拒绝）；传 `--skip-existing` 保留已有的选中文件（或项目级 Skill）并仅补全缺失项。传 `--workspace-mode ops-target`（默认 `remote-workspace`）会在 `.ghosthand.env` 写入 `GHOSTHAND_MODE=ops-target` 并生成“本地开发源码 + 远端部署运维”版本的 `AGENTS.md`。传 `--no-agents` 可跳过生成与管理 `AGENTS.md`（`.gitignore` 生成与检查行为不变）；传 `--env-only` 仅生成与管理 `.ghosthand.env`，跳过 `AGENTS.md` 且不新建 `.gitignore`，但若目标目录已存在 `.gitignore` 仍会执行只读安全提醒（`--env-only` 与 `--with-skill` 互斥，可与 `--no-agents`、`--no-gitignore` 幂等组合）。传 `--with-skill` 同时写入项目级 Skill（`<目标目录>/.agents/skills/ghosthand/SKILL.md` 与 `REFERENCE.md`）。已有 `.gitignore` 绝不修改；传 `--no-gitignore` 同时跳过 `.gitignore` 创建与只读 `.ghosthand.env` 检查。
 
+`init` 常用变体：
+
+```powershell
+# 本地是源码仓库，远端仅作部署与运维目标
+ghosthand init ssh D:\work\local-repo --host prod.example.com --user deploy --root /srv/app --workspace-mode ops-target
+
+# 使用 ~/.ssh/config 别名（含跳板），以 --alias 代替 --host
+ghosthand init ssh D:\work\my-app --alias app --root /srv/my-app
+
+# 已有仓库只需配置文件
+ghosthand init ssh D:\work\my-app --host dev.example.com --user developer --root /srv/my-app --env-only
+```
+
 ### Skill 管理机制
+
+安装时加 `--with-skill` 即可装好全局 Skill，也可以单独安装到其他位置：
+
+```powershell
+ghosthand skill install                        # 全局：~/.agents/skills/ghosthand/
+ghosthand skill install --project .            # 项目级：./.agents/skills/ghosthand/
+ghosthand skill install --dir .claude/skills   # 自定义：<dir>/ghosthand/
+```
 
 每个已安装的 Skill 由 `<skills_dir>/ghosthand/` 下的两个同级文件组成——精简高频速查 `SKILL.md` 与按需进阶参考 `REFERENCE.md`，均以复制方式落盘（不使用符号链接），并在各自文末附加自校验注释标记（`<!-- ghosthand-managed: sha256=... -->`，不改动 YAML frontmatter）：
 

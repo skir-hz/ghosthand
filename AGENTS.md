@@ -17,7 +17,7 @@
 - 敏感文件保护：`.ghosthand.env`、SSH 私钥与主机配置仅在明确需要时读取必要信息，禁止在回复、日志、测试夹具、计划文档或提交中泄露凭据、主机名、地域或系统配置隐私；测试密钥一律在测试内临时生成；多主机本地测试配置统一放在已忽略的 `.local-targets/`，避免在仓库根目录遗留未忽略的变体配置。
 
 ## 文档、测试与跨平台兼容
-- 变更同步清单：涉及用户可见行为、CLI 签名与返回结构、默认阈值、环境变量、SSH/WSL 命令拼接、路径/权限边界或 `sudo` 交互变更时，同步更新对应 Go 测试、远端脚本测试及用户文档（`README.md` / `README.zh-CN.md`、`docs/reference.md` / `docs/reference.zh-CN.md`）与托管模板。
+- 变更同步清单：涉及用户可见行为、CLI 签名与返回结构、默认阈值、环境变量、SSH/WSL 命令拼接、路径/权限边界或 `sudo` 交互变更时，同步更新对应 Go 测试、远端脚本测试及用户文档（`README.md` / `README.zh-CN.md`、`docs/reference.md` / `docs/reference.zh-CN.md`）与托管模板；构建、测试与发布流程变更时同步更新 `docs/development.md` / `docs/development.zh-CN.md`。README 只保留概览与最常用示例，细节写入 `docs/`。
 - Windows 双壳实测：涉及 CLI 参数解析、引号/编码/BOM/CRLF、`--stdin`/`--*-b64`/`--argv`/`--shell` 或 PowerShell 调用示例变更时，分别用 Windows PowerShell 5.1（`powershell.exe -NoProfile`）和 PowerShell 7（`pwsh.exe -NoProfile`）在代码页 936 与 65001 下实测关键传参、管道与中文场景。
 - 开发期运行态隔离：本机联调 Go 二进制时须使用临时 `GHOSTHAND_STATE_DIR`（避免干扰日常运行的 Python Daemon），切勿覆盖本机已安装的全局 Skill 或 Python 启动器，除非进入最终切换阶段并经用户确认。
 

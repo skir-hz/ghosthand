@@ -2,7 +2,7 @@
 
 English | [简体中文](reference.zh-CN.md) · [Back to README](../README.md)
 
-Detailed configuration, security boundaries, local daemon and update mechanics, WSL/sudo behavior, and error codes. For everyday Agent CLI usage and tiered PowerShell idioms, see the built-in [Agent Skill](../internal/embedassets/templates/skill/SKILL.md) and its peer [Skill Reference](../internal/embedassets/templates/skill/REFERENCE.md), or run `ghosthand <command> --help`.
+Installation, detailed configuration, security boundaries, local daemon and update mechanics, WSL/sudo behavior, and error codes. For everyday Agent CLI usage and tiered PowerShell idioms, see the built-in [Agent Skill](../internal/embedassets/templates/skill/SKILL.md) and its peer [Skill Reference](../internal/embedassets/templates/skill/REFERENCE.md), or run `ghosthand <command> --help`.
 
 ## Configuration Reference
 
@@ -17,6 +17,28 @@ Detailed configuration, security boundaries, local daemon and update mechanics, 
   - `--env-file <path>` (mutually exclusive with `-C`/`--project-dir`, available on all project commands): resolved relative to the caller's current working directory; reads **only** that single UTF-8 file (never merges `.ghosthand.env` or `.env`), pools its daemon session and output cache independently (even for multiple files in the same directory), hot-reloads on edit, and resolves symlinks to the target file's real parent directory for `sudo_projects` matching.
 
 Always keep `.ghosthand.env`, `.env`, and any custom target env files out of Git; add custom env files to `.gitignore` or store them outside the repository.
+
+### Minimal Examples
+
+SSH direct:
+
+```dotenv
+SSH_HOST=dev.example.com
+SSH_USER=developer
+REMOTE_PROJECT_ROOT=/srv/project
+SSH_KNOWN_HOSTS=C:/Users/Developer/.ssh/known_hosts
+# GHOSTHAND_MODE=remote-workspace   # or ops-target when the remote is only a deployment/ops target
+```
+
+Local Windows WSL:
+
+```dotenv
+WSL_DISTRO=*                  # '*' uses default distro, or specify e.g. Ubuntu-22.04
+REMOTE_PROJECT_ROOT=/home/developer/project
+# WSL_USER=developer          # optional; omit to follow distro default user (possibly root)
+```
+
+Fully commented templates: [SSH template](../internal/embedassets/templates/ssh/.ghosthand.env.example) and [WSL template](../internal/embedassets/templates/wsl/.ghosthand.env.example).
 
 ### Environment Variables
 
@@ -161,6 +183,43 @@ Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `
 
 ## Local Daemon, Installation, Skills & Updates
 
+### Requirements
+
+- Local host: Windows, Linux, or macOS; no runtime to install. `sudo` approval requires an interactive Windows desktop.
+- Target Linux (SSH or WSL): POSIX shell, `/proc` (or `ps`), `awk`, `sleep`, and an isolated process-group launcher (util-linux `setsid --wait`, `python3`, or plain/BusyBox `setsid`).
+- Search: `rg`, `git`, or `grep`; `.gitignore` filtering and `-g`/`--glob` require `rg` or `git`.
+- Background jobs and WSL mode: Python 3.9+ on the target Linux.
+
+### Manual Installation & Building from Source
+
+To inspect everything before you run it, download the archive for your system and `SHA256SUMS` from [GitHub Releases](https://github.com/skir-hz/ghosthand/releases). The archive contains a single executable. Prebuilt targets: Windows x64 (`.zip`); Linux and macOS x64/arm64 (`.tar.gz`). Windows PowerShell:
+
+```powershell
+$asset = 'ghosthand_0.10.0_windows_amd64.zip'
+(Get-FileHash $asset -Algorithm SHA256).Hash   # compare with the line in SHA256SUMS
+Expand-Archive $asset -DestinationPath .\ghosthand-release
+.\ghosthand-release\ghosthand.exe install --with-skill   # copy to ~/.local/bin, add it to PATH, install the global Skill
+```
+
+Linux / macOS:
+
+```sh
+asset=ghosthand_0.10.0_linux_amd64.tar.gz
+sha256sum "$asset"   # compare with the line in SHA256SUMS; on macOS use shasum -a 256
+tar -xzf "$asset"
+./ghosthand install --with-skill
+```
+
+Or build from source with Go 1.26+:
+
+```powershell
+$env:CGO_ENABLED='0'
+go build -trimpath -o .\bin\ghosthand.exe .\cmd\ghosthand
+.\bin\ghosthand.exe install --with-skill
+```
+
+Open a new terminal afterwards; the extracted or built copy is no longer needed.
+
 ### Installation & `ghosthand init` Behavior
 
 - The one-line scripts `scripts/install.ps1` (Windows) and `scripts/install.sh` (Linux/macOS) download the latest GitHub release, verify it against `SHA256SUMS`, run `ghosthand install --with-skill`, and remove their temporary files. The checksum detects damaged downloads; it does not prove where they come from.
@@ -170,7 +229,28 @@ Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `
 - `ghosthand uninstall` stops the daemon and removes the binary (`PATH`, `config.toml`, and Skills are left untouched).
 - `ghosthand init` defaults to managing `.ghosthand.env` and `AGENTS.md` plus creating a minimal `.gitignore` if absent, and never overwrites selected target files unless `--force` is passed (symlinks are always refused); `--skip-existing` keeps existing selected files (or project Skill) and creates only missing ones. Pass `--workspace-mode ops-target` (default `remote-workspace`) to write `GHOSTHAND_MODE=ops-target` into `.ghosthand.env` and render the local-development + remote-ops `AGENTS.md` template. Pass `--no-agents` to skip generating or managing `AGENTS.md` (keeping `.gitignore` creation/checks unchanged), or `--env-only` to generate/manage only `.ghosthand.env` without `AGENTS.md` or creating a new `.gitignore` while still running the read-only `.gitignore` safety check when `.gitignore` already exists (`--env-only` is mutually exclusive with `--with-skill`, and composes idempotently with `--no-agents` and `--no-gitignore`). `--with-skill` also installs the project-scoped Skill bundle (`<target>/.agents/skills/ghosthand/SKILL.md` and `REFERENCE.md`). Existing `.gitignore` files are never modified; `--no-gitignore` skips both creation and the read-only `.ghosthand.env` check.
 
+Common `init` variants:
+
+```powershell
+# Local folder is the source repo; the remote is only a deployment/ops target
+ghosthand init ssh D:\work\local-repo --host prod.example.com --user deploy --root /srv/app --workspace-mode ops-target
+
+# Use a ~/.ssh/config alias (including jump hosts) with --alias instead of --host
+ghosthand init ssh D:\work\my-app --alias app --root /srv/my-app
+
+# Existing repository that only needs the config file
+ghosthand init ssh D:\work\my-app --host dev.example.com --user developer --root /srv/my-app --env-only
+```
+
 ### Skill Management
+
+Installing with `--with-skill` sets up the global Skill. You can also install it separately or elsewhere:
+
+```powershell
+ghosthand skill install                        # global: ~/.agents/skills/ghosthand/
+ghosthand skill install --project .            # project: ./.agents/skills/ghosthand/
+ghosthand skill install --dir .claude/skills   # custom: <dir>/ghosthand/
+```
 
 Each installed Skill consists of two peer files under `<skills_dir>/ghosthand/`—a concise quick-reference `SKILL.md` and an on-demand detailed `REFERENCE.md`—copied without symlinks and stamped with a trailing self-verification comment (`<!-- ghosthand-managed: sha256=... -->`, leaving YAML frontmatter untouched):
 
