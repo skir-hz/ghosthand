@@ -30,6 +30,7 @@ func Emit(ctx context.Context, payload map[string]any) {
 const (
 	SudoApprovalWaiting = "sudo_approval_waiting"
 	SudoApproved        = "sudo_approved"
+	SudoProgress        = "sudo_progress"
 	TransferProgress    = "transfer_progress"
 )
 
@@ -41,6 +42,27 @@ func EmitSudoApprovalWaiting(ctx context.Context, timeoutSeconds int) {
 // EmitSudoApproved reports that the user approved the reviewed command.
 func EmitSudoApproved(ctx context.Context) {
 	Emit(ctx, map[string]any{"event": SudoApproved})
+}
+
+// SudoActivity is one sudo_progress frame: what is known about an approved command that is still running.
+type SudoActivity struct {
+	ElapsedMS int64 // Since the command was released.
+	IdleMS    int64 // Since the last output, or ElapsedMS if there was none.
+	// OutputBytes counts stdout and stderr as received, before any filtering.
+	OutputBytes int64
+	// LastLine is redacted, printable text; the key is omitted if it is empty.
+	LastLine string
+}
+
+// EmitSudoProgress sends a sudo_progress frame.
+func EmitSudoProgress(ctx context.Context, a SudoActivity) {
+	payload := map[string]any{
+		"event": SudoProgress, "elapsed_ms": a.ElapsedMS, "idle_ms": a.IdleMS, "output_bytes": a.OutputBytes,
+	}
+	if a.LastLine != "" {
+		payload["last_line"] = a.LastLine
+	}
+	Emit(ctx, payload)
 }
 
 // SyncFiles holds the file counters that only sync progress frames carry.

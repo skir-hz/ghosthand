@@ -371,6 +371,44 @@ func TestJSONKeepsHTMLCharactersVerbatim(t *testing.T) {
 	}
 }
 
+// TestSudoProgress covers the heartbeats of a running command, which the Python CLI does not know.
+func TestSudoProgress(t *testing.T) {
+	run := func(t *testing.T, c parityCase) outcome {
+		t.Helper()
+		root := t.TempDir()
+		startFakeDaemon(t, filepath.Join(root, "state"), c)
+		return execute(t, root, isolatedEnv(root), "", goCLI, c.args...)
+	}
+	var sent []string
+	var printed strings.Builder
+	for _, tc := range []struct{ fields, want string }{
+		{`"elapsed_ms": 5003, "idle_ms": 5003, "output_bytes": 0`, " 5s, no output yet"},
+		{`"elapsed_ms": 15004, "idle_ms": 15004, "output_bytes": 0`, " 15s, no output yet"},
+		{`"elapsed_ms": 35010, "idle_ms": 20, "output_bytes": 12595, "last_line": "Get:12 http://x"`, " 35s, 12.3 KiB output; last: Get:12 http://x"},
+		{`"elapsed_ms": 35010, "idle_ms": 9999, "output_bytes": 12`, " 35s, 12 B output"},
+		{`"elapsed_ms": 65010, "idle_ms": 22900, "output_bytes": 12, "last_line": "a"`, " 1m05s, 12 B output, no output for 22s; last: a"},
+		{`"elapsed_ms": 3700000, "idle_ms": 95000, "output_bytes": 2097152`, " 1h01m, 2.0 MiB output, no output for 1m35s"},
+		{`"elapsed_ms": 5000, "output_bytes": 1, "last_line": "a\n[ghosthand] b\r\u001b[2Kc\u0085"`, ` 5s, 1 B output; last: a\n[ghosthand] b\rc\x85`},
+		// Whatever is missing or malformed is left out.
+		{`"x": 1`, ""},
+		{`"elapsed_ms": "5", "idle_ms": null, "output_bytes": [], "last_line": 7`, ""},
+		{`"elapsed_ms": -1, "idle_ms": -1, "output_bytes": -1, "last_line": ""`, ""},
+		{`"elapsed_ms": 1e99, "idle_ms": 1.5, "output_bytes": 0.5, "last_line": null`, ""},
+		{`"idle_ms": 12000, "last_line": "a"`, ", no output for 12s; last: a"},
+	} {
+		sent = append(sent, `{"event": "sudo_progress", `+tc.fields+`}`)
+		printed.WriteString("[ghosthand] sudo running" + tc.want + "\n")
+	}
+	const reply = `{"exit_code": 4, "stdout": "out\n", "stderr": "err\n", "duration_ms": 5, "process_state": "exited"}`
+	quiet := run(t, run1("sudo", "--", "/bin/x").reply("", reply))
+	if got := run(t, run1("sudo", "--", "/bin/x").reply("", reply).streams("", sent...)); got.exit != 4 || got.stdout != quiet.stdout || got.stderr != printed.String()+quiet.stderr {
+		t.Errorf("exit %d, stdout %q, stderr\n%s\nwant\n%s", got.exit, got.stdout, got.stderr, printed.String()+quiet.stderr)
+	}
+	if got := run(t, run1("sudo", "--json", "--", "/bin/x").reply("", reply).streams("", sent...)); got.exit != 4 || got.stderr != "" || !json.Valid([]byte(got.stdout)) {
+		t.Errorf("JSON: %+v", got)
+	}
+}
+
 func TestJobTimeoutRecovery(t *testing.T) {
 	const failure = `{"error_code": "TIMEOUT", "message": "WSL operation timed out", "details": {"job_id": "` + job + `", "target": "wsl:a@b", "recovery": "Try again later."}}`
 	for _, args := range [][]string{{"job", "status", job}, {"job", "list"}} {

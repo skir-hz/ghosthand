@@ -318,6 +318,9 @@ How `sudo` is enabled:
 - Password field: masked by default; `Show` reveals the text.
 - Enter key: when a password is required, Enter approves, but cancels if Cancel has the focus, and only presses the button if `Parsed`, `Raw JSON`, or `Show` has it. When none is required, Cancel has the initial focus and Enter never approves; click the button instead.
 - Approval messages: in text mode, `stderr` prints `[ghosthand] waiting for Windows sudo approval (timeout 120s)...` when the dialog opens and `[ghosthand] sudo approved; running remote command...` once approved; `--json` mode omits these messages and keeps `stderr` pure JSON.
+- Progress of a running command: output is returned when the command ends. Until then, text mode prints a line such as `[ghosthand] sudo running 35s, 12.3 KiB output; last: Get:12 http://...` to `stderr`, 5 seconds after the command was released and then at doubling intervals of up to 30 seconds. Shorter commands print nothing extra, and `--json` mode never does.
+  - `last` is the latest complete line after redaction, cut to 200 characters. It can lag behind by a line or two, because the redaction has to look ahead.
+  - `no output yet` or `no output for 22s` does not mean that the command hangs: many programs buffer their output when it does not go to a terminal.
 - Non-root users: uses `/usr/bin/sudo -k -S` with a per-call random prompt token and `/bin/sh` release gate (verified on Ubuntu 22.04 with `!use_pty`, single-password `pam_unix`, and no sudo lecture; MFA/PTY prompts are unsupported).
 - WSL default `root` (`uid=0`): still requires manual click approval in the Windows window (no password field), then runs directly through the `/bin/sh` release gate.
 - Uncertain outcomes: on `process_state=unknown`, timeout, or cancellation, inspect remote state read-only before retrying.

@@ -318,6 +318,9 @@ idle_timeout_seconds = 1200              # Daemon 空闲自动退出秒数
 - 密码框：默认遮盖，点击 `Show` 后以明文显示。
 - 回车键：需要密码时，回车为批准，但焦点在 Cancel 上时为取消，在 `Parsed`、`Raw JSON`、`Show` 上时只按下该按钮；无需密码时，初始焦点在 Cancel，回车不能批准，必须点击按钮。
 - 审批提示：默认文本模式下，弹窗打开后向 `stderr` 输出 `[ghosthand] waiting for Windows sudo approval (timeout 120s)...`，批准后输出 `[ghosthand] sudo approved; running remote command...`；`--json` 模式不输出这些提示，`stderr` 保持纯 JSON。
+- 运行进度：命令输出在结束后才一并返回。在此之前，文本模式会向 `stderr` 输出形如 `[ghosthand] sudo running 35s, 12.3 KiB output; last: Get:12 http://...` 的一行，首次在命令放行 5 秒后，之后间隔翻倍，最长 30 秒。更短的命令没有额外输出，`--json` 模式始终不输出。
+  - `last` 是脱敏后的最近一条完整输出行，最长 200 个字符；脱敏需要向后预读，因此可能滞后一两行。
+  - `no output yet` 或 `no output for 22s` 不等于命令卡死：许多程序在输出不是终端时会自行缓冲。
 - 普通用户：使用 `/usr/bin/sudo -k -S` 随机提示令牌与 `/bin/sh` 放行门控（已在 Ubuntu 22.04、`!use_pty`、单密码 `pam_unix`、无首次 lecture 下验证；不支持 MFA/PTY 交互）。
 - WSL 默认 `root`（`uid=0`）：仍需在 Windows 窗口人工点击批准（无密码框），随后经 `/bin/sh` 门控直接执行。
 - 状态不确定处理：返回 `process_state=unknown`、超时或取消后，请先通过只读命令核查目标状态再决定是否重试。

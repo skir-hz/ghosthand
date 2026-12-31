@@ -192,6 +192,7 @@ type sudoRun struct {
 	requirePassword      bool
 	auth, ready, release string // Random for each run, so that no other output can imitate them.
 	out, err             *TerminalOutputBuffer
+	activity             *sudoActivity
 
 	password []byte // nil once it was sent or wiped.
 	state    ProcessState
@@ -202,11 +203,12 @@ func newSudoRun(password []byte, requirePassword bool, limit int) *sudoRun {
 	x := &sudoRun{
 		requirePassword: requirePassword, password: password, state: ProcessNotStarted,
 		ready: "GH-READY-" + randomHex(16), release: randomHex(16),
-		out: NewTerminalOutputBuffer(limit), err: NewTerminalOutputBuffer(limit),
 	}
 	if requirePassword {
 		x.auth = "GH-AUTH-" + randomHex(16) // Otherwise empty, which passGate never matches.
 	}
+	x.activity = newSudoActivity(x.release)
+	x.out, x.err = x.activity.newBuffer(limit), x.activity.newBuffer(limit)
 	x.stdout.sink, x.stderr.sink = x.out.Append, x.err.Append
 	return x
 }
@@ -217,7 +219,9 @@ func (x *sudoRun) run(ctx context.Context, conn backend.Connection, dir string, 
 	started := time.Now()
 	runCtx, cancel := context.WithTimeout(ctx, secondsOf(req.Timeout))
 	launch := BuildSudoCommand(x.requirePassword, dir, x.auth, x.ready, x.release, req.Argv)
+	stopHeartbeat, waitHeartbeat := x.activity.startHeartbeat(ctx)
 	exitCode, err := x.start(runCtx, conn, launch, x.interact)
+	stopHeartbeat() // Does not wait: a client that stopped reading must not delay the cleanup.
 	stopped := runCtx.Err() != nil && errors.Is(err, runCtx.Err()) && !backend.IsReconnectable(err)
 	cancel()
 	if err != nil {
@@ -257,6 +261,7 @@ func (x *sudoRun) run(ctx context.Context, conn backend.Connection, dir string, 
 	case state == ProcessNotStarted:
 		result.ErrorCode = errs.SudoNotStarted
 	}
+	waitHeartbeat() // Nothing may follow the result.
 	return result, err
 }
 
@@ -268,8 +273,8 @@ func (x *sudoRun) interact() (*int, error) {
 	_ = stdin.Close() // Wait reports a lost connection.
 
 	results := make(chan error, 2)
-	x.readers.Go(func() { results <- x.stdout.drain(x.proc.Stdout()) })
-	x.readers.Go(func() { results <- x.stderr.drain(stderr) })
+	x.readers.Go(func() { results <- x.stdout.drain(activityReader{x.proc.Stdout(), x.activity}) })
+	x.readers.Go(func() { results <- x.stderr.drain(activityReader{stderr, x.activity}) })
 	for range 2 {
 		if err := <-results; err != nil {
 			return nil, err
@@ -320,6 +325,7 @@ func (x *sudoRun) markReleased() bool {
 		return false
 	}
 	x.state = ProcessUnknown
+	x.activity.release()
 	return true
 }
 

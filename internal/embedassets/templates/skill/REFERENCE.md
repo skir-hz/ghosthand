@@ -131,6 +131,7 @@
 ### `sudo` 审批提权边界
 - **启用方式**：仅受用户级 `config.toml` 控制（`enable_sudo = true` 或规范化项目目录命中 `sudo_projects`，用 `ghosthand config path|open` 查看/编辑）。ghosthand 不提供开启提权的参数、环境变量开关或项目配置项；`config.toml` 位置遵循启动 Daemon 时的 `APPDATA`（POSIX 为 `XDG_CONFIG_HOME`），不能防御同一用户下的恶意程序，每次提权仍需桌面审批。
 - **调用与审批**：`ghosthand sudo [--cwd DIR] [--timeout SEC] -- /abs/path/to/bin [args...]`，首参必须为绝对路径。SSH 与 WSL 非 root 用户走 `/usr/bin/sudo -k -S` 需输入密码；WSL `uid=0`（含默认 `root` 或显式 `WSL_USER=root`）仍弹 Windows 审批窗但为**无密码点击确认**。文本模式下弹窗期间向 `stderr` 输出 `[ghosthand] waiting for Windows sudo approval (timeout 120s)...` 与 `[ghosthand] sudo approved; running remote command...`；`--json` 模式下不输出进度提示（成功时 `stderr` 为空）。
+- **运行心跳**：输出在命令结束后才返回；文本模式下放行 5 秒后起，按翻倍间隔（最长 30 秒）向 `stderr` 输出 `[ghosthand] sudo running 35s, 12.3 KiB output; last: ...`，`--json` 模式没有。`last` 为脱敏后的最近一条完整行，可能滞后一两行；命令自身缓冲输出时会显示 `no output yet`/`no output for 22s`，不等于卡死，勿据此中断或重复提权。
 - **审批窗口**：Windows 原生对话框，在一个可滚动视图中显示目标、`cwd` 与全部参数，控制字符、双向控制符与零宽字符以转义形式显示。需输密码时，回车批准，但焦点在 Cancel 上时回车为取消；无密码确认时默认焦点在 Cancel，且回车不能批准，必须点击。非 Windows 或无交互桌面时报 `APPROVAL_UNAVAILABLE`。
 
 ### Daemon、初始化与托管 Skill 维护

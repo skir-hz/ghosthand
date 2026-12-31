@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/skir-hz/ghosthand/internal/events"
 )
@@ -17,7 +19,42 @@ func (a *app) printSudoEvent(event map[string]any) {
 		}
 	case events.SudoApproved:
 		a.eprintf("[ghosthand] sudo approved; running remote command...\n")
+	case events.SudoProgress:
+		a.eprintf("[ghosthand] sudo running%s\n", sudoProgress(event))
 	}
+}
+
+// sudoIdleMS is how long a command must have been silent for a heartbeat to mention it.
+const sudoIdleMS = 10_000
+
+// sudoProgress describes a sudo_progress event in one line. It leaves out what is missing or malformed.
+func sudoProgress(event map[string]any) string {
+	line := ""
+	if elapsed, ok := intOf(event["elapsed_ms"]); ok && elapsed >= 0 {
+		line = " " + wholeSeconds(elapsed)
+	}
+	size, sized := intOf(event["output_bytes"])
+	if sized && size == 0 {
+		return line + ", no output yet"
+	}
+	if sized && size > 0 {
+		line += ", " + sizePart(size, 0) + " output"
+	}
+	if idle, ok := intOf(event["idle_ms"]); ok && idle >= sudoIdleMS {
+		line += ", no output for " + wholeSeconds(idle)
+	}
+	if last, _ := event["last_line"].(string); last != "" {
+		line += "; last: " + sanitize(last)
+	}
+	return line
+}
+
+// wholeSeconds is formatDuration without fractions, which would only be noise in a heartbeat.
+func wholeSeconds(ms int64) string {
+	if ms < 60_000 {
+		return fmt.Sprintf("%ds", ms/1000)
+	}
+	return formatDuration(json.Number(strconv.FormatInt(ms, 10)))
 }
 
 const (

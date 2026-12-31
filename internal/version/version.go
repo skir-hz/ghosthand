@@ -6,7 +6,7 @@ import "runtime/debug"
 // Version is the semantic version of ghosthand (0.x.y during 0.x evolution). Version, Commit, and
 // BuildDate are variables only so that release builds can set them at link time via -ldflags -X.
 var (
-	Version   = "0.10.3"
+	Version   = "0.10.4"
 	Commit    = ""
 	BuildDate = ""
 )
