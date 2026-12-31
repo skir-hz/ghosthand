@@ -178,7 +178,7 @@ Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `
 
 ### Background Jobs
 
-- Requirements: `job start` requires remote Python 3.9+ and reads `/proc` directly without depending on `procps`; a missing or older Python reports `JOB_UNAVAILABLE`.
+- Requirements: `job start` requires remote Python 3.8+ and reads `/proc` directly without depending on `procps`; a missing or older Python reports `JOB_UNAVAILABLE`.
 - Records & logs: stored remotely under `~/.ghosthand-jobs/` (`0700` directories, `0600` files), retaining the first 256 KiB of merged output. The remote copy is raw output, redacted only when returned, so never let background jobs print secrets.
 - Viewing logs: `job status` pages with `--offset`/`--length` or shows only the end with `--tail-lines` (mutually exclusive); `--tail-lines` returns at most `min(SSH_MAX_OUTPUT_CHARS, 16000)` characters per call.
 - Cleanup: `job prune` keeps the newest 20 finished records by default and never deletes running jobs.
@@ -190,7 +190,7 @@ Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `
 - Local host: Windows, Linux, or macOS; no runtime to install. `sudo` approval requires an interactive Windows desktop.
 - Target Linux (SSH or WSL): POSIX shell, `/proc` (or `ps`), `awk`, `sleep`, and an isolated process-group launcher (util-linux `setsid --wait`, `python3`, or plain/BusyBox `setsid`).
 - Search: `rg`, `git`, or `grep`; `.gitignore` filtering and `-g`/`--glob` require `rg` or `git`.
-- Background jobs and WSL mode: Python 3.9+ on the target Linux.
+- Background jobs and WSL mode: Python 3.8+ on the target Linux. If `python3` is missing or older, an installed `python3.8` to `python3.14` in `PATH` (in WSL mode, the standard system directories) is used automatically.
 
 ### Manual Installation & Building from Source
 

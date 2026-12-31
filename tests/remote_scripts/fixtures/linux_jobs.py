@@ -18,7 +18,7 @@ def exercise(home: Path, source: str) -> None:
     project = home / "workspace with spaces"
     project.mkdir()
     job_id = uuid4().hex
-    helper = "python3 -I -c " + shlex.quote(source)
+    helper = "umask 027 && python3 -I -c " + shlex.quote(source)
 
     launcher = ["/bin/sh", "-c"]
     if sshd := shutil.which("sshd"):
@@ -98,13 +98,14 @@ def exercise(home: Path, source: str) -> None:
     assert not (home / ".ghosthand-jobs").exists()
     first = call(
         "start",
-        command="cat; pwd; grep -qa GHOSTHAND_COMMAND /proc/$$/cmdline && ! grep -qa 'seq 120' /proc/$$/cmdline"
+        command="cat; umask; pwd; grep -qa GHOSTHAND_COMMAND /proc/$$/cmdline && ! grep -qa 'seq 120' /proc/$$/cmdline"
         ' && [ "${GHOSTHAND_COMMAND-unset}" = unset ] && echo started;'
         " for i in $(seq 120); do [ -f done ] && break; sleep .05; done; exit 17",
     )
     assert first["state"] == "running"
     log = Path(call("status")["log_path"])
-    assert log.read_text() == f"{project}\nstarted\n"
+    # The job gets the umask of the login, while its files stay private.
+    assert log.read_text() == f"0027\n{project}\nstarted\n"
     for item in [
         log,
         log.parent / "state",

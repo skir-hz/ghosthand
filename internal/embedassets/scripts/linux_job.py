@@ -173,15 +173,19 @@ def supervise(
             os.dup2(null.fileno(), fd)
     started = time.monotonic()
     with (directory / "log").open("xb", buffering=0) as log:
-        child = subprocess.Popen(
-            # As an argument, the command would be visible to a "pkill -f" that it runs itself.
-            [_job_shell(), "-c", 'eval "unset GHOSTHAND_COMMAND;$GHOSTHAND_COMMAND"'],
-            env={**os.environ, "GHOSTHAND_COMMAND": command},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-            umask=job_umask,
-        )
+        # Popen has no umask argument before Python 3.9. This process has no other threads.
+        private_umask = os.umask(job_umask)
+        try:
+            child = subprocess.Popen(
+                # As an argument, the command would be visible to a "pkill -f" that it runs itself.
+                [_job_shell(), "-c", 'eval "unset GHOSTHAND_COMMAND;$GHOSTHAND_COMMAND"'],
+                env={**os.environ, "GHOSTHAND_COMMAND": command},
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        finally:
+            os.umask(private_umask)
         assert child.stdout is not None
         pipe = child.stdout.fileno()
         os.set_blocking(pipe, False)
@@ -480,7 +484,8 @@ def main() -> None:
             allowed_roots = (
                 cwd_roots if cwd_roots is not None else [request["root"]]
             )
-            if not any(actual_cwd.is_relative_to(allowed) for allowed in allowed_roots):
+            parents = (actual_cwd, *actual_cwd.parents)
+            if not any(Path(allowed) in parents for allowed in allowed_roots):
                 raise ValueError("cwd moved outside allowed roots")
         directory.mkdir()
         reader, writer = os.pipe()

@@ -429,9 +429,9 @@ func runJobHelper(ctx context.Context, conn backend.Connection, request map[stri
 		switch {
 		case status == nil:
 		case *status == 127 && bytes.Contains(done.Stderr, []byte("GH_JOB_ERR=NO_PYTHON3")):
-			message = "Remote background jobs require python3 (3.9+), which was not found on the remote host"
+			message = "Remote background jobs require python3 (3.8+), which was not found on the remote host"
 		case *status == 126 && bytes.Contains(done.Stderr, []byte("GH_JOB_ERR=OLD_PYTHON3")):
-			message = "Remote background jobs require Python 3.9 or newer on the remote host"
+			message = "Remote background jobs require Python 3.8 or newer on the remote host"
 		}
 		return errs.New(errs.JobUnavailable, message)
 	}

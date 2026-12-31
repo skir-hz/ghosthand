@@ -93,7 +93,6 @@ func TestGoldenJobLogPageEnds(t *testing.T) {
 func TestGoldenJobHelperCommand(t *testing.T) {
 	var cases struct {
 		Job []struct {
-			Command string
 			Request map[string]any
 			Stdin   string `json:"stdin_request"`
 		}
@@ -101,6 +100,10 @@ func TestGoldenJobHelperCommand(t *testing.T) {
 	loadGolden(t, "remote_commands.json", &cases)
 	if len(cases.Job) == 0 {
 		t.Fatal("no cases")
+	}
+	// Changed since the baseline as well.
+	if got, want := jobHelperCommand(), "/bin/sh -c '"+embedassets.MustScript("job_bootstrap.sh")+"'"; got != want {
+		t.Errorf("got command %q, want %q", got, want)
 	}
 	for _, tc := range cases.Job {
 		var want bytes.Buffer
@@ -112,9 +115,6 @@ func TestGoldenJobHelperCommand(t *testing.T) {
 		got, err := jobHelperInput(tc.Request)
 		if err != nil || !bytes.Equal(got, want.Bytes()) {
 			t.Errorf("%v: input ends with %q, want %q", err, got[max(0, len(got)-200):], want.Bytes()[max(0, want.Len()-200):])
-		}
-		if jobHelperCommand() != tc.Command {
-			t.Errorf("got command %q", jobHelperCommand())
 		}
 	}
 	got, err := jobHelperInput(map[string]any{"command": "echo 中😀 <&>\u2028\x7f"})
@@ -492,8 +492,8 @@ func TestJobHelperFailures(t *testing.T) {
 		status         int
 		code, message  string
 	}{
-		"no python":     {"", "GH_JOB_ERR=NO_PYTHON3\n", 127, errs.JobUnavailable, "Remote background jobs require python3 (3.9+), which was not found on the remote host"},
-		"old python":    {"", "GH_JOB_ERR=OLD_PYTHON3\n", 126, errs.JobUnavailable, "Remote background jobs require Python 3.9 or newer on the remote host"},
+		"no python":     {"", "GH_JOB_ERR=NO_PYTHON3\n", 127, errs.JobUnavailable, "Remote background jobs require python3 (3.8+), which was not found on the remote host"},
+		"old python":    {"", "GH_JOB_ERR=OLD_PYTHON3\n", 126, errs.JobUnavailable, "Remote background jobs require Python 3.8 or newer on the remote host"},
 		"other status":  {"{}", "GH_JOB_ERR=NO_PYTHON3\n", 1, errs.JobUnavailable, "Job helper failed; check status before retrying"},
 		"no status":     {"{}", "", sshtest.NoStatus, errs.JobUnavailable, "Job helper failed; check status before retrying"},
 		"no JSON":       {"Welcome\n{}", "", 0, errs.JobUnavailable, "Invalid job helper response"},

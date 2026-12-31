@@ -24,7 +24,7 @@ CLI、Daemon 与审批窗口是同一个可执行文件，Linux 端辅助脚本�
 
 ## 安装
 
-本机支持 Windows、Linux 与 macOS。目标 Linux 只需常见的 POSIX 工具，后台任务与 WSL 模式另需 Python 3.9+，详见[环境要求](docs/reference.zh-CN.md#环境要求)。
+本机支持 Windows、Linux 与 macOS。目标 Linux 只需常见的 POSIX 工具，后台任务与 WSL 模式另需 Python 3.8+，详见[环境要求](docs/reference.zh-CN.md#环境要求)。
 
 ```powershell
 irm https://raw.githubusercontent.com/skir-hz/ghosthand/main/scripts/install.ps1 | iex   # Windows PowerShell 5.1 或 7

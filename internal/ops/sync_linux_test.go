@@ -22,8 +22,8 @@ import (
 // the project root. Commands get the environment variables env in addition.
 func newLinuxRemote(t *testing.T, env ...string) (*remote, string) {
 	t.Helper()
-	if exec.Command("python3", "-c", "import sys; sys.exit(sys.version_info < (3, 9))").Run() != nil {
-		t.Skip("python3 (3.9+) is not installed")
+	if exec.Command("python3", "-c", "import sys; sys.exit(sys.version_info < (3, 8))").Run() != nil {
+		t.Skip("python3 (3.8+) is not installed")
 	}
 	root := localDir(t, nil)
 	r := newRemote(t, func(s *config.Settings) { s.Root = root })

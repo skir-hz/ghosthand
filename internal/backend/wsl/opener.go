@@ -260,7 +260,7 @@ func classifyExit(code int, explicitUser bool, stdout, stderr []byte) error {
 	case code == 127:
 		return failed("WSL distribution does not have python3 installed")
 	case code == 126:
-		return failed("WSL distribution requires Python 3.9 or newer")
+		return failed("WSL distribution requires Python 3.8 or newer")
 	case contains(text, "WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED", "HCS_E_", "Wsl/Service/"):
 		return failed("WSL service or optional component is unavailable")
 	case code < 0 || code > 255:

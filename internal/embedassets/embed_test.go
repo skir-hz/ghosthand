@@ -314,7 +314,7 @@ func TestGoldenFiles(t *testing.T) {
 }
 
 // changedScripts have been changed on purpose since the Python baseline.
-var changedScripts = []string{"linux_job.py"}
+var changedScripts = []string{"job_bootstrap.sh", "linux_job.py", "linux_sync.py", "wsl_fs.py", "wsl_fs_bootstrap.sh"}
 
 func TestScriptsMatchPythonBaseline(t *testing.T) {
 	scripts := embeddedFiles(t, Scripts)

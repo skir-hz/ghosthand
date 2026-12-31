@@ -8,7 +8,7 @@ import "embed"
 //go:embed all:templates
 var Templates embed.FS
 
-// Scripts embeds the zero-deploy remote scripts: Python 3.9+ helpers, POSIX sh snippets, and awk filters.
+// Scripts embeds the zero-deploy remote scripts: Python 3.8+ helpers, POSIX sh snippets, and awk filters.
 //
 // Files are byte-exact copies of the Python baseline. Several sh snippets end with a significant space
 // because callers concatenate them, so never reformat them or append a trailing newline.

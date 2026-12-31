@@ -24,7 +24,7 @@ The CLI, the daemon, and the approval dialog are the same executable. Helper scr
 
 ## Installation
 
-The local host can run Windows, Linux, or macOS. The target Linux only needs common POSIX tools, plus Python 3.9+ for background jobs and WSL mode; see [Requirements](docs/reference.md#requirements).
+The local host can run Windows, Linux, or macOS. The target Linux only needs common POSIX tools, plus Python 3.8+ for background jobs and WSL mode; see [Requirements](docs/reference.md#requirements).
 
 ```powershell
 irm https://raw.githubusercontent.com/skir-hz/ghosthand/main/scripts/install.ps1 | iex   # Windows PowerShell 5.1 or 7
