@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -22,6 +23,12 @@ import (
 
 const (
 	jobHelperTimeout = 15 * time.Second
+	// jobQueryTimeout is for status and list. On a busy target, starting the helper alone can take longer
+	// than jobHelperTimeout, and waiting longer for an operation that only reads does no harm.
+	jobQueryTimeout = 30 * time.Second
+	// jobQueryRecovery must not claim that a job is alive: a query that timed out tells nothing about it.
+	jobQueryRecovery = "The target did not respond in time, possibly because it is under heavy load. This does not mean that a job failed: " +
+		"jobs run independently of this query, which is read-only and can safely be retried later."
 	// jobLogLimit is how much of a job log is available, in bytes. linux_job.py stores one byte more, which
 	// tells that the output was longer.
 	jobLogLimit      = 256 * 1024
@@ -142,7 +149,7 @@ func (p *Project) JobStart(ctx context.Context, command, cwd string) (result *Jo
 			request["cwd_roots"] = append([]string{s.Root()}, writable...)
 		}
 		var state JobState
-		if err := runJobHelper(ctx, s.Conn(), request, &state); err != nil {
+		if err := runJobHelper(ctx, s.Conn(), jobHelperTimeout, request, &state); err != nil {
 			return err
 		}
 		result = &JobResult{env.requestID, env.target, dir, jobID, state}
@@ -163,7 +170,7 @@ func (p *Project) JobKill(ctx context.Context, jobID string) (result *JobResult,
 	}
 	err = p.once(ctx, env, func(s backend.Session) error {
 		var state JobState
-		if err := runJobHelper(ctx, s.Conn(), map[string]any{"action": "kill", "job_id": jobID, "root": s.Root()}, &state); err != nil {
+		if err := runJobHelper(ctx, s.Conn(), jobHelperTimeout, map[string]any{"action": "kill", "job_id": jobID, "root": s.Root()}, &state); err != nil {
 			return err
 		}
 		result = &JobResult{RequestID: env.requestID, Target: env.target, JobID: jobID, JobState: state}
@@ -186,7 +193,7 @@ func checkJobID(jobID string) error {
 // becomes available once it is complete.
 func (p *Project) JobStatus(ctx context.Context, req JobStatusRequest) (result *JobStatusResult, err error) {
 	env := p.newSubject("job_id", req.JobID)
-	defer p.explain(env, &err)
+	defer p.explainJobQuery(env, &err)
 	if err := checkJobID(req.JobID); err != nil {
 		return nil, err
 	}
@@ -206,7 +213,7 @@ func (p *Project) JobStatus(ctx context.Context, req JobStatusRequest) (result *
 			LogPath string `json:"log_path"`
 			LogSize int64  `json:"log_size"`
 		}
-		if err := runJobHelper(ctx, s.Conn(), map[string]any{"action": "status", "job_id": req.JobID, "root": s.Root()}, &reply); err != nil {
+		if err := runJobHelper(ctx, s.Conn(), jobQueryTimeout, map[string]any{"action": "status", "job_id": req.JobID, "root": s.Root()}, &reply); err != nil {
 			return err
 		}
 		raw, err := p.readJobLog(ctx, s.FS(), reply.LogPath, reply.LogSize)
@@ -242,6 +249,15 @@ func (p *Project) JobStatus(ctx context.Context, req JobStatusRequest) (result *
 		return nil, err
 	}
 	return result, nil
+}
+
+// explainJobQuery is explain for the operations that only read. It must not be used for others, because
+// it says that a retry is safe.
+func (p *Project) explainJobQuery(env envelope, err *error) {
+	p.explain(env, err)
+	if public, ok := errs.As(*err); ok && public.ErrorCode == errs.Timeout && !errors.Is(*err, context.Canceled) {
+		public.Details["recovery"] = jobQueryRecovery
+	}
 }
 
 // readJobLog returns the start of a log, up to one byte more than jobLogLimit. Only what is not known from
@@ -320,7 +336,7 @@ func alignLogPageEnd(content []rune, offset, rawEnd int) int {
 // JobList lists the jobs of the project. state is "all", "running", or "finished".
 func (p *Project) JobList(ctx context.Context, maxResults int, state string) (result *JobListResult, err error) {
 	env := p.newSubject("cwd", ".")
-	defer p.explain(env, &err)
+	defer p.explainJobQuery(env, &err)
 	if maxResults < 1 || maxResults > maxJobResults || !slices.Contains([]string{"all", "running", "finished"}, state) {
 		return nil, invalidArgument("Expected 1 <= max_results <= 500 and state in ('all', 'running', 'finished')")
 	}
@@ -328,7 +344,7 @@ func (p *Project) JobList(ctx context.Context, maxResults int, state string) (re
 		env.ids["cwd"] = s.Root()
 		out := &JobListResult{RequestID: env.requestID, Target: env.target, CWD: s.Root()}
 		request := map[string]any{"action": "list", "root": s.Root(), "max_results": maxResults, "state": state}
-		if err := runJobHelper(ctx, s.Conn(), request, out); err != nil {
+		if err := runJobHelper(ctx, s.Conn(), jobQueryTimeout, request, out); err != nil {
 			return err
 		}
 		out.Jobs = append([]JobInfo{}, out.Jobs...) // An absent list has to be [] in JSON.
@@ -367,7 +383,7 @@ func (p *Project) JobPrune(ctx context.Context, req JobPruneRequest) (result *Jo
 		request := map[string]any{
 			"action": "prune", "root": s.Root(), "keep": req.Keep, "older_than_days": req.OlderThanDays, "prune_all": req.All,
 		}
-		if err := runJobHelper(ctx, s.Conn(), request, out); err != nil {
+		if err := runJobHelper(ctx, s.Conn(), jobHelperTimeout, request, out); err != nil {
 			return err
 		}
 		out.PrunedJobIDs = append([]string{}, out.PrunedJobIDs...) // An absent list has to be [] in JSON.
@@ -413,12 +429,12 @@ func escapeNonASCII(data []byte) string {
 }
 
 // runJobHelper runs linux_job.py on the target and decodes its answer into reply.
-func runJobHelper(ctx context.Context, conn backend.Connection, request map[string]any, reply any) error {
+func runJobHelper(ctx context.Context, conn backend.Connection, timeout time.Duration, request map[string]any, reply any) error {
 	input, err := jobHelperInput(request)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, jobHelperTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	done, err := conn.Run(ctx, jobHelperCommand(), input)
 	if err != nil {

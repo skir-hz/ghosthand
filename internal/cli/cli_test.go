@@ -371,6 +371,25 @@ func TestJSONKeepsHTMLCharactersVerbatim(t *testing.T) {
 	}
 }
 
+func TestJobTimeoutRecovery(t *testing.T) {
+	const failure = `{"error_code": "TIMEOUT", "message": "WSL operation timed out", "details": {"job_id": "` + job + `", "target": "wsl:a@b", "recovery": "Try again later."}}`
+	for _, args := range [][]string{{"job", "status", job}, {"job", "list"}} {
+		root := t.TempDir()
+		startFakeDaemon(t, filepath.Join(root, "state"), run1(args...).fails("", failure))
+		got := execute(t, root, isolatedEnv(root), "", goCLI, args...)
+		if got.exit != exitFailure || got.stdout != "" || got.stderr != "ERROR [TIMEOUT]: WSL operation timed out\n[target=wsl:a@b]\nRecovery: Try again later.\n" {
+			t.Errorf("%q: %+v", args, got)
+		}
+		got = execute(t, root, isolatedEnv(root), "", goCLI, append(args, "--json")...)
+		var public struct {
+			Details map[string]any
+		}
+		if err := json.Unmarshal([]byte(got.stderr), &public); err != nil || got.exit != exitFailure || public.Details["recovery"] != "Try again later." {
+			t.Errorf("%q --json: %v, %+v", args, err, got)
+		}
+	}
+}
+
 // TestReadWindowHint covers reads that the default line window ends, as opposed to the character limit.
 func TestReadWindowHint(t *testing.T) {
 	const complete, truncated = false, true

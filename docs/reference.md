@@ -181,6 +181,7 @@ Setting `SSH_HOST_ALIAS=<alias>` instead of `SSH_HOST` reads the trusted local `
 - Requirements: `job start` requires remote Python 3.8+ and reads `/proc` directly without depending on `procps`; a missing or older Python reports `JOB_UNAVAILABLE`.
 - Records & logs: stored remotely under `~/.ghosthand-jobs/` (`0700` directories, `0600` files), retaining the first 256 KiB of merged output. The remote copy is raw output, redacted only when returned, so never let background jobs print secrets.
 - Viewing logs: `job status` pages with `--offset`/`--length` or shows only the end with `--tail-lines` (mutually exclusive); `--tail-lines` returns at most `min(SSH_MAX_OUTPUT_CHARS, 16000)` characters per call.
+- Slow targets: `job status` and `job list` wait up to 30 seconds for the remote helper, the other `job` actions 15 seconds. If a query ends in `TIMEOUT`, the error carries a `recovery` hint (a `Recovery: ...` line in text mode, `details.recovery` with `--json`): the target may be under heavy load, this does not mean that the job failed, and the read-only query can safely be retried later. `job start`, `job kill`, and `job prune` give no such hint; check with `job status` or `job list` before repeating them.
 - Cleanup: `job prune` keeps the newest 20 finished records by default and never deletes running jobs.
 
 ## Local Daemon, Installation, Skills & Updates

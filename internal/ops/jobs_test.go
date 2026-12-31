@@ -15,9 +15,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
+	"github.com/skir-hz/ghosthand/internal/backend"
 	"github.com/skir-hz/ghosthand/internal/config"
 	"github.com/skir-hz/ghosthand/internal/embedassets"
 	"github.com/skir-hz/ghosthand/internal/errs"
@@ -518,6 +520,69 @@ func TestJobHelperFailures(t *testing.T) {
 		}
 	}
 }
+
+// TestJobTimeouts runs on a fake clock, so it does not wait.
+func TestJobTimeouts(t *testing.T) {
+	queries := map[string]bool{"status": true, "list": true}
+	hang := func(ctx context.Context, _ string) (backend.CompletedProcess, error) {
+		<-ctx.Done()
+		return backend.CompletedProcess{}, ctx.Err()
+	}
+	fail := func(err error) func(context.Context, string) (backend.CompletedProcess, error) {
+		return func(context.Context, string) (backend.CompletedProcess, error) {
+			return backend.CompletedProcess{}, err
+		}
+	}
+	for name, tc := range map[string]struct {
+		query, change time.Duration // Until the error.
+		openErr       error
+		run           func(context.Context, string) (backend.CompletedProcess, error)
+		code          string
+	}{
+		"helper":     {query: 30 * time.Second, change: 15 * time.Second, run: hang, code: errs.Timeout},
+		"backend":    {run: fail(backend.Wrap(backend.ErrTimeout, nil)), code: errs.Timeout},
+		"connecting": {openErr: backend.Wrap(backend.ErrTimeout, context.DeadlineExceeded), code: errs.Timeout},
+		"deadline":   {openErr: context.DeadlineExceeded, code: errs.Timeout},
+		"other":      {run: fail(backend.Wrap(backend.ErrIO, nil)), code: errs.IOError},
+		"lost":       {run: fail(backend.Wrap(backend.ErrConnectionLost, nil)), code: errs.ConnectionFailed},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			settings := &config.Settings{WSLDistro: "*", Root: "/srv/app", OutputLimit: 12_000, MaxConcurrentExec: 4}
+			sessions := backend.NewManager(resultOpener{wslFake{&fakeSession{run: tc.run}, backend.WSLInfo{}}, tc.openErr})
+			r := &remote{Project: NewProject(settings, sessions, false, t.TempDir())}
+			for action, call := range r.jobCalls() {
+				began := time.Now()
+				public, ok := errs.As(call(t.Context()))
+				if !ok || public.ErrorCode != tc.code {
+					t.Errorf("%s, %s: got %v, want %s", name, action, public, tc.code)
+					continue
+				}
+				if tc.code == errs.Timeout && public.Message != "WSL operation timed out" {
+					t.Errorf("%s, %s: message %q", name, action, public.Message)
+				}
+				want := tc.change
+				if queries[action] {
+					want = tc.query
+				}
+				if took := time.Since(began); took != want {
+					t.Errorf("%s, %s: failed after %v, want %v", name, action, took, want)
+				}
+				recovery, found := public.Details["recovery"]
+				if want := queries[action] && tc.code == errs.Timeout; found != want || want && recovery != jobQueryRecovery {
+					t.Errorf("%s, %s: recovery %v", name, action, recovery)
+				}
+			}
+		})
+	}
+}
+
+// resultOpener returns a fixed session or error.
+type resultOpener struct {
+	session backend.Session
+	err     error
+}
+
+func (o resultOpener) Open(context.Context) (backend.Session, error) { return o.session, o.err }
 
 // TestJobsAfterConnectionLoss checks that only operations without side effects are repeated.
 func TestJobsAfterConnectionLoss(t *testing.T) {

@@ -181,6 +181,7 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 - 运行条件：`job start` 要求远端 Python 3.8+，直接读 `/proc` 而不依赖 `procps`；缺失或版本过低报 `JOB_UNAVAILABLE`。
 - 记录与日志：存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`），保留前 256 KiB 合并日志。远端保存的是原始输出，仅在返回时脱敏，请勿让后台任务打印密钥。
 - 日志查看：`job status` 支持按 `--offset`/`--length` 分页，或用 `--tail-lines` 只看末尾（两种方式互斥）；`--tail-lines` 单次最多返回 `min(SSH_MAX_OUTPUT_CHARS, 16000)` 字符。
+- 目标响应慢：`job status` 与 `job list` 最多等待远端辅助脚本 30 秒，其余 `job` 动作为 15 秒。查询以 `TIMEOUT` 结束时，错误会附带 `recovery` 提示（文本模式为 `Recovery: ...` 行，`--json` 为 `details.recovery`）：目标可能负载过高，这不代表任务失败，且查询只读，可稍后安全重试。`job start`、`job kill`、`job prune` 超时没有该提示，重做前请先用 `job status` 或 `job list` 核查。
 - 清理：`job prune` 默认保留最新 20 条已结束记录，绝不删除运行中任务。
 
 ## 本地 Daemon、安装、Skill 与升级机制

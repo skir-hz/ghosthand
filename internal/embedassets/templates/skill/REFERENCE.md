@@ -100,6 +100,7 @@
   - 监控进程是远端 `python3`：`pkill python3`/`pkill -f python` 会杀掉它，任务变为 `lost` 而命令可能仍在运行，请用更具体的匹配或 PID。
   - **日志保密注意**：远端磁盘中保存的是**原始合并输出**，仅在 `job status`/`job list` 返回时执行脱敏——切勿让后台任务把口令、Token 或私钥打印到输出中。
   - `job status <id> --tail-lines 0` 仅不返回日志正文，仍统计 `available_chars`（便于轻量轮询状态与退出码）；`--tail-lines` 不可与显式 `--offset`/`--length` 混用。
+  - `job status`/`job list` 最多等待远端 30 秒（其余 `job` 动作 15 秒）；超时报 `TIMEOUT` 并附 `Recovery: ...`（`--json` 为 `details.recovery`），通常是目标负载过高，不代表任务失败，稍后重试该查询即可，不要因此重新 `job start`。
   - `job prune` 中 `--keep` 与 `--older-than-days` 同时传入时按 **OR（满足任一即删除）** 组合，`--all` 与前两者互斥；运行中任务绝不会被删除。WSL2 触发空闲休眠或 `wsl --shutdown` 后，运行中任务会变为 `lost`。
 
 ---
@@ -121,7 +122,7 @@
 - **典型错误处置**：
   - `SHA256_CONFLICT` / `TARGET_EXISTS`：重新 `read`/`stat` 核对远端最新内容与哈希后再操作。
   - `PATCH_MATCH_FAILED`：核对报错中的命中次数与 `eol=crlf`/`mixed` 提示，必要时扩大上下文或改用 JSON / `--old-b64`/`--new-b64`。
-  - `TIMEOUT` / 断线 / `process_state=unknown|still_running`：先用 `stat`/`read`/`ls`/`exec` 只读核查远端状态，**切勿自动重试变更型操作**。
+  - `TIMEOUT` / 断线 / `process_state=unknown|still_running`：先用 `stat`/`read`/`ls`/`exec` 只读核查远端状态，**切勿自动重试变更型操作**；`job status`/`job list` 本身只读，超时后可稍后直接重试。
 
 ---
 
