@@ -178,7 +178,7 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 
 ### 后台任务
 
-- 运行条件：`job start` 要求远端 Python 3.9+，直接读 `/proc` 而不依赖 `procps`；缺失或版本过低报 `JOB_UNAVAILABLE`。
+- 运行条件：`job start` 要求远端 Python 3.8+，直接读 `/proc` 而不依赖 `procps`；缺失或版本过低报 `JOB_UNAVAILABLE`。
 - 记录与日志：存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`），保留前 256 KiB 合并日志。远端保存的是原始输出，仅在返回时脱敏，请勿让后台任务打印密钥。
 - 日志查看：`job status` 支持按 `--offset`/`--length` 分页，或用 `--tail-lines` 只看末尾（两种方式互斥）；`--tail-lines` 单次最多返回 `min(SSH_MAX_OUTPUT_CHARS, 16000)` 字符。
 - 清理：`job prune` 默认保留最新 20 条已结束记录，绝不删除运行中任务。
@@ -190,7 +190,7 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 - 本机：Windows、Linux 或 macOS，无需安装运行时；`sudo` 审批需要交互式 Windows 桌面。
 - 目标 Linux（SSH 或 WSL）：POSIX shell、`/proc`（或 `ps`）、`awk`、`sleep`，以及独立进程组启动工具（util-linux `setsid --wait`、`python3` 或 BusyBox `setsid` 三选一）。
 - 搜索：需要 `rg`、`git` 或 `grep`，其中 `-g`/`--glob` 与 `.gitignore` 规则需 `rg` 或 `git`。
-- 后台任务与 WSL 模式：目标 Linux 需装有 Python 3.9+。
+- 后台任务与 WSL 模式：目标 Linux 需装有 Python 3.8+。`python3` 缺失或版本过低时，自动改用 `PATH`（WSL 模式为标准系统目录）中已安装的 `python3.8` 至 `python3.14`。
 
 ### 手动安装与源码构建
 

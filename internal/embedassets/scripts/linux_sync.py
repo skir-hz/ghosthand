@@ -1,4 +1,4 @@
-"""Standalone Python 3.9+ streaming receiver executed on remote Linux SSH hosts for `ghosthand sync`.
+"""Standalone Python 3.8+ streaming receiver executed on remote Linux SSH hosts for `ghosthand sync`.
 
 Invoked via compressed Base64 source over `ssh exec` (matching the standalone helper pattern of
 `linux_job.py` and `wsl_fs.py`):

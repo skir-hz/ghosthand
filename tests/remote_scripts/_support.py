@@ -1,4 +1,4 @@
-"""Shared helpers for the remote helper-script tests (Python 3.9+ stdlib only)."""
+"""Shared helpers for the remote helper-script tests (Python 3.8+ stdlib only)."""
 
 from __future__ import annotations
 

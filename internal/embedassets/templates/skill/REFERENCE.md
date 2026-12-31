@@ -96,7 +96,7 @@
   - `ghosthand output <id> [--stream stderr] --omitted-only [--offset N] [--length 8000]` 仅分页读取中间省略段（按行边界对齐）。
   - Daemon 模式下按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离落盘于 `state_dir()/outputs/<project_hash>/<output_id>.json`（原子 `0600` 写入、8 条 FIFO、1 小时 TTL；缓存目录是符号链接或 Windows 重解析点时不落盘，仅驻留 Daemon 内存），跨 Daemon 重启、`daemon reload` 或 Windows Job Object 终止仍可读，且无 Daemon 运行时在当前进程直接读取本地磁盘缓存。
 - **后台任务（`job`）**：
-  - 依赖远端 Python 3.9+（直接扫描 `/proc` 监控进程组，不依赖 `procps`；缺 `python3` 或版本 `< 3.9` 时报精确 `JOB_UNAVAILABLE`），状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
+  - 依赖远端 Python 3.8+（直接扫描 `/proc` 监控进程组，不依赖 `procps`；`python3` 缺失或过旧时自动查找 `python3.8` 至 `python3.14`，均不可用时报精确 `JOB_UNAVAILABLE`），状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
   - 监控进程是远端 `python3`：`pkill python3`/`pkill -f python` 会杀掉它，任务变为 `lost` 而命令可能仍在运行，请用更具体的匹配或 PID。
   - **日志保密注意**：远端磁盘中保存的是**原始合并输出**，仅在 `job status`/`job list` 返回时执行脱敏——切勿让后台任务把口令、Token 或私钥打印到输出中。
   - `job status <id> --tail-lines 0` 仅不返回日志正文，仍统计 `available_chars`（便于轻量轮询状态与退出码）；`--tail-lines` 不可与显式 `--offset`/`--length` 混用。

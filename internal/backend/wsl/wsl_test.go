@@ -26,6 +26,7 @@ import (
 
 	"github.com/skir-hz/ghosthand/internal/backend"
 	"github.com/skir-hz/ghosthand/internal/config"
+	"github.com/skir-hz/ghosthand/internal/embedassets"
 	"github.com/skir-hz/ghosthand/internal/errs"
 	"github.com/skir-hz/ghosthand/internal/wsltest"
 )
@@ -139,11 +140,11 @@ func helper(mode string, args ...string) *exec.Cmd {
 func findPython(t *testing.T) string {
 	t.Helper()
 	for _, name := range []string{"python3", "python", "py"} {
-		if exec.Command(name, "-c", "import sys; sys.exit(sys.version_info < (3, 9))").Run() == nil {
+		if exec.Command(name, "-c", "import sys; sys.exit(sys.version_info < (3, 8))").Run() == nil {
 			return name
 		}
 	}
-	t.Skip("needs Python 3.9 or newer to run wsl_fs.py")
+	t.Skip("needs Python 3.8 or newer to run wsl_fs.py")
 	return ""
 }
 
@@ -597,7 +598,7 @@ func TestLaunchDiagnostics(t *testing.T) {
 		"no default":     {1, "Wsl/WSL_E_DEFAULT_DISTRO_NOT_FOUND", "", "", errs.ConfigInvalid, "No default WSL"},
 		"unknown user":   {1, "", "getpwnam(nobody2) failed", "nobody2", errs.ConfigInvalid, "user not found"},
 		"no python":      {127, "", "", "", errs.ConnectionFailed, "python3"},
-		"old python":     {126, "", "", "", errs.ConnectionFailed, "3.9"},
+		"old python":     {126, "", "", "", errs.ConnectionFailed, "3.8"},
 		"service down":   {1, "Wsl/Service/0x80040326", "", "", errs.ConnectionFailed, "service"},
 		"no component":   {1, "Wsl/WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED", "", "", errs.ConnectionFailed, "optional component"},
 		"no hypervisor":  {1, "Wsl/HCS_E_HYPERV_NOT_INSTALLED", "", "", errs.ConnectionFailed, "optional component"},
@@ -812,6 +813,7 @@ func TestGoldenCommandLines(t *testing.T) {
 			_, err = conn.Run(t.Context(), tc.Command, nil)
 		case "open_session":
 			_, err = NewOpener(cfg, WithLauncher(launch)).Open(t.Context())
+			tc.Args[len(tc.Args)-1] = embedassets.MustScript("wsl_fs_bootstrap.sh") // Changed since the baseline.
 		default:
 			t.Fatalf("unknown kind %q", tc.Kind)
 		}

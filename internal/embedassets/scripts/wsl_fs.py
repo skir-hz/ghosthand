@@ -1,4 +1,4 @@
-"""Standalone Python 3.9+ persistent file agent executed inside WSL over stdio."""
+"""Standalone Python 3.8+ persistent file agent executed inside WSL over stdio."""
 
 from __future__ import annotations
 

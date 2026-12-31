@@ -48,8 +48,8 @@ func (o jobSessionOpener) Open(context.Context) (backend.Session, error) { retur
 
 // TestLinuxJobLifecycle runs the real job helper on this machine.
 func TestLinuxJobLifecycle(t *testing.T) {
-	if exec.Command("python3", "-c", "import sys; sys.exit(sys.version_info < (3, 9))").Run() != nil {
-		t.Skip("python3 (3.9+) is not installed")
+	if exec.Command("python3", "-c", "import sys; sys.exit(sys.version_info < (3, 8))").Run() != nil {
+		t.Skip("python3 (3.8+) is not installed")
 	}
 	t.Setenv("HOME", t.TempDir())
 	base := localProject(t, os.Getenv("PATH"), map[string]string{"子/x": ""})
