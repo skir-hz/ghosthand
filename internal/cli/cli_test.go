@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -365,6 +367,96 @@ func TestJSONKeepsHTMLCharactersVerbatim(t *testing.T) {
 		}
 		if !strings.Contains(output, "<a> & ") || strings.Contains(output, `\u00`) || !json.Valid([]byte(output)) || other != "" {
 			t.Errorf("%q: %+v", c.args, got)
+		}
+	}
+}
+
+// TestReadWindowHint covers reads that the default line window ends, as opposed to the character limit.
+func TestReadWindowHint(t *testing.T) {
+	const complete, truncated = false, true
+	fields := func(content string, start, end, total int, truncated bool) string {
+		return fmt.Sprintf(`"path": "/srv/a.txt", "content": %q, "start_line": %d, "end_line": %d, "total_lines": %d, "sha256": "x",
+			"eol": "lf", "content_truncated": %t`, content, start, end, total, truncated)
+	}
+	single := func(content string, start, end, total int, truncated bool) string {
+		return "{" + fields(content, start, end, total, truncated) + `, "max_chars": 50000}`
+	}
+	file := func(name, content string, start, end, total int, truncated bool) string {
+		return fmt.Sprintf(`{"ok": true, "requested_path": %q, "budget_exhausted": %t, %s}`, name, truncated, fields(content, start, end, total, truncated))
+	}
+	batch := func(files ...string) string {
+		return `{"files": [` + strings.Join(files, ", ") + `], "failed": 0, "max_chars": 50000}`
+	}
+	lines := strings.Repeat("x\n", 200)
+	numbered := ""
+	for i := range 200 {
+		numbered += fmt.Sprintf("%3d | x\n", i+1)
+	}
+	header := func(label string, total int) string {
+		return fmt.Sprintf("# path=/srv/a.txt lines=%s total_lines=%d sha256=x\n", label, total)
+	}
+	twoFiles := batch(file("a.txt", lines, 1, 200, 466, complete), file("b c.txt", lines, 1, 200, 300, complete))
+	run := func(t *testing.T, c parityCase) string {
+		t.Helper()
+		root := t.TempDir()
+		startFakeDaemon(t, filepath.Join(root, "state"), c)
+		got := execute(t, root, isolatedEnv(root), "", goCLI, c.args...)
+		if got.exit != exitOK || got.stderr != "" {
+			t.Errorf("%s: exit %d, stderr %q", c.name(), got.exit, got.stderr)
+		}
+		return got.stdout
+	}
+	for _, c := range []struct {
+		parityCase
+		want string
+	}{
+		{run1("read", "a.txt").reply("default window", single(lines, 1, 200, 466, complete)),
+			header("1-200", 466) + lines + "[default 200-line window; widen with --end-line 466 or continue with --start-line 201]\n"},
+		{run1("read", "a.txt", "--start-line", "201").reply("later window", single(lines, 201, 400, 466, complete)),
+			header("201-400", 466) + lines + "[default 200-line window; widen with --end-line 466 or continue with --start-line 401]\n"},
+		{run1("read", "a.txt", "-n", "--max-chars", "50000").reply("numbered", single(lines, 1, 200, 466, complete)),
+			header("1-200", 466) + numbered + "[default 200-line window; widen with --end-line 466 or continue with --start-line 201]\n"},
+		{run1("read", "a.txt", "b c.txt", "-n").reply("batch", twoFiles),
+			header("1-200", 466) + numbered +
+				"[default 200-line window; widen the batch with --end-line 466 or read individually with ghosthand read a.txt --start-line 201]\n\n" +
+				header("1-200", 300) + numbered +
+				"[default 200-line window; widen the batch with --end-line 300 or read individually with ghosthand read 'b c.txt' --start-line 201]\n"},
+		{run1("-C", ".", "read", "a.txt", "b.txt").reply("batch with options", batch(file("a.txt", lines, 1, 200, 201, complete), file("b.txt", "x\n", 1, 1, 1, complete))),
+			header("1-200", 201) + lines +
+				"[default 200-line window; widen the batch with --end-line 201 or read individually with ghosthand -C . read a.txt --start-line 201]\n\n" +
+				header("1-1", 1) + "x\n"},
+		{run1("read", "a.txt", "--end-line", "200").reply("explicit end", single(lines, 1, 200, 466, complete)), header("1-200", 466) + lines},
+		{run1("read", "a.txt", "b.txt", "--end-line", "200").reply("explicit end of a batch", batch(file("a.txt", lines, 1, 200, 466, complete))),
+			header("1-200", 466) + lines},
+		{run1("read", "a.txt").reply("end of file", single(lines, 1, 200, 200, complete)), header("1-200", 200) + lines},
+		{run1("read", "a.txt").reply("truncated", single("x\nx\n", 1, 2, 466, truncated)),
+			header("1-2 (truncated)", 466) + "x\nx\n[content truncated at output limit; raise --max-chars, continue with --start-line 3, or read a narrower range]\n"},
+		{run1("read", "a.txt", "b.txt").reply("truncated batch", batch(file("a.txt", "x\n", 1, 1, 466, truncated))),
+			"# path=/srv/a.txt lines=1-1 (truncated) total_lines=466 sha256=x budget_exhausted=true\nx\n" +
+				"[content truncated at batch character budget; raise --max-chars or read individually with ghosthand read a.txt --start-line 2]\n"},
+		{run1("read", "--", "-foo.txt", "b.txt").reply("path like an option", batch(file("-foo.txt", lines, 1, 200, 466, complete), file("b.txt", "x\n", 1, 1, 1, complete))),
+			header("1-200", 466) + lines +
+				"[default 200-line window; widen the batch with --end-line 466 or read individually with ghosthand read ./-foo.txt --start-line 201]\n\n" +
+				header("1-1", 1) + "x\n"},
+		{run1("read", "--", "-foo.txt", "b.txt").reply("truncated path like an option", batch(file("-foo.txt", "x\n", 1, 1, 466, truncated))),
+			"# path=/srv/a.txt lines=1-1 (truncated) total_lines=466 sha256=x budget_exhausted=true\nx\n" +
+				"[content truncated at batch character budget; raise --max-chars or read individually with ghosthand read ./-foo.txt --start-line 2]\n"},
+		{run1("read", "a.txt").reply("CR line breaks", single(strings.Repeat("x\r", 200), 1, 200, 466, complete)),
+			header("1-200", 466) + strings.Repeat("x\r", 200) + "\n[default 200-line window; widen with --end-line 466 or continue with --start-line 201]\n"},
+		{run1("read", "a.txt").reply("empty file", `{"path": "/srv/a.txt", "content": "", "start_line": 1, "end_line": null, "total_lines": 0, "sha256": "x", "content_truncated": false}`),
+			header("empty", 0)},
+		{run1("read", "a.txt", "--tail-lines", "1").reply("tail", `{"path": "/srv/a.txt", "mode": "tail", "lines_returned": 1, "byte_offset": 930, "file_size": 932, "content": "x\n", "eol": "lf", "content_truncated": false}`),
+			"# path=/srv/a.txt mode=tail lines=1 byte_offset=930/932 sha256=none\nx\n"},
+	} {
+		if got := run(t, c.parityCase); got != c.want {
+			t.Errorf("%s\n got: %q\nwant: %q", c.name(), got, c.want)
+		}
+	}
+	for _, c := range []parityCase{
+		run1("read", "a.txt", "--json").reply("", single(lines, 1, 200, 466, complete)), run1("read", "a.txt", "b c.txt", "--json").reply("", twoFiles),
+	} {
+		if got := run(t, c); !reflect.DeepEqual(decode[any](t, got), decode[any](t, c.result)) {
+			t.Errorf("%q: %s", c.args, got)
 		}
 	}
 }

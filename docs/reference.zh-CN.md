@@ -100,9 +100,9 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 ### 读取与搜索
 
 - 元数据探测：`ghosthand stat <path> [--no-sha256] [--json]`轻量探测远端路径存在性、类型、大小、权限、数字与解析后的属主/属组（`uid`/`gid`、`user`/`group`，CLI 展示为 `uid=995(user) gid=994(group)`，SSH 按会话缓存并与哈希合并探测，WSL 进程内解析）、修改时间及常规文件可选 `sha256`，无需将文件内容读入输出预算。
-- 单文件 `read`：默认读取 200 行窗口（`--end-line` 可选），非 LF 文件标注 `eol=crlf`/`mixed`；严格要求 32 MiB 以内无 NUL 的 UTF-8 文本（否则报 `FILE_TOO_LARGE`、`BINARY_FILE`、`NON_UTF8_FILE`、`IS_A_DIRECTORY`）。
+- 单文件 `read`：默认读取自 `--start-line` 起的 200 行窗口，与字符预算相互独立：`--max-chars` 不放宽行数，长文件须同时传 `--end-line`（可超过文件总行数）。默认窗口未到文件末尾时，文本输出末尾追加 `[default 200-line window; ...]` 提示后续参数（`--json` 无此提示，可比较 `end_line` 与 `total_lines`）。非 LF 文件标注 `eol=crlf`/`mixed`；严格要求 32 MiB 以内无 NUL 的 UTF-8 文本（否则报 `FILE_TOO_LARGE`、`BINARY_FILE`、`NON_UTF8_FILE`、`IS_A_DIRECTORY`）。
 - 读取预算：单文件、批量与尾部模式均支持 `--max-chars N`（`>= 100`，默认 `SSH_MAX_OUTPUT_CHARS`），按次可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，钳制时通过 `max_chars_clamped_from` 与文本头显式提示。
-- 批量 `read`：`ghosthand read <path...> [--start-line N] [--end-line M] [-n] [--max-chars N]`支持 1–20 个文件，按请求顺序共享总字符预算，一次返回多个文件片段及各自全文件 `sha256`。
+- 批量 `read`：`ghosthand read <path...> [--start-line N] [--end-line M] [-n] [--max-chars N]`支持 1–20 个文件，按请求顺序共享总字符预算，一次返回多个文件片段及各自全文件 `sha256`。行号参数作用于整批文件，默认 200 行窗口（及其提示）按文件分别计算。
 - 批量错误隔离：非法批量参数整批报 `INVALID_ARGUMENT` / `PATH_OUTSIDE_ROOT`；运行时单个文件读取报错仅记录在 `files[].ok=false` / `error_code` / `message` 与顶层 `failed` 中（CLI 在 `stdout` 输出全部条目，并在 `failed > 0` 时退出码为 `1`）。
 - 批量截断：命中共享预算时按行边界对齐（仅首行超出预算时回退按字符切分），受影响条目置 `budget_exhausted=true` 并保留 `sha256` 元数据。
 - 尾部模式：`--tail-lines`（1–100,000，反向扫描最多 4 MiB）或 `--tail-bytes`（1–4 MiB）仅限单文件，两者互斥且不可与 `--start-line`/`--end-line`/`-n` 共用。以偏移读取绕过 32 MiB 全量限制，容错 UTF-8 解码（跳过偏移边界截断续字节，仍拒绝 `BINARY_FILE`），超预算截断时优先保留最新末尾内容。

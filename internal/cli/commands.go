@@ -186,8 +186,8 @@ func (a *app) readCommand() *command {
 			help: "remote file path(s): " + remotePathHelp + " (up to 20 files per batch)"}},
 		flags: func(fs *pflag.FlagSet) {
 			fs.Var(&start, "start-line", "1-based start line `N` inclusive (default: 1; not with --tail-lines/--tail-bytes)")
-			fs.Var(&end, "end-line", "end line `N` inclusive (default: start_line + 199; not with --tail-lines/--tail-bytes)")
-			fs.Var(&maxChars, "max-chars", "character budget `N` >= 100 for single-file or multi-file reads (default: "+limitHelp+")")
+			fs.Var(&end, "end-line", "end line `N` inclusive, may exceed the file length (default: start_line + 199, regardless of --max-chars; not with --tail-lines/--tail-bytes)")
+			fs.Var(&maxChars, "max-chars", "character budget `N` >= 100 for single-file or multi-file reads; does not widen the line range, see --end-line (default: "+limitHelp+")")
 			fs.Var(&tailLines, "tail-lines", "read the last `N` lines of a single file (bypasses the 32 MiB limit; not with --tail-bytes/--start-line/--end-line/-n)")
 			fs.Var(&tailBytes, "tail-bytes", "read the last `N` bytes of a single file, up to 4 MiB (bypasses the 32 MiB limit; not with --tail-lines/--start-line/--end-line/-n)")
 			fs.BoolVarP(&lineNumbers, "line-numbers", "n", false, "prefix each line with its 1-based line number (text output; line-range mode only)")
@@ -200,7 +200,7 @@ func (a *app) readCommand() *command {
 			if tooSmall(maxChars, 100) {
 				return 0, invalidf("--max-chars must be >= 100")
 			}
-			requested := lineRange{start: 1, end: end.value, lineNumbers: lineNumbers}
+			requested := lineRange{start: 1, end: end.value, lineNumbers: lineNumbers, batch: len(w.list) > 1}
 			if start.value != nil {
 				requested.start = *start.value
 			}

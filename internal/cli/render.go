@@ -128,6 +128,7 @@ type lineRange struct {
 	start       int64
 	end         *int64
 	lineNumbers bool
+	batch       bool // The options apply to several files.
 }
 
 // charBudget describes the character limit the daemon applied to a read.
@@ -202,9 +203,39 @@ func (a *app) renderRange(r result, requested lineRange, budget charBudget, show
 	} else {
 		a.writeText(content)
 	}
-	if truthy(r["content_truncated"]) {
+	total := r.count("total_lines")
+	switch {
+	case truthy(r["content_truncated"]):
 		a.printf("[%s]\n", a.truncationHint(r, content, first, last, budget.canRaise()))
+	case requested.end == nil && last != nil && *last < total:
+		a.printf("[%s]\n", a.windowHint(r, requested.batch, *last+1, total))
 	}
+}
+
+// windowHint tells the reader that the default line window, not the character limit, ended the content.
+func (a *app) windowHint(r result, batch bool, next, total int64) string {
+	if batch {
+		return fmt.Sprintf("default 200-line window; widen the batch with --end-line %d or %s--start-line %d", total, a.readIndividually(r), next)
+	}
+	return fmt.Sprintf("default 200-line window; widen with --end-line %d or continue with --start-line %d", total, next)
+}
+
+// readIndividually starts a suggestion to read one file of a batch on its own; line options follow it.
+func (a *app) readIndividually(r result) string {
+	requested := r.str("path")
+	if truthy(r["requested_path"]) {
+		requested = r.str("requested_path")
+	}
+	if strings.HasPrefix(requested, "-") {
+		requested = "./" + requested // The command would take it for an option.
+	}
+	individually := "read individually with "
+	if hints := a.hints(); hints.ok {
+		if quoted, ok := quoteArg(requested); ok {
+			individually += "ghosthand" + hints.prefix + " read " + quoted + " "
+		}
+	}
+	return individually
 }
 
 func numberLines(content string, first int64) string {
@@ -264,14 +295,7 @@ func (a *app) truncationHint(r result, content string, first int64, last *int64,
 		return fmt.Sprintf("content truncated at output limit; continue with --start-line %d or read a narrower range", resume)
 	}
 
-	requested := r.str("path")
-	if truthy(r["requested_path"]) {
-		requested = r.str("requested_path")
-	}
-	individually := "read individually with "
-	if quoted, ok := quoteArg(requested); ok && hints.ok {
-		individually += "ghosthand" + hints.prefix + " read " + quoted + " "
-	}
+	individually := a.readIndividually(r)
 	switch {
 	case last == nil:
 		return fmt.Sprintf("content skipped: batch character budget exhausted; %s--start-line %d", individually, first)

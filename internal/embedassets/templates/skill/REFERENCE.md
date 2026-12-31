@@ -76,8 +76,8 @@
 ## 4. 读取（`read`）、搜索（`search`）与补丁（`patch`）细则
 
 - **单文件与批量 `read`**：
-  - 单文件行区间默认 200 行窗口，要求 32 MiB 以内无 NUL 的严格 UTF-8 文本，首行返回全文件 `sha256`（非 LF 标注 `eol=crlf`/`mixed`）；支持 `--max-chars N`（`>= 100`，默认 `SSH_MAX_OUTPUT_CHARS`，可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限钳制并在头信息与 JSON `max_chars_clamped_from` 中显式提示）。
-  - 批量读取（`ghosthand read p1 p2 ... [--max-chars N]`，1–20 个文件，CLI 对整批共用同一 `--start-line`/`--end-line`）：共享字符预算（默认 `SSH_MAX_OUTPUT_CHARS`，`--max-chars >= 100` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限钳制并显式提示），截断按行边界对齐并标记 `budget_exhausted=true` 同时保留 `sha256`。非法参数整批报错；运行时单文件错误隔离记录在 `files[].ok=false` 与 `failed` 中，CLI 仍输出全部成功条目但退出码为 `1`。
+  - 单文件行区间默认 200 行窗口（自 `--start-line` 起算），与字符预算相互独立：`--max-chars` 不放宽行数，长文件须同时传 `--end-line`（可超过总行数）；未传 `--end-line` 且窗口后仍有内容时，文本输出末尾以 `[default 200-line window; ...]` 提示后续参数（`--json` 无此提示，比较 `end_line` 与 `total_lines`）。要求 32 MiB 以内无 NUL 的严格 UTF-8 文本，首行返回全文件 `sha256`（非 LF 标注 `eol=crlf`/`mixed`）；支持 `--max-chars N`（`>= 100`，默认 `SSH_MAX_OUTPUT_CHARS`，可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限钳制并在头信息与 JSON `max_chars_clamped_from` 中显式提示）。
+  - 批量读取（`ghosthand read p1 p2 ... [--end-line M] [--max-chars N]`，1–20 个文件，CLI 对整批共用同一 `--start-line`/`--end-line`，默认每个文件各 200 行窗口）：共享字符预算（默认 `SSH_MAX_OUTPUT_CHARS`，`--max-chars >= 100` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限钳制并显式提示），截断按行边界对齐并标记 `budget_exhausted=true` 同时保留 `sha256`。非法参数整批报错；运行时单文件错误隔离记录在 `files[].ok=false` 与 `failed` 中，CLI 仍输出全部成功条目但退出码为 `1`。
   - 尾部模式（`--tail-lines` 1–100,000 反向最多扫 4 MiB；`--tail-bytes` 1–4 MiB；仅限单文件，与行号/`-n` 互斥；支持 `--max-chars`）：绕过 32 MiB 限制、容错解码 UTF-8（仍拒 `BINARY_FILE`）、`sha256=none`（不可用于 `patch`），超预算优先保留最新末尾。
 - **`search` 兼容与截断**：
   - 优先 `rg`，缺失回退 `git grep`（同命令内自动探测旧版 `rg < 13` / `< 0.8.1` 与 `git < 2.19` 参数，遵循忽略规则），两者均缺失时回退第三级 `grep`（兼容 GNU 与 BusyBox `grep`/`awk`，**不遵循 `.gitignore`**，且传入 `-g`/`--glob` 时直接报 `SEARCH_BACKEND_MISSING` 提示需 `rg` 或 `git`）；支持多位置路径与重复 `-g`/`--glob`（`!` 排除，拒含 `..`）。
