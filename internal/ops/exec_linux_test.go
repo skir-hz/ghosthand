@@ -273,10 +273,6 @@ func TestLinuxExecOutlivesItsLauncher(t *testing.T) {
 }
 
 func TestLinuxLeaderScript(t *testing.T) {
-	sleep, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Skip("sleep is not installed")
-	}
 	probe := func(pid int) int {
 		t.Helper()
 		cmd := exec.Command("/bin/sh", "-c", leaderScript, "sh", strconv.Itoa(pid))
@@ -285,12 +281,16 @@ func TestLinuxLeaderScript(t *testing.T) {
 	}
 	for _, name := range []string{"plain", "a) Z\nb", "a\nb) S 1 "} {
 		program := filepath.Join(t.TempDir(), name)
-		if err := os.Symlink(sleep, program); err != nil {
+		// Not a tool such as sleep: some systems have one program for all of them, which goes by its name.
+		if err := os.Symlink("/bin/sh", program); err != nil {
 			t.Fatal(err)
 		}
 		for _, leader := range []bool{true, false} {
-			cmd := exec.Command(program, "30")
+			cmd := exec.Command(program, "-c", "read line")
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: leader}
+			if _, err := cmd.StdinPipe(); err != nil { // Keeps it waiting; Wait closes the pipe.
+				t.Fatal(err)
+			}
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
