@@ -48,6 +48,8 @@ func (s *localSession) IsDir(_ context.Context, p string) (bool, error) {
 func (s *localSession) shell(command string) *exec.Cmd {
 	cmd := exec.Command("/bin/sh", "-c", command)
 	cmd.Env = append(os.Environ(), "PATH="+s.path)
+	// sshd does this too. Without it, setsid needs no child, and the parent of a command would be this test.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd
 }
 
@@ -102,6 +104,9 @@ func (p *localProcess) Stderr() io.Reader     { return p.stderr }
 func (p *localProcess) Wait() (*int, error) {
 	_ = p.wait()
 	code := p.cmd.ProcessState.ExitCode()
+	if ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		code = 128 + int(ws.Signal()) // As the SSH backend reports it.
+	}
 	return &code, nil
 }
 
@@ -207,7 +212,8 @@ func TestLinuxExecRoundTrip(t *testing.T) {
 	}
 }
 
-// TestLinuxExecHidesTheCommand checks that a command such as "pkill -f" cannot match its own launcher.
+// TestLinuxExecHidesTheCommand checks that a "pkill -f" with a word of the command or with the path of the
+// project cannot match the launcher.
 func TestLinuxExecHidesTheCommand(t *testing.T) {
 	for name, searchPath := range launchers(t) {
 		t.Run(name, func(t *testing.T) {
@@ -227,8 +233,83 @@ echo "[${GHOSTHAND_COMMAND-unset}] $#"
 				if strings.Contains(got.Stdout, "needle-in-the-command") {
 					t.Error("the command is visible in the process list")
 				}
+				if strings.Contains(got.Stdout, got.CWD) {
+					t.Error("the working directory is visible in the process list")
+				}
 			}
 		})
+	}
+}
+
+// TestLinuxExecOutlivesItsLauncher kills the launcher of a command that no longer holds the output streams.
+func TestLinuxExecOutlivesItsLauncher(t *testing.T) {
+	for name, searchPath := range launchers(t) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := localExecutor(t, searchPath)
+			run := func(command string) *ExecResult {
+				t.Helper()
+				got, err := e.Exec(t.Context(), ExecRequest{CWD: ".", Command: command, Timeout: 20})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			got := run(`echo begun; exec >/dev/null 2>&1; kill $PPID; i=0; while [ ! -e stop ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; echo > done`)
+			if got.ExitCode != nil || got.ProcessState != ProcessStillRunning || got.TimedOut || got.Stdout != "begun\n" {
+				t.Errorf("the command is still running: %+v", got)
+			}
+			got = run(`: > stop; for i in 1 2 3 4 5 6 7 8 9 10; do [ -e done ] && exit; sleep 0.2; done; exit 1`)
+			if got.ExitCode == nil || *got.ExitCode != 0 {
+				t.Errorf("the command did not go on: %+v", got)
+			}
+			// A command may use the same exit code, even if it leaves a background process in its group.
+			got = run(`sleep 1 >/dev/null 2>&1 & exit 143`)
+			if got.ExitCode == nil || *got.ExitCode != 143 || got.ProcessState != ProcessExited {
+				t.Errorf("the command has ended: %+v", got)
+			}
+		})
+	}
+}
+
+func TestLinuxLeaderScript(t *testing.T) {
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep is not installed")
+	}
+	probe := func(pid int) int {
+		t.Helper()
+		cmd := exec.Command("/bin/sh", "-c", leaderScript, "sh", strconv.Itoa(pid))
+		_ = cmd.Run()
+		return cmd.ProcessState.ExitCode()
+	}
+	for _, name := range []string{"plain", "a) Z\nb", "a\nb) S 1 "} {
+		program := filepath.Join(t.TempDir(), name)
+		if err := os.Symlink(sleep, program); err != nil {
+			t.Fatal(err)
+		}
+		for _, leader := range []bool{true, false} {
+			cmd := exec.Command(program, "30")
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: leader}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			want := 0 // Not a leader: the ID now belongs to another process.
+			if leader {
+				want = 1
+			}
+			running := probe(cmd.Process.Pid)
+			_ = cmd.Process.Kill()
+			// Not reaped yet, so it becomes a zombie.
+			zombie := -1
+			for deadline := time.Now().Add(5 * time.Second); zombie != 0 && time.Now().Before(deadline); {
+				zombie = probe(cmd.Process.Pid)
+			}
+			_ = cmd.Wait()
+			if gone := probe(cmd.Process.Pid); running != want || zombie != 0 || gone != 0 {
+				t.Errorf("%q, leader %v: running %d, want %d; zombie %d, gone %d", name, leader, running, want, zombie, gone)
+			}
+		}
 	}
 }
 

@@ -71,6 +71,9 @@ const evalCommand = `'eval "unset GHOSTHAND_COMMAND;$GHOSTHAND_COMMAND"'`
 //
 // The process group is created with the first of these that works, without extra round trips:
 // util-linux "setsid --wait", python3, or a plain setsid in the foreground.
+//
+// Every shell on the way ends in an exec. One that stayed would show cwd in its arguments, and a command
+// such as "pkill -f <name of the project>" would end it.
 func BuildExecCommand(cwd string, opts ExecCommandOptions) string {
 	wrapper := embedassets.MustScript("exec_proc_pgid_check.sh") +
 		`printf "%s\n" "$$" >&2; IFS= read -r start && [ "$start" = start ] || exit 125; ` + readCommand
@@ -100,9 +103,9 @@ func BuildExecCommand(cwd string, opts ExecCommandOptions) string {
 		`elif gh_py=$(` + lookupPath + `command -v python3 2>/dev/null) && [ -n "$gh_py" ]; then ` +
 		`exec "$gh_py" -I -c ` + pytext.ShellQuote(embedassets.MustScript("exec_python_launcher.py")) + ` "$1" ""; ` +
 		`elif [ -n "$gh_setsid" ]; then ` +
-		`set +m; gh_rc=0; "$gh_setsid" /bin/sh -c "$1" || gh_rc=$?; exit "$gh_rc"; ` +
+		`exec /bin/sh -c ` + pytext.ShellQuote(`set +m; gh_rc=0; "$1" /bin/sh -c "$2" || gh_rc=$?; exit "$gh_rc"`) + ` sh "$gh_setsid" "$1"; ` +
 		`else exit 125; fi; }; gh_run ` + pytext.ShellQuote(wrapper)
-	return "/bin/sh -c " + pytext.ShellQuote(prelude)
+	return "exec /bin/sh -c " + pytext.ShellQuote(prelude)
 }
 
 // launchInput returns what the launch command reads before it runs command: "start", the number of lines
@@ -120,6 +123,14 @@ func BuildCancelGroupCommand(group int, cleanPath string) string {
 	}
 	return "/bin/sh -c " + pytext.ShellQuote(script) + " sh " + strconv.Itoa(group)
 }
+
+// leaderScript exits with 0 if the leader of process group $1 has ended, 1 if it is still running, and 2 if
+// that is unknown. The process name in the stat file can contain line breaks and parentheses. A process that
+// does not lead a group and a session of its own has only reused the ID.
+const leaderScript = `[ -r /proc/self/stat ] || exit 2; ` +
+	`st=; while IFS= read -r sl || [ -n "$sl" ]; do st="$st $sl"; done <"/proc/$1/stat"; ` +
+	`case "$st" in *") "*) ;; *) [ -e "/proc/$1" ] && exit 2; exit 0 ;; esac; ` +
+	`set -- "$1" ${st##*) }; [ "$4" = "$1" ] && [ "$5" = "$1" ] || exit 0; case "$2" in [ZX]) exit 0 ;; esac; exit 1`
 
 // ProcessState tells what became of the remote process group.
 type ProcessState string
@@ -144,7 +155,8 @@ type ExecRequest struct {
 
 // ExecResult is the outcome of a command that was started, including one that timed out.
 type ExecResult struct {
-	// ExitCode is nil after a timeout, or if the remote side never reported a status.
+	// ExitCode is nil after a timeout, if the remote side never reported a status, or if the command goes on
+	// without its launcher. In the last case ProcessState is ProcessStillRunning although TimedOut is false.
 	ExitCode        *int         `json:"exit_code"`
 	Stdout          string       `json:"stdout"`
 	Stderr          string       `json:"stderr"`
@@ -325,6 +337,13 @@ func (e *Executor) runCommand(ctx context.Context, conn backend.Connection, cwd,
 		}
 	}
 	run.close()
+	if err == nil && !opts.search && launcherMayBeKilled(exitCode, conn.EnvInfo().Transport) {
+		// The leader of the group is the command itself. Background processes that it left behind do not count.
+		command := "/bin/sh -c " + pytext.ShellQuote(leaderScript) + " sh " + strconv.Itoa(run.group)
+		if state = probeGroup(ctx, conn, command, ProcessExited); state == ProcessStillRunning {
+			exitCode = nil // It was the status of the launcher.
+		}
+	}
 	timedOut := false
 	if err != nil {
 		if !expired || !errors.Is(err, context.DeadlineExceeded) || backend.IsReconnectable(err) {
@@ -372,17 +391,37 @@ func newReadyMarker() string {
 	return "GH-STDIN-" + hex.EncodeToString(id[:])
 }
 
+// launcherMayBeKilled reports whether exitCode can mean that SIGKILL or SIGTERM ended the launcher, while
+// the command is still running. A command can exit with the same code, so this needs a closer look. That
+// costs a round trip, which other signals are too unlikely to justify.
+func launcherMayBeKilled(exitCode *int, transport string) bool {
+	if exitCode == nil {
+		return false
+	}
+	signal := *exitCode - 128
+	if transport == backend.TransportWSL {
+		signal = *exitCode // wsl.exe returns the plain signal number.
+	}
+	return signal == 9 || signal == 15
+}
+
 // cancelGroup ends a remote process group. It ignores that ctx is done, since that is why it is called.
 func cancelGroup(ctx context.Context, conn backend.Connection, group int, cleanPath string) ProcessState {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelGroupTimeout)
+	return probeGroup(context.WithoutCancel(ctx), conn, BuildCancelGroupCommand(group, cleanPath), ProcessTerminated)
+}
+
+// probeGroup runs a command that exits with 0 if a process group is gone, 1 if it is still running, and 2
+// if that is unknown. It returns gone in the first case.
+func probeGroup(ctx context.Context, conn backend.Connection, command string, gone ProcessState) ProcessState {
+	ctx, cancel := context.WithTimeout(ctx, cancelGroupTimeout)
 	defer cancel()
-	done, err := conn.Run(ctx, BuildCancelGroupCommand(group, cleanPath), nil)
+	done, err := conn.Run(ctx, command, nil)
 	if err != nil || done.ExitStatus == nil {
 		return ProcessUnknown
 	}
 	switch *done.ExitStatus {
 	case 0:
-		return ProcessTerminated
+		return gone
 	case 1:
 		return ProcessStillRunning
 	}

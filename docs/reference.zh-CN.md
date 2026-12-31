@@ -151,7 +151,9 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 
 ### 命令执行与标准输入
 
-- 执行 Shell：`exec` 与 `job start` 均优先通过远端 POSIX 兼容登录 Shell（`$SHELL` 为可执行 `bash`/`zsh`/`dash`/`sh`/`ksh` 等时启用，否则回退 `/bin/sh`）执行命令。命令正文不会出现在执行它的 Shell 的进程参数中，因此命令里的 `pgrep -f` / `pkill -f` 不会匹配到自身；Shell 报错信息可能带有 `eval:` 前缀。
+- 执行 Shell：`exec` 与 `job start` 均优先通过远端 POSIX 兼容登录 Shell（`$SHELL` 为可执行 `bash`/`zsh`/`dash`/`sh`/`ksh` 等时启用，否则回退 `/bin/sh`）执行命令。命令正文不会出现在执行它的 Shell 的进程参数中，`exec` 的包装进程参数里也没有工作目录，因此命令里的 `pgrep -f` / `pkill -f` 用命令中的词或项目路径都不会匹配到自身；Shell 报错信息可能带有 `eval:` 前缀。
+- 包装进程被杀：过宽的匹配（如 `pkill -f "sh -c"`、`pkill setsid`）仍可能杀掉 `exec` 的包装进程。此时命令若仍在运行，返回 `exit_code=null`、`process_state=still_running` 且 `timed_out=false`，后续输出不再可见；请先核查远端状态，不要直接重试。若命令已经结束，`exit_code` 可能是包装进程的（如 `143`）。
+- 后台任务的监控进程：`job` 由一个远端 `python3` 进程监控。`pkill python3` / `pkill -f python` 会杀掉它，任务随之变为 `lost`，而任务命令可能仍在运行；请改用更具体的匹配或 PID。
 - 命令来源：`--stdin`/`--stdin-b64`/`--command-b64`/`--from-file` 仅用于传入 Shell 命令本身。
 - 标准输入数据：`exec` 可通过 `--input`、`--input-stdin`、`--input-stdin-b64` 或 `--input-file` 向远端命令传入独立 UTF-8 数据；`--input-stdin`/`--input-stdin-b64` 不可与 `--stdin`/`--stdin-b64` 同用。
 - PowerShell 直接管道：纯 ASCII 复杂命令（含 `$`、`{{...}}`、混合引号、`awk`/`jq` 或管道 `|`）与 unified diff，以及 PowerShell 7（`pwsh`，默认 UTF-8 无 BOM）的内容，可直接用 here-string 走 `--stdin`，无需 Base64；CLI 自动去 BOM 并将命令与 `--unified` diff 的 CRLF 转为 LF。

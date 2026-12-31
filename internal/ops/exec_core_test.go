@@ -2,6 +2,7 @@ package ops
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,6 +66,9 @@ func TestBuildExecCommand(t *testing.T) {
 		{ExecCommandOptions{ReadyMarker: "GH-STDIN-0", CleanPath: "/my tools:/bin"}, marker + posixShellExec},
 	} {
 		launch := BuildExecCommand("/srv/it's 目录", tc.opts)
+		if !strings.HasPrefix(launch, "exec /bin/sh -c '") {
+			t.Errorf("%+v: the login shell would stay in the process list: %s", tc.opts, launch)
+		}
 		// csh expands "!" even in single quotes, and rejects a quoted line break. fish unescapes \\ and \'.
 		if strings.ContainsAny(launch, "\n!") || strings.Contains(launch, `\\`) || strings.Contains(launch, `\'`) {
 			t.Errorf("%+v: not safe for all login shells: %s", tc.opts, launch)
@@ -201,6 +205,8 @@ type fakeSession struct {
 	run   func(ctx context.Context, command string) (backend.CompletedProcess, error)
 	clean string // EnvInfo.CleanPath.
 
+	transport string // EnvInfo.Transport; "" means "ssh".
+
 	mu       sync.Mutex
 	launches []string
 	procs    []*fakeProc
@@ -214,7 +220,7 @@ func (s *fakeSession) Root() string             { return "/srv/app" }
 func (s *fakeSession) Close() error             { return nil }
 func (s *fakeSession) IsClosed() bool           { return false }
 func (s *fakeSession) EnvInfo() backend.EnvInfo {
-	return backend.EnvInfo{Transport: "ssh", CleanPath: s.clean}
+	return backend.EnvInfo{Transport: cmp.Or(s.transport, "ssh"), CleanPath: s.clean}
 }
 
 func (s *fakeSession) IsDir(_ context.Context, p string) (bool, error) { return !s.files[p], nil }
@@ -412,6 +418,51 @@ func TestExecResults(t *testing.T) {
 		if len(s.cancels) != 0 || !s.procs[0].closed.Load() || s.procs[0].unreadAtWait.Load() {
 			t.Errorf("%s: a finished process must be fully read, awaited, and released", name)
 		}
+	}
+}
+
+// TestExecLauncherKilled checks that the status of a killed launcher is not taken for the end of the command.
+func TestExecLauncherKilled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		transport string
+		exit      int
+		probe     *int
+		checked   bool
+		state     ProcessState
+		wantExit  *int
+	}{
+		"ssh, running":       {"ssh", 143, status(1), true, ProcessStillRunning, nil},
+		"ssh, SIGKILL":       {"ssh", 137, status(1), true, ProcessStillRunning, nil},
+		"ssh, ended":         {"ssh", 143, status(0), true, ProcessExited, status(143)},
+		"ssh, unknown":       {"ssh", 143, status(2), true, ProcessUnknown, status(143)},
+		"ssh, no answer":     {"ssh", 143, nil, true, ProcessUnknown, status(143)},
+		"ssh, plain failure": {"ssh", 15, status(1), false, ProcessExited, status(15)},
+		"wsl, running":       {"wsl", 15, status(1), true, ProcessStillRunning, nil},
+		"wsl, SIGKILL":       {"wsl", 9, status(1), true, ProcessStillRunning, nil},
+		"wsl, plain failure": {"wsl", 1, status(1), false, ProcessExited, status(1)},
+		"wsl, killed child":  {"wsl", 143, status(1), false, ProcessExited, status(143)}, // Reported by a launcher that is fine.
+	} {
+		s := &fakeSession{transport: tc.transport, run: exits(tc.probe)}
+		s.proc = simple(func(p *fakeProc, _ *bufio.Reader) { p.finish(status(tc.exit), nil) })
+		e, _ := executor(s, nil)
+		got, err := e.Exec(t.Context(), ExecRequest{CWD: ".", Command: "x", Timeout: 5})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got.ProcessState != tc.state || (got.ExitCode == nil) != (tc.wantExit == nil) || got.ExitCode != nil && *got.ExitCode != *tc.wantExit ||
+			got.TimedOut || got.ErrorCode != "" {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if checked := len(s.cancels) == 1 && strings.HasSuffix(s.cancels[0], " sh 4321"); checked != tc.checked || len(s.cancels) > 1 {
+			t.Errorf("%s: ran %q", name, s.cancels)
+		}
+	}
+
+	s := &fakeSession{proc: simple(func(p *fakeProc, _ *bufio.Reader) { p.finish(status(143), nil) })}
+	e, _ := executor(s, nil)
+	got, err := e.runCommand(t.Context(), s, "/srv/app", "x", runOptions{timeout: 5 * time.Second, limit: 100, search: true})
+	if err != nil || *got.ExitCode != 143 || got.ProcessState != ProcessExited || len(s.cancels) != 0 {
+		t.Errorf("a search needs no check: %v, %+v, %q", err, got, s.cancels)
 	}
 }
 

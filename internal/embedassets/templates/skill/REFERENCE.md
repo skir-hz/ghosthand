@@ -90,13 +90,14 @@
 
 ## 5. 命令执行（`exec`）、分页缓存（`output`）与后台任务（`job`）
 
-- **Shell 与流行为**：`exec` 与 `job start` 均优先使用远端 POSIX 登录 Shell（`$SHELL` 基名属于 `sh`/`dash`/`bash`/`zsh`/`ash`/`ksh` 等受支持列表时启用，`fish`/`csh` 等非 POSIX Shell 自动回退 `/bin/sh`）。命令正文不出现在执行它的 Shell 的进程参数中，命令内 `pgrep -f`/`pkill -f` 不会匹配到自身；Shell 报错可能带 `eval:` 前缀。`exec` 支持 `util-linux setsid --wait` → `python3 -I` → BusyBox `setsid` 三级独立进程组回退（三者均不可用时拒绝启动报 `EXEC_START_FAILED`），超时/中断优先通过 `/proc`（回退 `ps`）与自适应 `sleep` 发 `TERM` -> `KILL` 回收，若清理未确认结束可能返回 `process_state=still_running` 或 `unknown`。默认分离 `stdout`/`stderr`（CLI 先刷 `stdout` 再写 `stderr`；Windows 下按原始 LF 输出不做 `\r\n` 转换）；`exec --merge-stderr` 在 PGID 握手后于远端合并 `2>&1`。
+- **Shell 与流行为**：`exec` 与 `job start` 均优先使用远端 POSIX 登录 Shell（`$SHELL` 基名属于 `sh`/`dash`/`bash`/`zsh`/`ash`/`ksh` 等受支持列表时启用，`fish`/`csh` 等非 POSIX Shell 自动回退 `/bin/sh`）。命令正文与工作目录均不出现在 `exec` 包装进程的参数中，命令内 `pgrep -f`/`pkill -f` 按命令用词或项目路径不会匹配到自身；过宽匹配（如 `pkill setsid`）杀掉包装进程而命令仍在运行时，返回 `exit_code=null`、`process_state=still_running`（`timed_out=false`）；Shell 报错可能带 `eval:` 前缀。`exec` 支持 `util-linux setsid --wait` → `python3 -I` → BusyBox `setsid` 三级独立进程组回退（三者均不可用时拒绝启动报 `EXEC_START_FAILED`），超时/中断优先通过 `/proc`（回退 `ps`）与自适应 `sleep` 发 `TERM` -> `KILL` 回收，若清理未确认结束可能返回 `process_state=still_running` 或 `unknown`。默认分离 `stdout`/`stderr`（CLI 先刷 `stdout` 再写 `stderr`；Windows 下按原始 LF 输出不做 `\r\n` 转换）；`exec --merge-stderr` 在 PGID 握手后于远端合并 `2>&1`。
 - **截断句柄与落盘缓存（`output_id`）**：
   - 未截断且 `exit_code=0` 的 `exec` 保持纯原始 `stdout`；发生截断时在首行打印 `[truncated ... output_id=...]`，`output`/`job status` 也在正文前首行打印 `# ...` 分页头，避免外层终端尾部截断丢失句柄。
   - `ghosthand output <id> [--stream stderr] --omitted-only [--offset N] [--length 8000]` 仅分页读取中间省略段（按行边界对齐）。
   - Daemon 模式下按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离落盘于 `state_dir()/outputs/<project_hash>/<output_id>.json`（原子 `0600` 写入、8 条 FIFO、1 小时 TTL；缓存目录是符号链接或 Windows 重解析点时不落盘，仅驻留 Daemon 内存），跨 Daemon 重启、`daemon reload` 或 Windows Job Object 终止仍可读，且无 Daemon 运行时在当前进程直接读取本地磁盘缓存。
 - **后台任务（`job`）**：
   - 依赖远端 Python 3.9+（直接扫描 `/proc` 监控进程组，不依赖 `procps`；缺 `python3` 或版本 `< 3.9` 时报精确 `JOB_UNAVAILABLE`），状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
+  - 监控进程是远端 `python3`：`pkill python3`/`pkill -f python` 会杀掉它，任务变为 `lost` 而命令可能仍在运行，请用更具体的匹配或 PID。
   - **日志保密注意**：远端磁盘中保存的是**原始合并输出**，仅在 `job status`/`job list` 返回时执行脱敏——切勿让后台任务把口令、Token 或私钥打印到输出中。
   - `job status <id> --tail-lines 0` 仅不返回日志正文，仍统计 `available_chars`（便于轻量轮询状态与退出码）；`--tail-lines` 不可与显式 `--offset`/`--length` 混用。
   - `job prune` 中 `--keep` 与 `--older-than-days` 同时传入时按 **OR（满足任一即删除）** 组合，`--all` 与前两者互斥；运行中任务绝不会被删除。WSL2 触发空闲休眠或 `wsl --shutdown` 后，运行中任务会变为 `lost`。

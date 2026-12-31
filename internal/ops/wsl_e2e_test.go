@@ -367,6 +367,31 @@ func TestRealWSLExec(t *testing.T) {
 	}
 }
 
+// TestRealWSLExecSurvivesPkill checks that a command can end processes by the path of its own project, and
+// that a killed launcher is not taken for the end of the command.
+func TestRealWSLExecSurvivesPkill(t *testing.T) {
+	t.Parallel()
+	distro := wsltest.Distro(t)
+	p := newWSLProject(t, distro, wsltest.Dir(t, distro))
+	got, err := p.Exec(t.Context(), command(`pkill -f "$PWD"; echo "after $?"`))
+	if err != nil || got.Stdout != "after 1\n" || got.ExitCode == nil || *got.ExitCode != 0 {
+		t.Errorf("pkill must not match anything: %s, %v", toJSON(got), err)
+	}
+	got, err = p.Exec(t.Context(), command(`kill $PPID; while [ ! -e stop ]; do sleep 0.05; done; : >done`))
+	if err != nil || got.ExitCode != nil || got.ProcessState != ProcessStillRunning || got.TimedOut {
+		t.Errorf("the command is still running: %s, %v", toJSON(got), err)
+	}
+	p.mustWrite(t, "stop", "")
+	waitFor(t, "the command to go on", func() bool {
+		_, err := p.Stat(t.Context(), "done", false)
+		return err == nil
+	})
+	got, err = p.Exec(t.Context(), command(`exit 15`))
+	if err != nil || got.ExitCode == nil || *got.ExitCode != 15 || got.ProcessState != ProcessExited {
+		t.Errorf("the command has ended: %s, %v", toJSON(got), err)
+	}
+}
+
 // TestRealWSLExecEndsTheProcessGroup checks that a timeout and a canceled request end all Linux processes,
 // not just wsl.exe. One of them ignores SIGTERM.
 func TestRealWSLExecEndsTheProcessGroup(t *testing.T) {
