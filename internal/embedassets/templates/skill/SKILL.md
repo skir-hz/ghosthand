@@ -29,7 +29,7 @@ ghosthand sync <local_dir> <remote_dir> [--delete] [--dry-run] [--exclude GLOB].
 ghosthand exec --cwd . --timeout 120 [--max-output-chars 8000] [--merge-stderr] -- pytest -q
 ghosthand exec --shell -- ls -la '|' head -n 5
 ghosthand exec --input-stdin -- python3 -c "import sys; print(len(sys.stdin.read()))"
-ghosthand output <output_id> [--stream stderr] --omitted-only [--offset <next_offset>]
+ghosthand output <output_id> [--stream stderr] --omitted-only [--length 30000] [--offset <next_offset>]
 ghosthand job start -- make build
 ghosthand job status <job_id> --tail-lines 50
 ghosthand job list --state all
@@ -39,7 +39,7 @@ ghosthand job prune --keep 20
 ## 核心规则与红线
 - **先探查再改**：改文件前先 `read`/`stat` 取 `sha256`（批量用 `read f1 f2`，`--tail-lines` 无哈希）；`push` 默认覆盖常规文件（新建优先 `--create-only`，更新优先 `--sha256`），`pull` 未传 `--force` 拒绝覆盖本地文件。
 - **目录同步与权限**：`sync` 不遵循 `.gitignore` 且扫描隐藏文件，执行前先 `--dry-run --json` 核对完整清单，慎用 `--delete`。新建文件默认 `0644`（Windows 端 `sync` 亦默认 `0644`，需可执行须传 `--mode 0755`）；进度默认输出到 `stderr`（`--json`/`--no-progress` 静默）。
-- **截断续读**：`read`/`exec` 默认单次 `12000` 字符，可用 `--max-chars`/`--max-output-chars` 按次放宽；`read` 另有默认 200 行窗口，`--max-chars` 不放宽行数，长文件须同时传 `--end-line`（可超过总行数）；`exec` 截断时按首行 `output_id` 用 `ghosthand output <id> [--stream stderr] --omitted-only` 续读。
+- **截断续读**：`read`/`exec` 默认单次 `12000` 字符，可用 `--max-chars`/`--max-output-chars` 按次放宽；`read` 另有默认 200 行窗口，`--max-chars` 不放宽行数，长文件须同时传 `--end-line`（可超过总行数）；`exec` 截断时按首行 `output_id` 用 `ghosthand output <id> [--stream stderr] --omitted-only` 续读，默认每页 `8000` 字符，加 `--length N`（同 `--max-chars`）可一次读完。
 - **`exec` 与 `patch` 边界**：`exec` 所有选项须写在远端命令（及 `--`）之前；`--stdin`/`--stdin-b64`/`--command-b64`/`--from-file` 传命令，`--input`/`--input-stdin`/`--input-stdin-b64`/`--input-file` 传标准输入；多词默认按 argv 引用（拼远端语句加 `--shell`）。手写 `patch --unified` 推荐用简写 `@@` 头，且仅适用于远端 LF 文件（`eol=crlf` 请用 JSON 或 `--old-b64`/`--new-b64`）。
 - **安全红线**：严禁读取、回显、记录或提交 `.ghosthand.env`、`.env`、私钥与口令，亦勿让后台 `job` 输出密钥；`ghosthand sudo -- /abs/path args...` 走 Windows 桌面审批，绝不传密码；遇超时、断线或 `process_state=unknown` 先只读核查，禁止自动重试写入、`push`、`sync`、`job start` 或提权。
 

@@ -698,10 +698,12 @@ func (a *app) outputCommand() *command {
 	return &command{
 		name: "output", project: true, summary: "Page through truncated exec output",
 		positionals: []positional{{name: "output_id", help: "output_id returned by a truncated exec call"}},
+		exclusive:   [][]string{{"length", "max-chars"}},
 		flags: func(fs *pflag.FlagSet) {
 			fs.Var(&stream, "stream", "`STREAM` to read: stdout or stderr")
 			fs.Var(&offset, "offset", "character offset `N` into cached output (default: 0)")
 			fs.Var(&length, "length", "return at most `N` characters per page (default: "+pageLimitHelp+")")
+			fs.Var(&length, "max-chars", "same as --length `N`")
 			fs.BoolVar(&omittedOnly, "omitted-only", false, "read only the omitted middle range without repeating the displayed head/tail")
 		},
 		run: func(w words) (int, error) {
@@ -753,10 +755,12 @@ func (a *app) jobStatusCommand() *command {
 	return &command{
 		name: "job status", project: true, summary: "Show job state and log page",
 		positionals: []positional{{name: "job_id", help: "32-hex job ID returned by job start/list"}},
+		exclusive:   [][]string{{"length", "max-chars"}},
 		flags: func(fs *pflag.FlagSet) {
 			fs.Var(&offset, "offset", "character offset `N` into the redacted log (default: 0; mutually exclusive with --tail-lines)")
 			fs.Var(&length, "length", "return at most `N` characters per page (default: "+pageLimitHelp+"; mutually exclusive with --tail-lines)")
-			fs.Var(&tailLines, "tail-lines", "show only the last `N` log lines (mutually exclusive with --offset/--length)")
+			fs.Var(&length, "max-chars", "same as --length `N`")
+			fs.Var(&tailLines, "tail-lines", "show only the last `N` log lines (mutually exclusive with --offset/--length/--max-chars)")
 		},
 		run: func(w words) (int, error) {
 			params := map[string]any{"job_id": w.list[0]}

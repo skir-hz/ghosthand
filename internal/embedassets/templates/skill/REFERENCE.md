@@ -93,13 +93,13 @@
 - **Shell 与流行为**：`exec` 与 `job start` 均优先使用远端 POSIX 登录 Shell（`$SHELL` 基名属于 `sh`/`dash`/`bash`/`zsh`/`ash`/`ksh` 等受支持列表时启用，`fish`/`csh` 等非 POSIX Shell 自动回退 `/bin/sh`）。命令正文与工作目录均不出现在 `exec` 包装进程的参数中，命令内 `pgrep -f`/`pkill -f` 按命令用词或项目路径不会匹配到自身；过宽匹配（如 `pkill setsid`）杀掉包装进程而命令仍在运行时，返回 `exit_code=null`、`process_state=still_running`（`timed_out=false`）；Shell 报错可能带 `eval:` 前缀。`exec` 支持 `util-linux setsid --wait` → `python3 -I` → BusyBox `setsid` 三级独立进程组回退（三者均不可用时拒绝启动报 `EXEC_START_FAILED`），超时/中断优先通过 `/proc`（回退 `ps`）与自适应 `sleep` 发 `TERM` -> `KILL` 回收，若清理未确认结束可能返回 `process_state=still_running` 或 `unknown`。默认分离 `stdout`/`stderr`（CLI 先刷 `stdout` 再写 `stderr`；Windows 下按原始 LF 输出不做 `\r\n` 转换）；`exec --merge-stderr` 在 PGID 握手后于远端合并 `2>&1`。
 - **截断句柄与落盘缓存（`output_id`）**：
   - 未截断且 `exit_code=0` 的 `exec` 保持纯原始 `stdout`；发生截断时在首行打印 `[truncated ... output_id=...]`，`output`/`job status` 也在正文前首行打印 `# ...` 分页头，避免外层终端尾部截断丢失句柄。
-  - `ghosthand output <id> [--stream stderr] --omitted-only [--offset N] [--length 8000]` 仅分页读取中间省略段（按行边界对齐）。
+  - `ghosthand output <id> [--stream stderr] --omitted-only [--offset N] [--length 8000]` 仅分页读取中间省略段（按行边界对齐）；`--length` 与 `--max-chars` 同义（不可同用），默认每页 `min(8000, SSH_MAX_OUTPUT_CHARS)`，缓存中可读的省略内容超过 `8000` 字符时截断提示会附 `one page: add --length N`，照此可一页读完。
   - Daemon 模式下按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离落盘于 `state_dir()/outputs/<project_hash>/<output_id>.json`（原子 `0600` 写入、8 条 FIFO、1 小时 TTL；缓存目录是符号链接或 Windows 重解析点时不落盘，仅驻留 Daemon 内存），跨 Daemon 重启、`daemon reload` 或 Windows Job Object 终止仍可读，且无 Daemon 运行时在当前进程直接读取本地磁盘缓存。
 - **后台任务（`job`）**：
   - 依赖远端 Python 3.8+（直接扫描 `/proc` 监控进程组，不依赖 `procps`；`python3` 缺失或过旧时自动查找 `python3.8` 至 `python3.14`，均不可用时报精确 `JOB_UNAVAILABLE`），状态与日志存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`，日志保留前 256 KiB）。
   - 监控进程是远端 `python3`：`pkill python3`/`pkill -f python` 会杀掉它，任务变为 `lost` 而命令可能仍在运行，请用更具体的匹配或 PID。
   - **日志保密注意**：远端磁盘中保存的是**原始合并输出**，仅在 `job status`/`job list` 返回时执行脱敏——切勿让后台任务把口令、Token 或私钥打印到输出中。
-  - `job status <id> --tail-lines 0` 仅不返回日志正文，仍统计 `available_chars`（便于轻量轮询状态与退出码）；`--tail-lines` 不可与显式 `--offset`/`--length` 混用。
+  - `job status <id> --tail-lines 0` 仅不返回日志正文，仍统计 `available_chars`（便于轻量轮询状态与退出码）；`--tail-lines` 不可与显式 `--offset`/`--length`/`--max-chars` 混用。
   - `job status`/`job list` 最多等待远端 30 秒（其余 `job` 动作 15 秒）；超时报 `TIMEOUT` 并附 `Recovery: ...`（`--json` 为 `details.recovery`），通常是目标负载过高，不代表任务失败，稍后重试该查询即可，不要因此重新 `job start`。
   - `job prune` 中 `--keep` 与 `--older-than-days` 同时传入时按 **OR（满足任一即删除）** 组合，`--all` 与前两者互斥；运行中任务绝不会被删除。WSL2 触发空闲休眠或 `wsl --shutdown` 后，运行中任务会变为 `lost`。
 
@@ -113,8 +113,8 @@
 | `ls` | `100` 条 | `1..500` 条 |
 | `search` | `50` 条，超时 `30s` | 单行超 `500` 字符按匹配居中截断 |
 | `read` | `200` 行，预算 `SSH_MAX_OUTPUT_CHARS`（`12000`） | 全量上限 `32 MiB`；批量 `1..20` 文件；单/多文件 `--max-chars >= 100` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并提示）；`--tail-lines` `1..100000` / `--tail-bytes` `1..4 MiB` |
-| `exec` / `output` | `exec` 超时 `30s`，预览默认 `SSH_MAX_OUTPUT_CHARS`（`12000`），分页默认 `min(8000, SSH_MAX_OUTPUT_CHARS)` | `--max-output-chars >= 100`、`output --length >= 1` 均可按次放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并显式提示）；单流缓存前 `200,000` 字符（8 条 FIFO，1 小时 TTL） |
-| `job` | `list` `50` 条，`prune` 保留 `20` 条，日志分页默认 `min(8000, SSH_MAX_OUTPUT_CHARS)` | 远端原始日志保留前 `256 KiB`；`job status --length >= 1` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并提示）；`--tail-lines` 受 `min(output_limit, 16000)` 封顶 |
+| `exec` / `output` | `exec` 超时 `30s`，预览默认 `SSH_MAX_OUTPUT_CHARS`（`12000`），分页默认 `min(8000, SSH_MAX_OUTPUT_CHARS)` | `--max-output-chars >= 100`、`output --length`（同 `--max-chars`）`>= 1` 均可按次放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并显式提示）；单流缓存前 `200,000` 字符（8 条 FIFO，1 小时 TTL） |
+| `job` | `list` `50` 条，`prune` 保留 `20` 条，日志分页默认 `min(8000, SSH_MAX_OUTPUT_CHARS)` | 远端原始日志保留前 `256 KiB`；`job status --length`（同 `--max-chars`）`>= 1` 可放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`（超限钳制并提示）；`--tail-lines` 受 `min(output_limit, 16000)` 封顶 |
 | `sudo` | 审批窗超时 `120s`，命令执行默认 `30s` | 不支持并发排队（并发报 `SUDO_BUSY`）；干净环境（`env -i`）、`/dev/null` 标准输入 |
 
 ### 退出码与常见可恢复错误

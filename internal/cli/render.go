@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/skir-hz/ghosthand/internal/ipc"
+	"github.com/skir-hz/ghosthand/internal/ops"
 	"github.com/skir-hz/ghosthand/internal/pytext"
 	"github.com/skir-hz/ghosthand/internal/version"
 )
@@ -428,6 +429,15 @@ func (a *app) truncationNotes(r result) []string {
 		if omittedEnd != nil {
 			parts = append(parts, fmt.Sprintf("%somitted=%s..%s", label, text(omitted), text(omittedEnd)),
 				"read omitted: "+command+streamFlag+" --omitted-only"+same)
+			// Only what is cached can be read, so the suggested length is never clamped.
+			start, _ := intOf(omitted)
+			end, _ := intOf(omittedEnd)
+			if cachedChars, ok := intOf(cached); ok {
+				end = min(end, cachedChars)
+			}
+			if readable := end - start; readable > ops.OutputPageChars {
+				parts = append(parts, fmt.Sprintf("one page: add --length %d", readable))
+			}
 		} else {
 			parts = append(parts, "read omitted: "+command+streamFlag+" --offset "+text(omitted)+same)
 		}

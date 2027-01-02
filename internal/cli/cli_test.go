@@ -72,6 +72,10 @@ func TestParsingBeyondBaseline(t *testing.T) {
 		{[]string{"--js", "info"}, exitUsage, "unrecognized arguments: --js"},
 		{[]string{"job", "prune", "--older-than-days", "nan"}, exitFailure, "older_than_days must be finite"},
 		{[]string{"job", "prune", "--older-than-days", "1e999"}, exitFailure, "older_than_days must be finite"},
+		// Python has no --max-chars here.
+		{[]string{"output", "x", "--length", "5", "--max-chars", "5"}, exitUsage, "argument --max-chars: not allowed with argument --length"},
+		{[]string{"job", "status", job, "--max-chars", "5", "--length", "5"}, exitUsage, "argument --max-chars: not allowed with argument --length"},
+		{[]string{"job", "status", job, "--max-chars", "5", "--tail-lines", "5"}, exitFailure, "--tail-lines cannot be combined with --offset or --length"},
 	} {
 		got := runLocal(t, t.Context(), nil, tc.args...)
 		if got.exit != tc.exit || !strings.Contains(got.stderr, tc.want) {
@@ -428,6 +432,48 @@ func TestJobTimeoutRecovery(t *testing.T) {
 	}
 }
 
+// TestMaxCharsEqualsLength checks that the daemon cannot tell the two spellings apart.
+func TestMaxCharsEqualsLength(t *testing.T) {
+	runner := cliRunner{files: t.TempDir()}
+	if err := os.Mkdir(filepath.Join(runner.files, "work"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"output", "abc", "--omitted-only"}, {"job", "status", job, "--offset", "5"}} {
+		want, wantOut := runner.run(t, run1(append(args, "--length", "30000")...), false)
+		got, gotOut := runner.run(t, run1(append(args, "--max-chars", "30000")...), false)
+		if !reflect.DeepEqual(got, want) || gotOut != wantOut {
+			t.Errorf("%q: %+v %+v, want %+v %+v", args, got, gotOut, want, wantOut)
+		}
+		if got.Exit != exitOK || len(got.Requests) != 1 || got.Requests[0].Params["length"] != 30000.0 || got.Requests[0].Params["max_chars"] != nil {
+			t.Errorf("%q: %+v", args, got)
+		}
+	}
+}
+
+// TestOnePageHint covers the length that exec suggests for reading the omitted part at once.
+func TestOnePageHint(t *testing.T) {
+	for _, tc := range []struct{ name, stream, fields, want string }{
+		{"long", "stdout", `"stdout_cached_chars": 90000, "stdout_total_chars": 90000, "stdout_omitted_offset": 6000, "stdout_omitted_end": 84000`,
+			"cached=90000/90000; omitted=6000..84000; read omitted: ghosthand output ID --omitted-only; one page: add --length 78000"},
+		{"just above a page", "stdout", `"stdout_omitted_offset": 6000, "stdout_omitted_end": 14001`,
+			"omitted=6000..14001; read omitted: ghosthand output ID --omitted-only; one page: add --length 8001"},
+		{"exactly a page", "stdout", `"stdout_cached_chars": 20000, "stdout_total_chars": 20000, "stdout_omitted_offset": 6000, "stdout_omitted_end": 14000`,
+			"cached=20000/20000; omitted=6000..14000; read omitted: ghosthand output ID --omitted-only"},
+		{"partly cached", "stdout", `"stdout_cached_chars": 200000, "stdout_total_chars": 300000, "stdout_omitted_offset": 6000, "stdout_omitted_end": 294000`,
+			"cached=200000/300000; omitted=6000..294000; read omitted: ghosthand output ID --omitted-only; one page: add --length 194000"},
+		{"nothing cached", "stdout", `"stdout_cached_chars": 200000, "stdout_total_chars": 900000, "stdout_omitted_offset": 200000, "stdout_omitted_end": 700000`,
+			"cached=200000/900000; omitted=200000..700000; read omitted: ghosthand output ID --omitted-only"},
+		{"stderr", "stderr", `"stderr_cached_chars": 50000, "stderr_total_chars": 50000, "stderr_omitted_offset": 6000, "stderr_omitted_end": 44000`,
+			"stderr cached=50000/50000; omitted=6000..44000; read omitted: ghosthand output ID --stream stderr --omitted-only; one page: add --length 38000"},
+	} {
+		r := ipc.DecodeObject([]byte(`{"output_id": "ID", "` + tc.stream + `_truncated": true, ` + tc.fields + `}`))
+		want := []string{tc.stream + "_truncated=true", "output_id=ID (" + tc.want + ")"}
+		if got := (&app{}).truncationNotes(r); !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, want)
+		}
+	}
+}
+
 // TestReadWindowHint covers reads that the default line window ends, as opposed to the character limit.
 func TestReadWindowHint(t *testing.T) {
 	const complete, truncated = false, true
@@ -697,6 +743,10 @@ func TestOutputWithoutDaemon(t *testing.T) {
 	}
 	if got := execute(t, project, env, "", goCLI, "output", id); got.exit != exitOK || !strings.Contains(got.stdout, text) {
 		t.Errorf("as text: %+v", got)
+	}
+	byLength := execute(t, project, env, "", goCLI, "output", id, "--length", "10")
+	if got := execute(t, project, env, "", goCLI, "output", id, "--max-chars", "10"); got != byLength || got.exit != exitOK || !strings.Contains(got.stdout, "next_offset=10 ") {
+		t.Errorf("--max-chars: %+v, but --length: %+v", got, byLength)
 	}
 	omitted := execute(t, project, env, "", goCLI, "output", id, "--omitted-only")
 	if omitted.exit != exitOK || strings.Contains(omitted.stdout, text) || !strings.Contains(omitted.stdout, "offset=25 ") || !strings.Contains(omitted.stdout, " omitted_only=true]") {

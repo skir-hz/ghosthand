@@ -62,7 +62,7 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 | `SSH_RESTRICT_TO_ROOT` | 否 | `0`（`false`） | 布尔值（`1/true/yes/on`）；启用后文件工具与 `--cwd` 将项目内访问限制为相对 `REMOTE_PROJECT_ROOT` 的路径，显式绝对路径仅允许命中已配置白名单（`SSH_READONLY_ROOTS` / `SSH_WRITABLE_ROOTS`）。此限制仅校验工具路径与起始 `cwd`，不对已执行命令内部的文件访问构成沙箱 |
 | `SSH_READONLY_ROOTS` | 否 | `[]` | 可选的无 `..` 绝对 POSIX 路径 JSON 数组（如 `'["/var/log", "/etc/nginx"]'`）。只读路径白名单（`stat`、`ls`、`read`、`search`、`pull`）；配置非空数组会自动开启白名单限制（不可与 `SSH_RESTRICT_TO_ROOT=0` 同时设置） |
 | `SSH_WRITABLE_ROOTS` | 否 | `[]` | 可选的无 `..` 绝对 POSIX 路径 JSON 数组（如 `'["/etc/caddy", "/etc/systemd/system"]'`）。可读写与 `--cwd` 路径白名单（`stat`、`ls`、`read`、`search`、`pull`、`write`、`patch`、`push`、`sync` 与 `--cwd`）；自动包含只读权限（无需重复写入 `SSH_READONLY_ROOTS`）并开启白名单限制（不可与 `SSH_RESTRICT_TO_ROOT=0` 同时设置） |
-| `SSH_MAX_OUTPUT_CHARS` | 否 | `12000` | 默认单次输出与分页预算（`exec` 单流默认预览预算、`output`/`job status` 默认分页预算 `min(8000, SSH_MAX_OUTPUT_CHARS)`、单文件与批量 `read` 默认字符预算）。按次显式参数（`exec --max-output-chars`、`read --max-chars`、`output --length`、`job status --length`）可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限时钳制并显式提示；若 Agent 宿主在低于 12KB 时二次截断工具输出，可调低此值（如 `6000`–`8000`） |
+| `SSH_MAX_OUTPUT_CHARS` | 否 | `12000` | 默认单次输出与分页预算（`exec` 单流默认预览预算、`output`/`job status` 默认分页预算 `min(8000, SSH_MAX_OUTPUT_CHARS)`、单文件与批量 `read` 默认字符预算）。按次显式参数（`exec --max-output-chars`、`read --max-chars`、`output --length`/`--max-chars`、`job status --length`/`--max-chars`）可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限时钳制并显式提示；若 Agent 宿主在低于 12KB 时二次截断工具输出，可调低此值（如 `6000`–`8000`） |
 | `SSH_TARGET_NAME` | 否 | 自动生成 | 常规响应中的目标展示标签（不会覆盖 `sudo` 审批窗显示的真实目标） |
 
 ### SSH 别名与 ProxyJump 支持
@@ -166,10 +166,10 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 - 编码：重定向与管道输出固定为 UTF-8。Windows PowerShell 按控制台代码页（中文系统为 936）解码，用变量或管道捕获非 ASCII 输出前请先执行 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`；PowerShell 7 在控制台代码页不是 65001 时同样需要。
 - JSON 输出：`--json` 输出 UTF-8 结构化 JSON，不转义非 ASCII 字符；命令行用法错误仍输出用法文本，退出码为 `2`。
 - `exec` 截断标记：仅在发生截断时于 `stdout` 前首行输出 `[truncated ... output_id=...]` 并在底部保留 `[exit_code=...]`；未截断且 `exit_code=0` 时保持纯原始 `stdout`；未截断但 `--max-output-chars` 被钳制时，在 `stderr` 输出一行钳制提示而不污染 `stdout`。
-- 分页头：`output` 与 `job status` 均在正文前首行输出 `# ...` 分页/状态头并在底部保留 `[...]`（`--length` 被钳制时在头尾同步标注），避免外层终端尾部截断丢失 `output_id`、`next_offset` 或 `state`。
+- 分页头：`output` 与 `job status` 均在正文前首行输出 `# ...` 分页/状态头并在底部保留 `[...]`（`--length`/`--max-chars` 被钳制时在头尾同步标注），避免外层终端尾部截断丢失 `output_id`、`next_offset` 或 `state`。
 - 行边界对齐：截断后的 `exec` 输出与 `output`/`job status` 分页（含 `job status --tail-lines`）均按行边界对齐，仅当单行超预算时回退字符偏移；`job status` 同时对齐独立 `\r`，除 `length=1` 直接落在 `\r\n` 上外绝不拆分 CRLF。
-- 续读省略段：`output --omitted-only` 仅分页读取中间省略段（`stdout_omitted_offset..stdout_omitted_end`），不重复已显示的头尾。
-- 按次预算：`exec --max-output-chars` 默认 `SSH_MAX_OUTPUT_CHARS`，`output --length` 与 `job status --length` 默认 `min(8000, SSH_MAX_OUTPUT_CHARS)`；显式传参均可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限时钳制并显式提示。
+- 续读省略段：`output --omitted-only` 仅分页读取中间省略段（`stdout_omitted_offset..stdout_omitted_end`），不重复已显示的头尾。默认每页 `min(8000, SSH_MAX_OUTPUT_CHARS)` 字符，加 `--length N`（或同义的 `--max-chars N`）可一次读取更多；缓存中可读的省略内容超过 8,000 字符时，`exec` 的截断提示会附上一页读完所需的长度（`one page: add --length N`）。
+- 按次预算：`exec --max-output-chars` 默认 `SSH_MAX_OUTPUT_CHARS`，`output` 与 `job status` 的 `--length`（同义选项 `--max-chars`，不可同用）默认 `min(8000, SSH_MAX_OUTPUT_CHARS)`；显式传参均可缩小或放宽至 `max(SSH_MAX_OUTPUT_CHARS, 200000)`，超限时钳制并显式提示。
 - 输出缓存（`output_id`）：`exec` 单流（`stdout`、`stderr`）最多缓存 200,000 个已完成去 ANSI、CR 折叠与凭据脱敏的字符，统一执行 8 条 FIFO 上限与 1 小时（3600 秒）TTL。
 - 缓存落盘：缓存按规范化本地项目根目录（使用 `--env-file` 时按规范化配置文件路径）隔离存放于 `state_dir()/outputs/<project_hash>/<output_id>.json`（16 位十六进制 SHA-256 作用域哈希、POSIX `0o700` 目录、`0o600` 临时文件原子重命名写入，并自动清理过期条目与陈旧 `.tmp` 文件）。缓存目录是符号链接（Windows 上为任意重解析点）或写入失败时，条目仅保留在 Daemon 内存中。
 - 缓存可用性：`ghosthand output <output_id>` 在 Daemon 重启、`daemon reload`、空闲退出或 Windows Job Object 终止后依然可用；无后台 Daemon 运行时直接在当前进程读取本机磁盘缓存，无需拉起后台 Daemon 或重开 SSH/WSL 会话。
@@ -180,7 +180,7 @@ REMOTE_PROJECT_ROOT=/home/developer/project
 
 - 运行条件：`job start` 要求远端 Python 3.8+，直接读 `/proc` 而不依赖 `procps`；缺失或版本过低报 `JOB_UNAVAILABLE`。
 - 记录与日志：存于远端 `~/.ghosthand-jobs/`（目录 `0700`、文件 `0600`），保留前 256 KiB 合并日志。远端保存的是原始输出，仅在返回时脱敏，请勿让后台任务打印密钥。
-- 日志查看：`job status` 支持按 `--offset`/`--length` 分页，或用 `--tail-lines` 只看末尾（两种方式互斥）；`--tail-lines` 单次最多返回 `min(SSH_MAX_OUTPUT_CHARS, 16000)` 字符。
+- 日志查看：`job status` 支持按 `--offset`/`--length`（同义选项 `--max-chars`）分页，或用 `--tail-lines` 只看末尾（两种方式互斥）；`--tail-lines` 单次最多返回 `min(SSH_MAX_OUTPUT_CHARS, 16000)` 字符。
 - 目标响应慢：`job status` 与 `job list` 最多等待远端辅助脚本 30 秒，其余 `job` 动作为 15 秒。查询以 `TIMEOUT` 结束时，错误会附带 `recovery` 提示（文本模式为 `Recovery: ...` 行，`--json` 为 `details.recovery`）：目标可能负载过高，这不代表任务失败，且查询只读，可稍后安全重试。`job start`、`job kill`、`job prune` 超时没有该提示，重做前请先用 `job status` 或 `job list` 核查。
 - 清理：`job prune` 默认保留最新 20 条已结束记录，绝不删除运行中任务。
 

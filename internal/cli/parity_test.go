@@ -358,7 +358,7 @@ var parityMatrix = []parityCase{
 	run1("exec", "x").reply("signal", `{"exit_code": -9, "stdout": "", "stderr": "", "duration_ms": 1, "process_state": "exited"}`),
 	run1("exec", "x").reply("structured error", `{"exit_code": 0, "stdout": "", "stderr": "", "duration_ms": 1, "process_state": "exited", "error_code": "OUTPUT_CACHE_FAILED"}`),
 	run1("exec", "x").reply("clamped", `{"exit_code": 0, "stdout": "x\n", "stderr": "", "duration_ms": 1, "process_state": "exited", "output_limit": 200000, "output_limit_clamped_from": 900000}`),
-	run1("exec", "x").reply("truncated", truncatedExec), run1("-C", "../other", "exec", "x").reply("truncated", truncatedExec), run1("--env-file", "../other/my.env", "exec", "x").reply("truncated", truncatedExec),
+	run1("exec", "x").reply("truncated", truncatedExec).outputDiffers("one-page hint"), run1("-C", "../other", "exec", "x").reply("truncated", truncatedExec).outputDiffers("one-page hint"), run1("--env-file", "../other/my.env", "exec", "x").reply("truncated", truncatedExec).outputDiffers("one-page hint"),
 	run1("exec", "x").fails("timeout", `{"error_code": "TIMEOUT", "message": "took too long", "details": {"target": "dev@host", "process_state": "unknown", "stdout": "partial\n", "stderr": "err", "cwd": "/srv"}}`),
 
 	run1("output", "abc"), run1("output", "abc", "--stream", "stderr", "--offset", "10", "--length", "50"), run1("output", "abc", "--omitted-only"), run1("output", "abc", "--json"),
